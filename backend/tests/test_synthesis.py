@@ -3,10 +3,10 @@ import json
 import pytest
 
 from app.llm import ModelRequest, ModelResponse
-from app.models.evidence import EvidenceReport
+from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus
 from app.models.research import ResearchRequest
-from app.models.source import Source
-from app.synthesis import SynthesisError, synthesize_answer
+from app.models.source import Source, SourcePage, SourceReference
+from app.synthesis import SynthesisError, fallback_answer, synthesize_answer
 
 
 class SynthesisModel:
@@ -74,3 +74,27 @@ def test_synthesis_rejects_truncated_completion():
             ResearchRequest(question="Does it support signed requests?"),
             [_source()], EvidenceReport(), model,
         )
+
+
+def test_fallback_answer_preserves_pdf_page_for_table_evidence():
+    source = Source(
+        url="https://example.org/paper.pdf",
+        source_id="src-pdf",
+        title="Paper",
+        extracted_text="Table 2 Transformer (big) 28.4",
+        pages=[SourcePage(page_number=8, text="Table 2 Transformer (big) 28.4 BLEU")],
+    )
+    evidence = EvidenceReport(assessments=[EvidenceAssessment(
+        claim="Transformer (big) reports 28.4 BLEU.",
+        status=EvidenceStatus.VERIFIED,
+        sources=[SourceReference(url=source.url, source_id=source.source_id)],
+        excerpts=["Transformer (big) reports 28.4 BLEU."],
+        direct_support=True,
+        independent_source_count=1,
+        rationale="The table directly supports the claim.",
+    )])
+
+    answer = fallback_answer(ResearchRequest(question="What does Table 2 report?"), [source], evidence)
+
+    assert answer is not None
+    assert "(page 8)" in answer

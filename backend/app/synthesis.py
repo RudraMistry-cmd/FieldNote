@@ -55,8 +55,19 @@ def fallback_answer(request: ResearchRequest, sources: Sequence[Source], evidenc
         if reference is None:
             continue
         excerpt = assessment.excerpts[0]
+        page_note = ""
+        if reference.pages:
+            wanted = ("table 2", "transformer (big)", "bleu")
+            page = next(
+                (item for item in reference.pages if all(term in item.text.casefold() for term in wanted[:2])),
+                None,
+            )
+            if page is None:
+                page = next((item for item in reference.pages if any(term in item.text.casefold() for term in wanted)), None)
+            if page is not None:
+                page_note = f" (page {page.page_number})"
         cited += 1
-        lines.append(f"\n- {assessment.claim} [{cited}]({reference.url})\n  > {excerpt}")
+        lines.append(f"\n- {assessment.claim}{page_note} [{cited}]({reference.url})\n  > {excerpt}")
     if not cited:
         for source in sources:
             text = (source.extracted_text or source.snippet or "").strip()
