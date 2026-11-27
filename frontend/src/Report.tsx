@@ -2,7 +2,7 @@ import { createContext, lazy, Suspense, useContext, useState } from "react"
 import type { ComponentProps } from "react"
 import {
   ArrowUpRight, BookOpen, CheckCircle2, ChevronRight, CircleAlert, Clock3,
-  ExternalLink, FileText, LoaderCircle, RotateCw,
+  ExternalLink, FileText, RotateCw,
 } from "lucide-react"
 import { AnimatePresence, motion } from "motion/react"
 import type { Components } from "react-markdown"
@@ -53,7 +53,7 @@ function domain(value: string) {
 
 function phase(job: ResearchJob | null, error: string | null) {
   if (error) return { label: "Status unavailable", detail: error, kind: "warning", Icon: CircleAlert }
-  if (!job) return { label: "Loading job", detail: "Checking the server for the latest status.", kind: "loading", Icon: LoaderCircle }
+  if (!job) return { label: "Loading job", detail: "Checking the server for the latest status.", kind: "loading", Icon: Clock3 }
   if (isPlaceholder(job)) return {
     label: "Research execution unavailable",
     detail: "The server accepted this question. Its current runner returns a placeholder, so no answer or evidence was collected.",
@@ -68,7 +68,7 @@ function phase(job: ResearchJob | null, error: string | null) {
       return {
         label: job.progress?.stage ? `Research: ${job.progress.stage.replaceAll("_", " ")}` : "Research in progress",
         detail: job.progress?.message || "Checking for updates from the research server.",
-        kind: "loading", Icon: LoaderCircle,
+        kind: "loading", Icon: Clock3,
       }
     case "failed":
       return { label: "Research failed", detail: issue || "The server reported a failure.", kind: "warning", Icon: CircleAlert }
@@ -137,7 +137,14 @@ export function Report({ session, job, error, refresh }: {
   return (
     <div className="report">
       <header className="report-heading">
-        <div className="report-date"><Clock3 aria-hidden="true" size={14} /> {formatDate(session.createdAt)}</div>
+        <div className="report-meta">
+          <div className="report-date"><Clock3 aria-hidden="true" size={14} /> {formatDate(session.createdAt)}</div>
+          {sources.length ? (
+            <a className="sources-jump" href="#report-sources">
+              <BookOpen aria-hidden="true" size={15} /> Sources ({sources.length})
+            </a>
+          ) : null}
+        </div>
         <h1>{session.question}</h1>
       </header>
       <div className="status-region" role="status" aria-atomic="true">
@@ -145,11 +152,7 @@ export function Report({ session, job, error, refresh }: {
           <motion.div key={status.label} className={`status-card status-card--${status.kind}`}
             initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }}>
             <span className="status-icon">
-              {status.kind === "loading" ? (
-                <motion.span className="spinner" animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1.1, ease: "linear" }}>
-                  <Icon aria-hidden="true" size={19} />
-                </motion.span>
-              ) : <Icon aria-hidden="true" size={19} />}
+              <Icon aria-hidden="true" size={19} />
             </span>
             <div><strong>{status.label}</strong>{status.detail ? <p>{status.detail}</p> : null}</div>
           </motion.div>
@@ -177,7 +180,7 @@ export function Report({ session, job, error, refresh }: {
         <div className={`report-grid ${sources.length ? "report-grid--with-sources" : ""}`}>
           <div className="report-body">
             {result.answer ? (
-              <article className="report-section" aria-labelledby="answer-heading">
+              <article className="report-section answer-section" aria-labelledby="answer-heading">
                 <h2 id="answer-heading">Research report</h2>
                 <div className="markdown">
                   <CitationContext value={{ sourceAt, openSource: setSelected }}>
@@ -223,6 +226,25 @@ export function Report({ session, job, error, refresh }: {
               </section>
             ) : null}
             {!result.answer && !result.findings.length && !sources.length ? <p className="no-result">No report or evidence is available yet.</p> : null}
+            {result.evidence ? (
+              <section className="report-section evidence-report" aria-labelledby="evidence-heading">
+                <h2 id="evidence-heading">Evidence evaluation</h2>
+                {result.evidence.assessments.length ? (
+                  <ul className="evidence-list">
+                    {result.evidence.assessments.map((assessment, index) => (
+                      <li key={`${assessment.claim}-${index}`}>
+                        <strong className={`evidence-status evidence-status--${assessment.status}`}>{assessment.status.replaceAll("_", " ")}</strong>
+                        <p>{assessment.claim}</p>
+                        <small>{assessment.rationale}</small>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="no-result">No directly supported claims were verified yet.</p>}
+                {result.evidence.unresolved.length ? (
+                  <p className="evidence-unresolved"><strong>Unresolved:</strong> {result.evidence.unresolved.join(" ")}</p>
+                ) : null}
+              </section>
+            ) : null}
             {result.model_response ? (
               <section className="report-section model-debug" aria-labelledby="model-response-heading">
                 <h2 id="model-response-heading">Model response</h2>
@@ -273,28 +295,9 @@ export function Report({ session, job, error, refresh }: {
                 </details>
               </section>
             ) : null}
-            {result.evidence ? (
-              <section className="report-section evidence-report" aria-labelledby="evidence-heading">
-                <h2 id="evidence-heading">Evidence evaluation</h2>
-                {result.evidence.assessments.length ? (
-                  <ul className="evidence-list">
-                    {result.evidence.assessments.map((assessment, index) => (
-                      <li key={`${assessment.claim}-${index}`}>
-                        <strong className={`evidence-status evidence-status--${assessment.status}`}>{assessment.status.replaceAll("_", " ")}</strong>
-                        <p>{assessment.claim}</p>
-                        <small>{assessment.rationale}</small>
-                      </li>
-                    ))}
-                  </ul>
-                ) : <p className="no-result">No directly supported claims were verified yet.</p>}
-                {result.evidence.unresolved.length ? (
-                  <p className="evidence-unresolved"><strong>Unresolved:</strong> {result.evidence.unresolved.join(" ")}</p>
-                ) : null}
-              </section>
-            ) : null}
           </div>
           {sources.length ? (
-            <aside className="sources" aria-labelledby="sources-heading">
+            <aside className="sources" id="report-sources" aria-labelledby="sources-heading" tabIndex={-1}>
               <h2 id="sources-heading"><BookOpen aria-hidden="true" size={17} /> Sources <span>{sources.length}</span></h2>
               <ol>
                 {sources.map((source, index) => (

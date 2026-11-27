@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { FormEvent } from "react"
 import {
-  ArrowRight, ArrowUpRight, BookOpen, Braces, Clock3, FileText, Layers3, Menu,
+  ArrowRight, ArrowUpRight, Braces, Clock3, FileText, Layers3, Menu,
   Monitor, Moon, PanelLeft, Plus, Settings2, Sun,
 } from "lucide-react"
-import { AnimatePresence, MotionConfig, motion } from "motion/react"
+import { MotionConfig, motion, useReducedMotion } from "motion/react"
 import { ModelSettings } from "./ModelSettings"
 import { Report } from "./Report"
 import { checkHealth, createJob, listJobs, readHistory, readJob, saveHistory } from "./research"
@@ -48,15 +48,15 @@ const healthLabels: Record<Health, string> = {
 
 function currentTheme(): Theme {
   const saved = document.querySelector('meta[name="color-scheme"]')?.getAttribute("content")
-  return themes.find(({ value }) => value === saved)?.value ?? "dark"
+  return themes.find(({ value }) => value === saved)?.value ?? "light"
 }
 
 function Brand() {
   return (
-    <div className="brand">
-      <span className="brand-mark"><BookOpen aria-hidden="true" size={19} strokeWidth={2} /></span>
+    <span className="brand">
+      <img src={`${import.meta.env.BASE_URL}fieldnote-icon.png`} alt="" width={36} height={36} />
       <span>Fieldnote</span>
-    </div>
+    </span>
   )
 }
 
@@ -98,6 +98,7 @@ function Sidebar({ history, active, busy, newResearch, open, settings }: {
 }
 
 function App() {
+  const reduceMotion = useReducedMotion()
   const [theme, setTheme] = useState(currentTheme)
   const [history, setHistory] = useState(readHistory)
   const [sidebar, setSidebar] = useState(true)
@@ -241,7 +242,7 @@ function App() {
   }
 
   return (
-    <MotionConfig reducedMotion="user" transition={{ duration: 0.2, ease: [0.2, 0.65, 0.3, 1] }}>
+    <MotionConfig reducedMotion="user" transition={{ duration: reduceMotion ? 0 : 0.22, ease: [0.2, 0.65, 0.3, 1] }}>
       <a className="skip-link" href="#workspace">Skip to workspace</a>
       <div className="app-shell">
         <aside className="desktop-sidebar" aria-label="Research sidebar" id="desktop-sidebar" hidden={!sidebar}>
@@ -269,7 +270,7 @@ function App() {
                     requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[aria-label="Collapse sidebar"]')?.focus())
                   }}><PanelLeft aria-hidden="true" size={18} /></Button>
               ) : null}
-              <span className="mobile-brand">Fieldnote</span>
+              <span className={sidebar ? "topbar-brand" : "topbar-brand topbar-brand--visible"}><Brand /></span>
               <span className="workspace-label">{active ? "Research session" : "Research workspace"}</span>
             </div>
             <span className={`health health--${health}`} title="Local research API connection">
@@ -277,61 +278,59 @@ function App() {
             </span>
           </header>
           <main ref={main} id="workspace" tabIndex={-1}>
-            <AnimatePresence initial={false}>
-              {active ? (
-                <motion.div key={active.id} className="report-view" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
-                  <Report session={active} job={job?.job_id === active.id ? job : null} error={statusError} refresh={() => {
-                    setStatusError(null)
-                    setRefreshCount((count) => count + 1)
-                  }} />
-                </motion.div>
-              ) : (
-                <motion.div key="new" className="composer-view" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
-                  <header className="composer-heading">
-                    <h1>What are you looking into?</h1>
-                    <p>Start with a question, a comparison, or a document you want to understand.</p>
-                  </header>
-                  <form className="composer" ref={form} onSubmit={submit} aria-busy={sending}>
-                    <label htmlFor="research-question">Research question</label>
-                    <textarea id="research-question" ref={input} value={question}
-                      placeholder="Ask a question or describe what you want to find out…"
-                      onChange={(event) => setQuestion(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
-                          event.preventDefault()
-                          form.current?.requestSubmit()
-                        }
-                      }}
-                      required readOnly={sending} rows={3} />
-                    <div className="composer-actions">
-                      <span className="keyboard-hint"><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"}</kbd><kbd>↵</kbd></span>
-                      <Button variant="primary" type="submit" disabled={!question.trim() || sending}>
-                        {sending ? "Submitting…" : "Start research"} <ArrowRight aria-hidden="true" size={17} />
-                      </Button>
-                    </div>
-                  </form>
-                  <div aria-live="polite" className="submission-message">
-                    {submissionError ? <p className="submission-error">{submissionError} You can try submitting again.</p> : null}
+            {active ? (
+              <motion.div key={active.id} className="report-view" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+                <Report session={active} job={job?.job_id === active.id ? job : null} error={statusError} refresh={() => {
+                  setStatusError(null)
+                  setRefreshCount((count) => count + 1)
+                }} />
+              </motion.div>
+            ) : (
+              <div key="new" className="composer-view">
+                <header className="composer-heading">
+                  <h1>What are you looking into?</h1>
+                  <p>Ask a question, compare options, or make sense of a document.</p>
+                </header>
+                <form className="composer" ref={form} onSubmit={submit} aria-busy={sending}>
+                  <label htmlFor="research-question">Research question</label>
+                  <textarea id="research-question" ref={input} value={question}
+                    placeholder="What would you like to find out?"
+                    onChange={(event) => setQuestion(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
+                        event.preventDefault()
+                        form.current?.requestSubmit()
+                      }
+                    }}
+                    required readOnly={sending} rows={3} />
+                  <div className="composer-actions">
+                    <span className="keyboard-hint" aria-hidden="true"><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"}</kbd><kbd>↵</kbd></span>
+                    <Button variant="primary" type="submit" aria-keyshortcuts="Control+Enter Meta+Enter" disabled={!question.trim() || sending}>
+                      {sending ? "Submitting…" : "Start research"} <ArrowRight aria-hidden="true" size={17} />
+                    </Button>
                   </div>
-                  <section className="examples" aria-labelledby="examples-heading">
-                    <h2 id="examples-heading">Try an example</h2>
-                    <div className="example-grid">
-                      {examples.map(({ label, summary, question: prompt, Icon }) => (
-                        <Button className="example" key={label} disabled={sending} onClick={() => {
-                          setQuestion(prompt)
-                          setSubmissionError(null)
-                          input.current?.focus()
-                        }}>
-                          <span className="example-top"><Icon aria-hidden="true" size={17} /><ArrowUpRight aria-hidden="true" size={15} /></span>
-                          <strong>{label}</strong>
-                          <span className="example-summary">{summary}</span>
-                        </Button>
-                      ))}
-                    </div>
-                  </section>
-                </motion.div>
-              )}
-            </AnimatePresence>
+                </form>
+                <div aria-live="polite" className="submission-message">
+                  {submissionError ? <p className="submission-error">{submissionError} You can try submitting again.</p> : null}
+                </div>
+                <section className="examples" aria-labelledby="examples-heading">
+                  <h2 id="examples-heading">Try an example</h2>
+                  <div className="example-grid">
+                    {examples.map(({ label, summary, question: prompt, Icon }) => (
+                      <Button className="example" key={label} disabled={sending} onClick={() => {
+                        setQuestion(prompt)
+                        setSubmissionError(null)
+                        input.current?.focus()
+                      }}>
+                        <span className="example-top"><Icon aria-hidden="true" size={17} /><ArrowUpRight aria-hidden="true" size={15} /></span>
+                        <strong>{label}</strong>
+                        <span className="example-summary">{summary}</span>
+                      </Button>
+                    ))}
+                  </div>
+                </section>
+              </div>
+            )}
           </main>
         </div>
       </div>
