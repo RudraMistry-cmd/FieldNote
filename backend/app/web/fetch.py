@@ -19,6 +19,7 @@ _HTML_TYPES = {"text/html", "application/xhtml+xml"}
 _DOCUMENT_TYPES = _HTML_TYPES | {"application/pdf"}
 _REDIRECTS = {301, 302, 303, 307, 308}
 _ROBOTS_BYTES = 512_000
+_PDF_BYTES = 10_000_000
 _PUBLIC_IPV6 = ipaddress.IPv6Network("2000::/3")
 _IPV6_TRANSITION = (
     ipaddress.IPv6Network("2001::/32"),
@@ -231,7 +232,7 @@ class WebpageFetcher:
         if response.headers.get("content-encoding", "identity").lower().strip() != "identity":
             raise WebpageFetchError("unsupported_encoding", "The server returned an unsupported content encoding.")
 
-        limit = _ROBOTS_BYTES if robots else self._max_bytes
+        limit = _ROBOTS_BYTES if robots else (_PDF_BYTES if media_type == "application/pdf" else self._max_bytes)
         size = response.headers.get("content-length", "")
         if size.isascii() and size.isdecimal():
             digits = size.lstrip("0") or "0"
