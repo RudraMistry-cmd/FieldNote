@@ -2,9 +2,9 @@
 
 An autonomous AI web research engine. This repository currently contains the
 foundation: a FastAPI backend with validated domain models and settings, a
-provider-independent search layer with DuckDuckGo and Tavily adapters, and a
-React + TypeScript frontend, each independently runnable and testable.
-Research execution, webpage extraction, model providers, and evidence
+provider-independent search layer with DuckDuckGo and Tavily adapters, public
+HTML retrieval and text extraction, and a React + TypeScript frontend.
+Research execution, PDF extraction, model providers, and evidence
 workflows are not implemented yet.
 
 ## Prerequisites
@@ -41,6 +41,10 @@ requires no key; Tavily is optional and requires a Tavily API key.
 │   │   │       └── tavily.py
 │   │   ├── services/
 │   │   │   └── research_jobs.py
+│   │   ├── web/
+│   │   │   ├── __init__.py
+│   │   │   ├── extract.py
+│   │   │   └── fetch.py
 │   │   ├── __init__.py
 │   │   └── main.py
 │   ├── tests/
@@ -51,7 +55,8 @@ requires no key; Tavily is optional and requires a Tavily API key.
 │   │   ├── test_health.py
 │   │   ├── test_models.py
 │   │   ├── test_research_api.py
-│   │   └── test_research_jobs.py
+│   │   ├── test_research_jobs.py
+│   │   └── test_web_fetch.py
 │   └── pyproject.toml
 ├── frontend/
 │   ├── src/
@@ -122,9 +127,9 @@ With the backend virtual environment active, from the `backend` directory:
 pytest
 ```
 
-The test suite covers the health endpoint, domain models, settings validation,
-research jobs, and search provider normalization and error handling. It uses
-mocked HTTP transports and requires no network access or live credentials.
+The test suite covers the health endpoint, domain models, settings, research
+jobs, search providers, and webpage retrieval and extraction. It uses mocked
+HTTP transports and requires no network access or live credentials.
 
 ## Frontend Setup
 
@@ -233,3 +238,38 @@ Provider failures are exposed as clear, sanitized exceptions. API keys are held
 in `SecretStr` values and are never included in provider reprs or error
 messages. Search tests use mocked HTTP transports, so no network access or
 credentials are needed for `pytest`.
+
+## Fetch and extract a webpage
+
+Call the fetcher from Python. From the `backend` directory with the
+environment active:
+
+```python
+from app.web import WebpageFetchError, WebpageFetcher
+
+try:
+    source = WebpageFetcher().fetch("https://docs.python.org/3/library/contextvars.html")
+    print(source.url, source.title)
+    print(source.extracted_text[:400])
+except WebpageFetchError as error:
+    print(error.code, error.status_code, str(error))
+```
+
+The fetcher returns a `Source` with the final response URL, title, extracted
+text, media type, and UTC retrieval time, plus a description and same-origin
+canonical URL when present. Extraction favors `main` or `article` and falls back
+to the document body. Treat all returned text and metadata as untrusted.
+
+The fetcher checks the [Robots Exclusion Protocol](https://www.rfc-editor.org/rfc/rfc9309)
+policy before each new page origin. A missing policy (HTTP 404 or 410) permits
+fetching. Unavailable policies fail closed. Published crawl intervals are
+applied within a fetch, and HTTP 429 is returned to the caller without retrying.
+Callers that schedule multiple fetches must coordinate their per-origin request
+rates across jobs.
+
+Defaults are a 20-second budget, a 2 MB HTML body limit, and five page
+redirects. System DNS resolution uses the operating system's own timing and
+can take longer than the fetch budget. Only public HTTP(S) destinations on
+ports 80 or 443 are allowed. The client uses direct connections and verifies
+each resolved destination before connecting. Responses must be HTML or XHTML
+and use identity content encoding. The extractor supports server-rendered text.

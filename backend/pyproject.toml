@@ -8,14 +8,16 @@ version = "0.1.0"
 description = "Backend foundation for the Web Research Agent."
 requires-python = ">=3.11"
 dependencies = [
+  "beautifulsoup4==4.15.0",
   "fastapi==0.162.0",
+  "httpx2==2.16.0",
+  "protego==0.7.0",
   "pydantic-settings==2.16.1",
   "uvicorn==0.54.0",
 ]
 
 [project.optional-dependencies]
 dev = [
-  "httpx2==2.16.0",
   "pytest==9.1.1",
 ]
 

@@ -1,0 +1,88 @@
+from datetime import datetime
+
+import httpx2
+from bs4 import BeautifulSoup, NavigableString, Tag
+from pydantic import HttpUrl
+
+from app.models.source import Source
+
+_EXCLUDED = {
+    "aside", "footer", "form", "head", "iframe", "nav", "noscript", "script",
+    "style", "svg", "template",
+}
+_BLOCKS = {
+    "article", "blockquote", "br", "dd", "div", "dl", "dt", "figure",
+    "figcaption", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "li", "main",
+    "ol", "p", "pre", "section", "table", "tr", "ul",
+}
+
+
+def _reading_text(root: Tag) -> str:
+    fragments: list[str] = []
+    pending = [(iter((root,)), "")]
+    while pending:
+        children, end = pending[-1]
+        node = next(children, None)
+        if node is None:
+            fragments.append(end)
+            pending.pop()
+        elif isinstance(node, Tag):
+            if node.name in _EXCLUDED or node.has_attr("hidden") or node.get("aria-hidden") == "true":
+                continue
+            boundary = "\n\n" if node.name in _BLOCKS else " " if node.name in {"td", "th"} else ""
+            fragments.append(boundary)
+            pending.append((iter(node.children), boundary))
+        elif type(node) is NavigableString:
+            fragments.append(str(node).replace("\r", " ").replace("\n", " "))
+    paragraphs = (" ".join(part.split()) for part in "".join(fragments).split("\n\n"))
+    return "\n\n".join(part for part in paragraphs if part)
+
+
+def _canonical_url(document: BeautifulSoup, url: httpx2.URL) -> HttpUrl | None:
+    canonical = document.find("link", rel="canonical")
+    href = canonical.get("href") if canonical else None
+    if not isinstance(href, str) or not href.strip():
+        return None
+    try:
+        target = url.join(href).copy_with(fragment=None)
+        if (target.scheme, target.netloc) == (url.scheme, url.netloc) and not target.userinfo:
+            return HttpUrl(str(target))
+    except (ValueError, httpx2.InvalidURL):
+        pass
+    return None
+
+
+def extract_html(
+    html: bytes,
+    url: httpx2.URL,
+    content_type: str,
+    retrieved_at: datetime,
+    encoding: str | None,
+) -> Source | None:
+    """Extract plain text and source metadata from a bounded HTML response."""
+    document = BeautifulSoup(html, "html.parser", from_encoding=encoding)
+    body = document.body if document.body is not None else document
+    main = body.find("main") or body.find("article")
+    text = _reading_text(main) if main is not None else ""
+    if not text:
+        text = _reading_text(body)
+    if not text:
+        return None
+
+    title = ""
+    for element in (document.title, body.find("h1")):
+        if element is not None:
+            title = " ".join(element.get_text().split())
+            if title:
+                break
+    description = document.find("meta", attrs={"name": "description"})
+    snippet = description.get("content") if description is not None else None
+    return Source(
+        url=str(url),
+        title=title or url.host,
+        snippet=(" ".join(snippet.split()) or None) if isinstance(snippet, str) else None,
+        extracted_text=text,
+        content_type=content_type,
+        retrieved_at=retrieved_at,
+        canonical_url=_canonical_url(document, url),
+    )
