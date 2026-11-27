@@ -3,7 +3,8 @@
 Fieldnote is the React workspace for the Web Research Agent. This repository currently contains the
 foundation: a FastAPI backend with validated domain models and settings, a
 provider-independent search layer with DuckDuckGo and Tavily adapters, public
-HTML retrieval and text extraction, and a frontend connected to the job API.
+HTML retrieval and text extraction, an in-memory research corpus, and a frontend
+connected to the job API.
 Research execution, PDF extraction, model providers, and evidence
 workflows are not implemented yet.
 
@@ -46,12 +47,14 @@ requires no key; Tavily is optional and requires a Tavily API key.
 │   │   │   ├── extract.py
 │   │   │   └── fetch.py
 │   │   ├── __init__.py
+│   │   ├── corpus.py
 │   │   └── main.py
 │   ├── tests/
 │   │   ├── search/
 │   │   │   ├── test_first_provider.py
 │   │   │   ├── test_search_contract.py
 │   │   │   └── test_tavily.py
+│   │   ├── test_corpus.py
 │   │   ├── test_health.py
 │   │   ├── test_models.py
 │   │   ├── test_research_api.py
@@ -286,3 +289,38 @@ can take longer than the fetch budget. Only public HTTP(S) destinations on
 ports 80 or 443 are allowed. The client uses direct connections and verifies
 each resolved destination before connecting. Responses must be HTML or XHTML
 and use identity content encoding. The extractor supports server-rendered text.
+
+## Collect sources in a research corpus
+
+Create a `ResearchCorpus` for each research run. Pass it search results with
+`add_search_result(result, query=...)` and successful webpage extractions with
+`add_source(page, requested_url=...)`. The optional requested URL records where
+that fetch started when the page's final URL is different.
+
+```python
+from app.corpus import ResearchCorpus
+from app.search.base import SearchRequest
+from app.search.registry import get_configured_provider
+
+corpus = ResearchCorpus()
+request = SearchRequest(query="Python programming language", limit=3)
+for result in get_configured_provider().search(request):
+    corpus.add_search_result(result, query=request.query)
+```
+
+- `get(url)` checks whether a URL is already known and has extracted text.
+  URL identity ignores fragments and normalizes host names and default ports
+  while preserving paths and query strings. Canonical links are kept as
+  metadata because a page's canonical claim can be wrong.
+- `sources()` returns discovered and retrieved source records.
+  `discoveries(url)` preserves the observed URLs, providers, queries, titles,
+  and snippets that led to a source.
+- `documents()` returns each unique extracted body together with all source
+  URLs that supplied it. Deduplication normalizes line endings and surrounding
+  blank lines. Search snippets never enter the documents collection. A
+  successful repeat retrieval replaces that URL's stored content and preserves
+  its source ID.
+
+The corpus is in memory and is owned by one research coordinator per run.
+It can be used directly from Python. The HTTP job runner currently returns
+placeholder results.
