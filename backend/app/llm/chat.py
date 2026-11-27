@@ -59,6 +59,9 @@ class ChatCompletionProvider:
         }
         if request.response_format == "json_object":
             payload["response_format"] = {"type": "json_object"}
+            if self._provider == "ollama":
+                # Keep the structured output allowance available for visible JSON.
+                payload["reasoning_effort"] = "none"
         headers = {}
         if self._api_key is not None:
             headers["Authorization"] = f"Bearer {self._api_key.get_secret_value()}"

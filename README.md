@@ -409,7 +409,8 @@ The planner uses Chat Completions JSON mode to decompose the question into one t
 six focused tasks. Each task contains one to three search phrases. The planner
 validates the structure, rejects truncated output and direct links, and provides
 a deduplicated query sequence while preserving the original question and each
-task's query associations.
+task's query associations. For JSON generation, the Ollama adapter requests
+reasoning off where supported so the output allowance is available for the plan.
 
 ```python
 from app.llm import get_configured_model_provider

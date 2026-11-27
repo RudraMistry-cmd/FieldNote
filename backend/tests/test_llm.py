@@ -79,6 +79,7 @@ def test_cloud_provider_uses_configured_https_base_and_key_and_reports_truncatio
         assert payload["model"] == "cloud:test"
         assert payload["max_completion_tokens"] == 32
         assert payload["response_format"] == {"type": "json_object"}
+        assert "reasoning_effort" not in payload
         assert "max_tokens" not in payload
         assert payload["stream"] is False
         completion = _completion("Partial text", "length")
@@ -97,6 +98,21 @@ def test_cloud_provider_uses_configured_https_base_and_key_and_reports_truncatio
     assert result.usage is None
     assert "cloud-test-key" not in repr(settings)
     assert "cloud-test-key" not in repr(provider)
+
+
+def test_ollama_json_generation_requests_reasoning_off(request_data):
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        payload = json.loads(request.content)
+        assert payload["response_format"] == {"type": "json_object"}
+        assert payload["reasoning_effort"] == "none"
+        return httpx2.Response(200, json=_completion('{"tasks": []}'))
+
+    provider = get_configured_model_provider(
+        Settings(_env_file=None, model_provider="ollama", model_name="local:test"),
+        transport=httpx2.MockTransport(handler),
+    )
+    response = provider.generate(request_data.model_copy(update={"response_format": "json_object"}))
+    assert response.text == '{"tasks": []}'
 
 
 @pytest.mark.parametrize(
