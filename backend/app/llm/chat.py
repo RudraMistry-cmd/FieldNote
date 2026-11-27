@@ -121,6 +121,71 @@ class ChatCompletionProvider:
         )
 
 
+class AnthropicProvider:
+    """Use Anthropic's native Messages API."""
+
+    def __init__(self, *, endpoint: HttpUrl, model: str, timeout: float, api_key: SecretStr, transport=None) -> None:
+        self._url = f"{str(endpoint).rstrip('/')}/messages"
+        self._model, self._timeout, self._api_key, self._transport = model, timeout, api_key, transport
+
+    def generate(self, request: ModelRequest) -> ModelResponse:
+        system = "\n\n".join(message.content for message in request.messages if message.role == "system")
+        messages = [{"role": message.role, "content": message.content} for message in request.messages if message.role != "system"]
+        payload = {"model": self._model, "max_tokens": request.max_output_tokens, "messages": messages}
+        if system:
+            payload["system"] = system
+        try:
+            with httpx2.Client(timeout=self._timeout, transport=self._transport, follow_redirects=False, trust_env=False) as client:
+                response = client.post(self._url, json=payload, headers={"x-api-key": self._api_key.get_secret_value(), "anthropic-version": "2023-06-01"})
+        except httpx2.TimeoutException:
+            raise ModelProviderError("timeout", "The model endpoint timed out.") from None
+        except httpx2.RequestError:
+            raise ModelProviderError("network", "Could not communicate with the model endpoint.") from None
+        _check_status(response.status_code)
+        try:
+            data = response.json()
+            text = "".join(item.get("text", "") for item in data.get("content", []) if item.get("type") == "text")
+            if not text.strip():
+                raise ValueError
+        except (ValueError, TypeError, AttributeError):
+            raise ModelProviderError("malformed_response", "The model endpoint returned an invalid completion.") from None
+        return ModelResponse(text=text, provider="anthropic", model=str(data.get("model", self._model)), finish_reason="length" if data.get("stop_reason") == "max_tokens" else "stop")
+
+
+class GoogleProvider:
+    """Use Google's Generative Language API."""
+
+    def __init__(self, *, endpoint: HttpUrl, model: str, timeout: float, api_key: SecretStr, transport=None) -> None:
+        self._url = f"{str(endpoint).rstrip('/')}/v1beta/models/{model}:generateContent"
+        self._model, self._timeout, self._api_key, self._transport = model, timeout, api_key, transport
+
+    def generate(self, request: ModelRequest) -> ModelResponse:
+        system = "\n\n".join(message.content for message in request.messages if message.role == "system")
+        contents = [{"role": "user" if message.role == "user" else "model", "parts": [{"text": message.content}]} for message in request.messages if message.role != "system"]
+        payload = {"contents": contents, "generationConfig": {"maxOutputTokens": request.max_output_tokens}}
+        if request.response_format == "json_object":
+            payload["generationConfig"]["responseMimeType"] = "application/json"
+        if system:
+            payload["systemInstruction"] = {"parts": [{"text": system}]}
+        try:
+            with httpx2.Client(timeout=self._timeout, transport=self._transport, follow_redirects=False, trust_env=False) as client:
+                response = client.post(self._url, params={"key": self._api_key.get_secret_value()}, json=payload)
+        except httpx2.TimeoutException:
+            raise ModelProviderError("timeout", "The model endpoint timed out.") from None
+        except httpx2.RequestError:
+            raise ModelProviderError("network", "Could not communicate with the model endpoint.") from None
+        _check_status(response.status_code)
+        try:
+            data = response.json()
+            text = "".join(part.get("text", "") for part in data["candidates"][0]["content"]["parts"])
+            if not text.strip():
+                raise ValueError
+        except (KeyError, IndexError, TypeError, ValueError):
+            raise ModelProviderError("malformed_response", "The model endpoint returned an invalid completion.") from None
+        finish = data["candidates"][0].get("finishReason")
+        return ModelResponse(text=text, provider="google", model=self._model, finish_reason="length" if finish == "MAX_TOKENS" else "stop")
+
+
 def _check_status(status: int) -> None:
     if 200 <= status < 300:
         return

@@ -69,6 +69,7 @@ function WorkspaceSettings({ initialTab, theme, changeTheme }: {
   const [selected, setSelected] = useState(initialTab)
   const [horizontal, setHorizontal] = useState(() => window.matchMedia(mobileSettingsLayout).matches)
   const tablist = useRef<HTMLDivElement>(null)
+  const settingsContent = useRef<HTMLDivElement>(null)
   const id = useId()
 
   useEffect(() => {
@@ -78,6 +79,10 @@ function WorkspaceSettings({ initialTab, theme, changeTheme }: {
     media.addEventListener("change", update)
     return () => media.removeEventListener("change", update)
   }, [])
+
+  useLayoutEffect(() => {
+    settingsContent.current?.scrollTo(0, 0)
+  }, [selected])
 
   function navigateTabs(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const next = horizontal ? "ArrowRight" : "ArrowDown"
@@ -107,7 +112,7 @@ function WorkspaceSettings({ initialTab, theme, changeTheme }: {
           </Button>
         ))}
       </div>
-      <div className="settings-sections">
+      <div className="settings-sections" ref={settingsContent}>
         <div role="tabpanel" aria-labelledby={id + "-appearance"} hidden={selected !== "appearance"}>
           <fieldset className="appearance">
             <legend>Appearance</legend>
@@ -489,7 +494,7 @@ function App() {
         </Dialog>
       ) : null}
       {dialog === "settings" || dialog === "model-settings" ? (
-        <Dialog key="settings" title="Workspace settings" size="wide" close={() => setDialog(null)}>
+        <Dialog key="settings" title="Workspace settings" size="wide" className="settings-dialog" close={() => setDialog(null)}>
           <WorkspaceSettings initialTab={dialog === "model-settings" ? "model" : "appearance"}
             theme={theme} changeTheme={changeTheme} />
         </Dialog>

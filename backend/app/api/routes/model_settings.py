@@ -1,17 +1,25 @@
 import ipaddress
+import json
 from secrets import compare_digest, token_urlsafe
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, ValidationError
+import httpx2
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, SecretStr, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from app.core.config import ModelProviderName, Settings
+from app.core.config import MODEL_PREFERENCES_FILE, ModelProviderName, Settings
 from app.core.model_preferences import ModelPreferences, load_model_settings, save_model_preferences
 from app.llm import ModelProviderError, get_configured_model_provider
 
 router = APIRouter(prefix="/settings/model", tags=["model settings"])
 _CSRF_TOKEN = token_urlsafe(32)
-_MAX_BODY_BYTES = 2048
+_MAX_BODY_BYTES = 8192
+_DEFAULT_ENDPOINTS = {
+    "openai": "https://api.openai.com/v1",
+    "anthropic": "https://api.anthropic.com/v1",
+    "google": "https://generativelanguage.googleapis.com",
+    "openai-compatible": "",
+}
 
 
 class ModelSettingsResponse(BaseModel):
@@ -19,7 +27,21 @@ class ModelSettingsResponse(BaseModel):
     model_name: str | None
     model_timeout_seconds: float
     cloud_configured: bool
+    local_model_endpoint: HttpUrl | None
+    cloud_model_endpoint: HttpUrl | None
     csrf_token: str
+
+
+class ModelListRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model_provider: str
+    endpoint: HttpUrl | None = None
+    api_key: SecretStr | None = None
+
+
+class ModelListResponse(BaseModel):
+    models: list[str] = Field(default_factory=list, max_length=200)
 
 
 def _loopback(host: str | None) -> bool:
@@ -46,6 +68,10 @@ def _public_settings(settings: Settings, response: Response) -> ModelSettingsRes
             settings.cloud_model_endpoint and settings.cloud_model_endpoint.scheme == "https"
             and settings.cloud_model_api_key
         ),
+        # Endpoints may contain private routing paths; keep them local to the form
+        # rather than echoing them through the settings API.
+        local_model_endpoint=None,
+        cloud_model_endpoint=None,
         csrf_token=_CSRF_TOKEN,
     )
 
@@ -58,6 +84,58 @@ def read_model_settings(request: Request, response: Response) -> ModelSettingsRe
     except (OSError, ValidationError):
         raise HTTPException(503, "Could not load model settings. Check the backend configuration.") from None
     return _public_settings(settings, response)
+
+
+def _model_headers(provider: str, api_key: SecretStr | None) -> dict[str, str]:
+    if provider == "anthropic":
+        return {"x-api-key": api_key.get_secret_value(), "anthropic-version": "2023-06-01"} if api_key else {}
+    return {"Authorization": f"Bearer {api_key.get_secret_value()}"} if api_key else {}
+
+
+@router.post("/models", response_model=ModelListResponse)
+async def list_available_models(request: Request, response: Response, body: ModelListRequest) -> ModelListResponse:
+    _check_local(request)
+    token = request.headers.get("x-model-settings-token", "").encode()
+    if not compare_digest(token, _CSRF_TOKEN.encode()):
+        raise HTTPException(403, "Reopen Settings and try again from the local workspace.")
+    provider = body.model_provider
+    if provider not in {"ollama", "openai", "anthropic", "google", "openai-compatible"}:
+        raise HTTPException(422, "Choose a supported model provider.")
+    endpoint = str(body.endpoint or _DEFAULT_ENDPOINTS.get(provider, "")).rstrip("/")
+    if provider == "ollama":
+        url = f"{endpoint.removesuffix('/v1')}/api/tags"
+        headers: dict[str, str] = {}
+    elif provider == "google":
+        url = f"{endpoint}/v1beta/models"
+        headers = {}
+    else:
+        if not endpoint:
+            raise HTTPException(422, "Enter the provider API endpoint.")
+        url = f"{endpoint}/models"
+        headers = _model_headers(provider, body.api_key)
+    if provider != "ollama" and provider != "openai-compatible" and body.api_key is None:
+        raise HTTPException(422, "Enter an API key before fetching models.")
+    try:
+        params = {"key": body.api_key.get_secret_value()} if provider == "google" and body.api_key else None
+        with httpx2.Client(timeout=12, follow_redirects=False, trust_env=False) as client:
+            result = client.get(url, headers=headers, params=params)
+        if result.status_code in (401, 403):
+            raise HTTPException(422, "The provider rejected the API key.")
+        if result.status_code >= 400:
+            raise HTTPException(422, "The provider could not return its model list.")
+        payload = result.json()
+    except HTTPException:
+        raise
+    except (httpx2.RequestError, ValueError):
+        raise HTTPException(422, "Could not reach the provider model list.") from None
+    if provider == "ollama":
+        models = [item.get("name") for item in payload.get("models", []) if isinstance(item, dict)]
+    elif provider == "google":
+        models = [item.get("name", "").removeprefix("models/") for item in payload.get("models", []) if isinstance(item, dict)]
+    else:
+        models = [item.get("id") for item in payload.get("data", []) if isinstance(item, dict)]
+    response.headers["Cache-Control"] = "no-store"
+    return ModelListResponse(models=sorted({name for name in models if isinstance(name, str) and name.strip()})[:200])
 
 
 @router.post("")
@@ -80,6 +158,11 @@ async def update_model_settings(request: Request, response: Response) -> ModelSe
     except ValidationError:
         raise HTTPException(422, "Choose a provider, provide a model name if enabled, and set a positive timeout.") from None
     try:
+        if preferences.cloud_model_api_key is None and MODEL_PREFERENCES_FILE.exists():
+            stored = json.loads(MODEL_PREFERENCES_FILE.read_text(encoding="utf-8"))
+            stored_key = stored.get("cloud_model_api_key") if isinstance(stored, dict) else None
+            if isinstance(stored_key, str) and stored_key:
+                preferences = preferences.model_copy(update={"cloud_model_api_key": stored_key})
         settings = Settings(**preferences.model_dump())
     except ValidationError:
         raise HTTPException(503, "Could not load model settings. Check the backend configuration.") from None

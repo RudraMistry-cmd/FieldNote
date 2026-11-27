@@ -1,10 +1,11 @@
-"""Store non-secret model preferences for the local workspace."""
+"""Store model preferences for the local workspace."""
 
+import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, SecretStr, StringConstraints, model_validator
 
 from app.core.config import MODEL_PREFERENCES_FILE, ModelProviderName, Settings
 
@@ -15,6 +16,9 @@ class ModelPreferences(BaseModel):
     model_provider: ModelProviderName | None
     model_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)] | None
     model_timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
+    local_model_endpoint: HttpUrl | None = None
+    cloud_model_endpoint: HttpUrl | None = None
+    cloud_model_api_key: SecretStr | None = None
 
     @model_validator(mode="after")
     def require_model_name(self) -> "ModelPreferences":
@@ -39,7 +43,10 @@ def save_model_preferences(preferences: ModelPreferences) -> None:
             mode="wb", dir=MODEL_PREFERENCES_FILE.parent, prefix=".model-settings-", suffix=".tmp", delete=False,
         ) as stream:
             temporary = Path(stream.name)
-            stream.write(preferences.model_dump_json().encode("utf-8"))
+            payload = preferences.model_dump(mode="json", exclude_none=True)
+            if preferences.cloud_model_api_key is not None:
+                payload["cloud_model_api_key"] = preferences.cloud_model_api_key.get_secret_value()
+            stream.write(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
         temporary.replace(MODEL_PREFERENCES_FILE)
     finally:
         if temporary is not None:

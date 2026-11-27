@@ -13,7 +13,7 @@ from app.llm.base import (
     ModelResponse,
     ModelUsage,
 )
-from app.llm.chat import ChatCompletionProvider
+from app.llm.chat import AnthropicProvider, ChatCompletionProvider, GoogleProvider
 
 _OLLAMA_DEFAULT = HttpUrl("http://127.0.0.1:11434/v1")
 
@@ -53,6 +53,12 @@ def get_configured_model_provider(
         )
 
     endpoint = settings.cloud_model_endpoint
+    if endpoint is None and provider in {"openai", "anthropic", "google"}:
+        endpoint = HttpUrl({
+            "openai": "https://api.openai.com/v1",
+            "anthropic": "https://api.anthropic.com/v1",
+            "google": "https://generativelanguage.googleapis.com",
+        }[provider])
     if endpoint is None or endpoint.scheme != "https":
         raise ModelProviderError(
             "configuration", "Set WRA_CLOUD_MODEL_ENDPOINT to an HTTPS API base URL."
@@ -62,6 +68,10 @@ def get_configured_model_provider(
     if not token or not token.isascii() or not token.isprintable() or any(char.isspace() for char in token):
         raise ModelProviderError("configuration", "Set WRA_CLOUD_MODEL_API_KEY to a valid bearer token.")
 
+    if provider == "anthropic":
+        return AnthropicProvider(endpoint=endpoint, model=model, timeout=settings.model_timeout_seconds, api_key=key, transport=transport)
+    if provider == "google":
+        return GoogleProvider(endpoint=endpoint, model=model, timeout=settings.model_timeout_seconds, api_key=key, transport=transport)
     return ChatCompletionProvider(
         provider=provider, endpoint=endpoint, model=model, timeout=settings.model_timeout_seconds,
         limit_field="max_completion_tokens", api_key=key, transport=transport,
