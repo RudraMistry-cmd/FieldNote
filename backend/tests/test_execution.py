@@ -192,7 +192,8 @@ def test_runner_returns_sources_only_when_real_page_text_is_available(monkeypatc
     monkeypatch.setattr("app.execution.WebpageFetcher.fetch", fetch)
     partial = ConfiguredResearchRunner().run(request)
     assert partial.status is ResearchStatus.PARTIAL
-    assert partial.answer is None
+    assert partial.answer is not None
+    assert "Retrieved source summary" in partial.answer
     assert len(partial.sources) == 1
     assert partial.sources[0].extracted_text == "A documented timeline."
     assert partial.model_response is not None
