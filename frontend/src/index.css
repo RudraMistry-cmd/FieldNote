@@ -165,6 +165,15 @@ kbd { display: inline-grid; place-items: center; min-width: 23px; min-height: 23
 .research-debug-list li code { color: var(--text); font: inherit; }
 .research-debug-list li span { display: block; }
 .research-debug-list .debug-error { color: var(--warn); }
+.evidence-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.evidence-list li { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.evidence-list p { margin: 7px 0 4px; }
+.evidence-list small { color: var(--muted); }
+.evidence-status { font-size: 0.73rem; letter-spacing: 0.04em; text-transform: uppercase; }
+.evidence-status--verified, .evidence-status--corroborated { color: var(--green); }
+.evidence-status--weakly_supported, .evidence-status--unknown { color: var(--muted); }
+.evidence-status--conflicting { color: var(--warn); }
+.evidence-unresolved { color: var(--warn); font-size: 0.88rem; }
 
 .dialog { padding: 0; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 16px; width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - 32px); box-shadow: var(--shadow); overscroll-behavior: contain; }
 .dialog::backdrop { background: #080910af; }

@@ -254,6 +254,25 @@ export function Report({ session, job, error, refresh }: {
                 </details>
               </section>
             ) : null}
+            {result.evidence ? (
+              <section className="report-section evidence-report" aria-labelledby="evidence-heading">
+                <h2 id="evidence-heading">Evidence evaluation</h2>
+                {result.evidence.assessments.length ? (
+                  <ul className="evidence-list">
+                    {result.evidence.assessments.map((assessment, index) => (
+                      <li key={`${assessment.claim}-${index}`}>
+                        <strong className={`evidence-status evidence-status--${assessment.status}`}>{assessment.status.replaceAll("_", " ")}</strong>
+                        <p>{assessment.claim}</p>
+                        <small>{assessment.rationale}</small>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="no-result">No directly supported claims were verified yet.</p>}
+                {result.evidence.unresolved.length ? (
+                  <p className="evidence-unresolved"><strong>Unresolved:</strong> {result.evidence.unresolved.join(" ")}</p>
+                ) : null}
+              </section>
+            ) : null}
           </div>
           {sources.length ? (
             <aside className="sources" aria-labelledby="sources-heading">

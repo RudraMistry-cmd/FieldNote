@@ -1,4 +1,5 @@
 from app.models.findings import Finding
+from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus, SourceEvidence
 from app.models.research import (
     FetchDebug,
     ModelResponseDebug,
@@ -13,6 +14,9 @@ from app.models.source import Source, SourceReference
 
 __all__ = [
     "Finding",
+    "EvidenceAssessment",
+    "EvidenceReport",
+    "EvidenceStatus",
     "FetchDebug",
     "ModelResponseDebug",
     "ResearchDebug",
@@ -21,6 +25,7 @@ __all__ = [
     "ResearchResult",
     "ResearchStatus",
     "SearchDebug",
+    "SourceEvidence",
     "Source",
     "SourceReference",
 ]

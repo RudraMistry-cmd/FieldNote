@@ -56,6 +56,28 @@ export interface ResearchDebug {
   fetches: FetchDebug[]
 }
 
+export interface EvidenceAssessment {
+  claim: string
+  status: "verified" | "corroborated" | "weakly_supported" | "conflicting" | "unknown"
+  sources: SourceReference[]
+  excerpts: string[]
+  direct_support: boolean
+  independent_source_count: number
+  rationale: string
+}
+
+export interface EvidenceReport {
+  source_assessments: Array<{
+    source: SourceReference
+    relevance: string
+    provenance: string
+    independence_group: string
+    notes: string
+  }>
+  assessments: EvidenceAssessment[]
+  unresolved: string[]
+}
+
 interface JobCreated {
   job_id: string
   status: ResearchStatus
@@ -71,6 +93,7 @@ export interface ResearchJob extends JobCreated {
     error: string | null
     model_response: ModelResponseDebug | null
     research_debug: ResearchDebug | null
+    evidence: EvidenceReport | null
     completed_at: string | null
   } | null
 }

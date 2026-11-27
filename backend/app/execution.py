@@ -10,6 +10,7 @@ from pydantic import HttpUrl, ValidationError
 from app.core.model_preferences import load_model_settings
 from app.adaptive import generate_follow_up_queries
 from app.corpus import ResearchCorpus
+from app.evidence import evaluate_evidence
 from app.llm import ModelProvider, ModelProviderError, get_configured_model_provider
 from app.models.research import (
     FetchDebug,
@@ -20,6 +21,7 @@ from app.models.research import (
     ResearchStatus,
     SearchDebug,
 )
+from app.models.evidence import EvidenceReport
 from app.models.source import Source
 from app.planning import ResearchPlan, ResearchPlanningError, plan_research
 from app.search.base import SearchProvider, SearchProviderError, SearchRequest
@@ -164,12 +166,14 @@ def _failed(
     *,
     model_response: ModelResponseDebug | None = None,
     research_debug: ResearchDebug | None = None,
+    evidence: EvidenceReport | None = None,
 ) -> ResearchResult:
     return ResearchResult(
         status=ResearchStatus.FAILED,
         error=message,
         model_response=model_response,
         research_debug=research_debug,
+        evidence=evidence,
         completed_at=datetime.now(UTC),
     )
 
@@ -203,6 +207,7 @@ class ConfiguredResearchRunner:
             )
 
         sources = [source for source in collection.corpus.sources() if source.extracted_text]
+        evidence = evaluate_evidence(request, sources, model)
         details = []
         if collection.search_failures:
             details.append(f"Search requests failed: {collection.search_failures}.")
@@ -217,6 +222,7 @@ class ConfiguredResearchRunner:
                 research_debug=ResearchDebug(
                     searches=list(collection.search_debug), fetches=list(collection.fetch_debug),
                 ),
+                evidence=evidence,
             )
         return ResearchResult(
             status=ResearchStatus.PARTIAL,
@@ -225,6 +231,7 @@ class ConfiguredResearchRunner:
             research_debug=ResearchDebug(
                 searches=list(collection.search_debug), fetches=list(collection.fetch_debug),
             ),
+            evidence=evidence,
             error=" ".join(["Source text is available. Answer synthesis is not implemented yet.", *details]),
             completed_at=datetime.now(UTC),
         )

@@ -1,0 +1,218 @@
+"""Evaluate retrieved source support without synthesizing an answer."""
+
+import json
+import re
+from collections.abc import Iterable, Sequence
+from hashlib import sha256
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from app.llm import ModelMessage, ModelProvider, ModelProviderError, ModelRequest
+from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus, SourceEvidence
+from app.models.findings import Finding
+from app.models.research import ResearchRequest
+from app.models.source import Source, SourceReference
+from app.planning import strip_json_fence
+
+_TOKEN = re.compile(r"[a-z0-9]+")
+_NEGATIONS = {"not", "no", "never", "cannot", "can't", "doesn't", "isn't", "without", "fails", "failed"}
+_STOPWORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "how", "in", "is", "it",
+    "of", "on", "or", "that", "the", "their", "this", "to", "what", "which", "with",
+}
+_EVALUATION_PROMPT = """Extract only factual claims directly supported by the retrieved source text.
+Return JSON: {"findings": [{"claim": "...", "excerpts": [{"source_id": "...", "text": "exact contiguous quote"}]}]}.
+Use only the supplied source IDs. Copy excerpts exactly; do not paraphrase, infer, or add claims.
+If the sources do not directly support a claim, return no finding for it.
+"""
+
+
+class _CandidateExcerpt(BaseModel):
+    source_id: str = Field(min_length=1)
+    text: str = Field(min_length=1)
+
+
+class _CandidateFinding(BaseModel):
+    claim: str = Field(min_length=1)
+    excerpts: tuple[_CandidateExcerpt, ...] = Field(min_length=1, max_length=8)
+
+
+class _CandidatePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    findings: tuple[_CandidateFinding, ...] = Field(default_factory=tuple, max_length=24)
+
+
+def _tokens(value: str) -> set[str]:
+    return {token for token in _TOKEN.findall(value.casefold()) if token not in _STOPWORDS}
+
+
+def _source_key(source: Source) -> str:
+    return source.source_id or str(source.url)
+
+
+def _fingerprint(source: Source) -> str:
+    return sha256((source.extracted_text or "").strip().encode("utf-8")).hexdigest()
+
+
+def _host(source: Source) -> str:
+    return (urlsplit(str(source.url)).hostname or "unknown").casefold()
+
+
+def _source_assessments(request: ResearchRequest, sources: Sequence[Source]) -> list[SourceEvidence]:
+    wanted = _tokens(request.question)
+    assessments: list[SourceEvidence] = []
+    for source in sources:
+        words = _tokens(" ".join(filter(None, (source.title, source.snippet, source.extracted_text))))
+        overlap = len(wanted & words)
+        relevance = "relevant" if overlap >= 2 else "uncertain" if overlap == 1 else "irrelevant"
+        assessments.append(SourceEvidence(
+            source=SourceReference(url=source.url, source_id=source.source_id),
+            relevance=relevance,
+            provenance="retrieved_webpage",
+            independence_group=f"{_host(source)}:{_fingerprint(source)[:12]}",
+            notes=("Matches the research question's terms."
+                   if relevance == "relevant" else "No direct claim has been verified from this source yet."),
+        ))
+    return assessments
+
+
+def _direct_support(candidate: _CandidateFinding, source_map: dict[str, Source]) -> tuple[list[Source], list[str]]:
+    sources: list[Source] = []
+    excerpts: list[str] = []
+    for excerpt in candidate.excerpts:
+        source = source_map.get(excerpt.source_id)
+        if source is None or not source.extracted_text or excerpt.text not in source.extracted_text:
+            continue
+        if source not in sources:
+            sources.append(source)
+        excerpts.append(excerpt.text)
+    return sources, excerpts
+
+
+def _independent_count(sources: Sequence[Source]) -> int:
+    # Count distinct origins, but collapse syndicated copies with identical
+    # retrieved text so repeated evidence is not treated as corroboration.
+    groups: dict[str, set[str]] = {}
+    for source in sources:
+        groups.setdefault(_fingerprint(source), set()).add(_host(source))
+    selected_hosts: set[str] = set()
+    for hosts in groups.values():
+        host = sorted(hosts)[0]
+        selected_hosts.add(host)
+    return len(selected_hosts)
+
+
+def _claim_core(claim: str) -> set[str]:
+    return _tokens(claim) - _NEGATIONS
+
+
+def _conflicts(claim: str, other: str) -> bool:
+    core = _claim_core(claim)
+    other_core = _claim_core(other)
+    if not core or len(core & other_core) < max(2, min(len(core), len(other_core)) // 2):
+        return False
+    return bool((_tokens(claim) & _NEGATIONS) ^ (_tokens(other) & _NEGATIONS))
+
+
+def assess_findings(
+    findings: Iterable[Finding] | Finding,
+    sources: Sequence[Source],
+    *,
+    request: ResearchRequest | None = None,
+) -> EvidenceReport:
+    """Classify claims using exact excerpts, provenance, and source independence."""
+    source_map = {_source_key(source): source for source in sources}
+    if isinstance(findings, Finding):
+        findings = (findings,)
+    assessments: list[EvidenceAssessment] = []
+    unresolved: list[str] = []
+    for finding in findings:
+        supporting = [source_map.get(str(reference.source_id)) for reference in finding.sources]
+        supporting = [source for source in supporting if source is not None]
+        excerpts = [finding.excerpt] if finding.excerpt else []
+        direct_sources = [source for source in supporting if excerpts and source.extracted_text and finding.excerpt in source.extracted_text]
+        direct = bool(direct_sources)
+        independent = _independent_count(direct_sources) if direct else 0
+        status = EvidenceStatus.CORROBORATED if independent >= 2 and direct else (
+            EvidenceStatus.VERIFIED if direct else EvidenceStatus.WEAKLY_SUPPORTED if supporting else EvidenceStatus.UNKNOWN
+        )
+        assessments.append(EvidenceAssessment(
+            claim=finding.text,
+            status=status,
+            sources=[SourceReference(url=source.url, source_id=source.source_id) for source in supporting],
+            excerpts=excerpts,
+            direct_support=direct,
+            independent_source_count=independent,
+            rationale=("The excerpt is present verbatim in the retrieved source."
+                       if direct else "A source was associated, but no exact supporting excerpt was verified."),
+        ))
+
+    # Contradictions are surfaced only when claims share a substantive topic.
+    for index, current in enumerate(assessments):
+        for other_index, other in enumerate(assessments[index + 1:], start=index + 1):
+            if _conflicts(current.claim, other.claim):
+                reason = "Another retrieved claim has overlapping terms with opposite negation; verify the original sources."
+                current.status = other.status = EvidenceStatus.CONFLICTING
+                current.rationale = other.rationale = reason
+        if current.status in (EvidenceStatus.UNKNOWN, EvidenceStatus.WEAKLY_SUPPORTED, EvidenceStatus.CONFLICTING):
+            unresolved.append(current.claim)
+    return EvidenceReport(
+        source_assessments=_source_assessments(request, sources) if request else [],
+        assessments=assessments,
+        unresolved=unresolved,
+    )
+
+
+def evaluate_evidence(
+    request: ResearchRequest,
+    sources: Sequence[Source],
+    model: ModelProvider,
+) -> EvidenceReport:
+    """Extract source-backed claims and classify them for later synthesis."""
+    source_payload = [{
+        "source_id": _source_key(source),
+        "title": source.title,
+        "url": str(source.url),
+        "text": (source.extracted_text or "")[:6000],
+    } for source in sources]
+    source_assessments = _source_assessments(request, sources)
+    if not sources:
+        return EvidenceReport(source_assessments=source_assessments, unresolved=["No retrieved source text was available."])
+    try:
+        response = model.generate(ModelRequest(
+            messages=(
+                ModelMessage(role="system", content=_EVALUATION_PROMPT),
+                ModelMessage(role="user", content=json.dumps({
+                    "question": request.question, "sources": source_payload,
+                }, ensure_ascii=False)),
+            ),
+            max_output_tokens=2000,
+            response_format="json_object",
+        ))
+        if response.finish_reason == "length":
+            raise ValueError("The evidence evaluation was truncated.")
+        payload = _CandidatePayload.model_validate_json(strip_json_fence(response.text.strip()))
+        candidates: list[Finding] = []
+        source_map = {_source_key(source): source for source in sources}
+        for candidate in payload.findings:
+            valid = [item for item in candidate.excerpts if item.source_id in source_map]
+            if not valid:
+                continue
+            references = [SourceReference(url=source_map[item.source_id].url, source_id=item.source_id) for item in valid]
+            candidates.append(Finding(
+                text=candidate.claim,
+                sources=references,
+                excerpt=valid[0].text,
+            ))
+        report = assess_findings(candidates, sources, request=request)
+        report.source_assessments = source_assessments
+        if not report.assessments:
+            report.unresolved.append("Retrieved sources did not yield a directly supported claim.")
+        return report
+    except (ModelProviderError, ValidationError, ValueError, json.JSONDecodeError):
+        return EvidenceReport(
+            source_assessments=source_assessments,
+            unresolved=["Evidence evaluation could not verify a model-generated claim; source text is retained for review."],
+        )

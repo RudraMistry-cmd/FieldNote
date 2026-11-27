@@ -161,6 +161,7 @@ def test_runner_returns_sources_only_when_real_page_text_is_available(monkeypatc
     assert json.loads(partial.model_response.text)["tasks"][0]["question"] == "What happened?"
     assert partial.research_debug is not None
     assert partial.research_debug.fetches[0].extracted_characters > 0
+    assert partial.evidence is not None
     assert "Page retrievals failed: 1." in partial.error
 
     search.results["official timeline"] = ["https://example.org/denied"]

@@ -445,3 +445,28 @@ once and remains within the eight-page fetch budget. The Python
 `app.execution.collect_research` entry point also exposes the executed plan,
 search observations, follow-up queries, and deduplicated documents in its
 corpus.
+
+### Evidence evaluation (Phase 11)
+
+Retrieved text is evaluated before any later answer synthesis. Claims are
+accepted only when their quoted excerpt occurs verbatim in a retrieved source.
+The evaluator records source relevance, retrieval provenance, independence
+groups, exact excerpts, and one of `verified`, `corroborated`,
+`weakly_supported`, `conflicting`, or `unknown` statuses. Identical retrieved
+text is treated as dependent evidence rather than independent corroboration.
+If evaluation cannot produce a valid claim, the sources remain available and
+the report records the unresolved limitation.
+
+Status meanings: `verified` means one retrieved source contains the exact
+excerpt; `corroborated` means that direct support is present in multiple
+independent source groups; `weakly_supported` means a source was associated
+without a verified excerpt; `conflicting` means retrieved claims with the same
+substantive topic disagree; and `unknown` means no supporting source was
+verified.
+
+The depth audit found no in-page link-following path in the current retriever:
+`app.web.extract.extract_html` returns text and canonical metadata but does not
+extract ordinary `a[href]` links, and `app.execution.collect_research` only
+fetches normalized search-provider URLs. Following a link discovered inside a
+retrieved page is therefore not part of this phase and remains a separate
+future research-depth capability.

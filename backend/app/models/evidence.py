@@ -1,0 +1,51 @@
+from enum import Enum
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.models.source import SourceReference
+
+
+class EvidenceStatus(str, Enum):
+    """What the retrieved evidence supports about a claim."""
+
+    VERIFIED = "verified"
+    CORROBORATED = "corroborated"
+    WEAKLY_SUPPORTED = "weakly_supported"
+    CONFLICTING = "conflicting"
+    UNKNOWN = "unknown"
+
+
+class SourceEvidence(BaseModel):
+    """Relevance and provenance assessment for one retrieved source."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source: SourceReference
+    relevance: str = Field(min_length=1)
+    provenance: str = Field(min_length=1)
+    independence_group: str = Field(min_length=1)
+    notes: str = Field(min_length=1)
+
+
+class EvidenceAssessment(BaseModel):
+    """A claim with only the source-backed support that was verified."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    claim: str = Field(min_length=1)
+    status: EvidenceStatus
+    sources: list[SourceReference] = Field(default_factory=list)
+    excerpts: list[str] = Field(default_factory=list)
+    direct_support: bool
+    independent_source_count: int = Field(ge=0)
+    rationale: str = Field(min_length=1)
+
+
+class EvidenceReport(BaseModel):
+    """Evidence assessments exposed to answer synthesis and the API."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_assessments: list[SourceEvidence] = Field(default_factory=list)
+    assessments: list[EvidenceAssessment] = Field(default_factory=list)
+    unresolved: list[str] = Field(default_factory=list)
