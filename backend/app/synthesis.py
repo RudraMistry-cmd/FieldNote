@@ -93,7 +93,7 @@ def synthesize_answer(
                 ModelMessage(role="system", content=_SYNTHESIS_PROMPT),
                 ModelMessage(role="user", content=_context(request, sources, evidence)),
             ),
-            max_output_tokens=3000,
+            max_output_tokens=1200,
             response_format="json_object",
         ))
         if response.finish_reason == "length":

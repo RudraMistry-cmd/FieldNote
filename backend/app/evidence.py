@@ -188,7 +188,7 @@ def evaluate_evidence(
                     "question": request.question, "sources": source_payload,
                 }, ensure_ascii=False)),
             ),
-            max_output_tokens=2000,
+            max_output_tokens=1200,
             response_format="json_object",
         ))
         if response.finish_reason == "length":
