@@ -1,9 +1,9 @@
 # Web Research Agent
 
-An autonomous AI web research engine. This repository currently contains the
+Fieldnote is the React workspace for the Web Research Agent. This repository currently contains the
 foundation: a FastAPI backend with validated domain models and settings, a
 provider-independent search layer with DuckDuckGo and Tavily adapters, public
-HTML retrieval and text extraction, and a React + TypeScript frontend.
+HTML retrieval and text extraction, and a frontend connected to the job API.
 Research execution, PDF extraction, model providers, and evidence
 workflows are not implemented yet.
 
@@ -148,8 +148,17 @@ From the `frontend` directory:
 npm run dev
 ```
 
-Open <http://localhost:5173> in a browser. The development server proxies
-nothing yet because this phase has no API integration.
+Start the backend first, then open <http://localhost:5173> in a browser.
+Vite forwards `/api/health` and `/api/research` requests to the FastAPI
+server at `http://127.0.0.1:8000`. Set `RESEARCH_API_TARGET` in the frontend
+server's environment if the backend uses a different address.
+
+Fieldnote submits questions with `POST /research` and reads job status and
+results with `GET /research/{job_id}`. It polls while a job is queued or
+running. Submitted questions and job IDs are saved in the current browser.
+Jobs themselves live in backend memory, so restarting the backend makes old
+job results unavailable. The current runner accepts a job and returns a
+placeholder. Fieldnote displays this as “Research execution unavailable.”
 
 ## Build the Frontend
 
@@ -165,6 +174,10 @@ Preview the production build locally:
 ```powershell
 npm run preview
 ```
+
+Preview uses the same API proxy as development. To serve the built files on
+another host, forward `/api/health` and `/api/research` to the backend and
+strip the `/api` prefix. Keep the UI and API on the same origin.
 
 ## Configuration
 

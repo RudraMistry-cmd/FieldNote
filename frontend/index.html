@@ -3,11 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <script>
+      try {
+        const theme = localStorage.getItem("fieldnote.color-scheme");
+        if (["dark", "light", "light dark"].includes(theme)) {
+          document.querySelector('meta[name="color-scheme"]').content = theme;
+        }
+      } catch {}
+    </script>
     <meta
       name="description"
-      content="Web Research Agent, an autonomous AI research engine."
+      content="Fieldnote is the workspace for the Web Research Agent."
     />
-    <title>Web Research Agent</title>
+    <title>Fieldnote | Web Research Agent</title>
   </head>
   <body>
     <div id="root"></div>

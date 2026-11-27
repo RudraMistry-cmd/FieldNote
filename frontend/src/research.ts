@@ -1,0 +1,147 @@
+export type ResearchStatus = "queued" | "running" | "completed" | "failed" | "partial"
+
+export interface ResearchSession {
+  id: string
+  question: string
+  createdAt: string
+}
+
+interface SourceReference {
+  url: string
+  source_id: string | null
+}
+
+export interface Source extends SourceReference {
+  title: string
+  snippet: string | null
+  extracted_text: string | null
+  content_type: string | null
+  retrieved_at: string | null
+  canonical_url: string | null
+}
+
+interface Finding {
+  text: string
+  sources: SourceReference[]
+  excerpt: string | null
+  confidence: number | null
+}
+
+interface JobCreated {
+  job_id: string
+  status: ResearchStatus
+}
+
+export interface ResearchJob extends JobCreated {
+  error: string | null
+  result: {
+    status: ResearchStatus
+    answer: string | null
+    sources: Source[]
+    findings: Finding[]
+    error: string | null
+    completed_at: string | null
+  } | null
+}
+
+const statuses = new Set(["queued", "running", "completed", "failed", "partial"])
+const historyKey = "fieldnote.research-history.v1"
+const placeholderAnswer = "Placeholder result: research execution is not implemented yet."
+
+async function request<T>(path: string, options: RequestInit = {}, timeout = 12_000): Promise<T> {
+  const timer = AbortSignal.timeout(timeout)
+  const signal = options.signal ? AbortSignal.any([options.signal, timer]) : timer
+  let response: Response
+  try {
+    response = await fetch(`/api${path}`, { ...options, signal, cache: "no-store" })
+  } catch {
+    if (options.signal?.aborted) throw options.signal.reason
+    throw new Error(timer.aborted ? "The request timed out." : "Cannot reach the research API.")
+  }
+
+  if (response.status === 404 && path.startsWith("/research/")) {
+    throw new Error("This job is no longer on the server. Restarting the backend clears its jobs.")
+  }
+  if (response.status === 422) throw new Error("The server could not accept this question.")
+  if (!response.ok) throw new Error(`The research API returned HTTP ${response.status}.`)
+
+  try {
+    return await response.json() as T
+  } catch {
+    throw new Error("The research API returned an unreadable response.")
+  }
+}
+
+function checkJob(job: JobCreated): void {
+  if (typeof job?.job_id !== "string" || !job.job_id || !statuses.has(job.status)) {
+    throw new Error("The research API returned an invalid job.")
+  }
+}
+
+export async function checkHealth(signal: AbortSignal): Promise<boolean> {
+  try {
+    return (await request<{ status: string }>("/health", { signal }, 4_000)).status === "ok"
+  } catch {
+    return false
+  }
+}
+
+export async function createJob(question: string): Promise<JobCreated> {
+  const job = await request<JobCreated>("/research", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question }),
+  }, 30_000)
+  checkJob(job)
+  return job
+}
+
+export async function readJob(id: string, signal: AbortSignal): Promise<ResearchJob> {
+  const job = await request<ResearchJob>(`/research/${encodeURIComponent(id)}`, { signal })
+  checkJob(job)
+  if (job.job_id !== id || (job.result && (
+    !Array.isArray(job.result.sources) || !Array.isArray(job.result.findings)
+  ))) {
+    throw new Error("The research API returned an invalid job result.")
+  }
+  return job
+}
+
+export function isPlaceholder(job: ResearchJob): boolean {
+  return job.result?.answer === placeholderAnswer
+    && job.result.sources.length === 0
+    && job.result.findings.length === 0
+}
+
+export function readHistory(): ResearchSession[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(historyKey) ?? "[]")
+    if (!Array.isArray(saved)) return []
+    return saved.filter((entry): entry is ResearchSession =>
+      typeof entry?.id === "string"
+      && typeof entry.question === "string"
+      && typeof entry.createdAt === "string"
+      && Number.isFinite(Date.parse(entry.createdAt)),
+    ).slice(0, 25)
+  } catch {
+    return []
+  }
+}
+
+export function saveHistory(history: ResearchSession[]): void {
+  try {
+    localStorage.setItem(historyKey, JSON.stringify(history))
+  } catch {
+    // The current tab can still keep its history if browser storage is unavailable.
+  }
+}
+
+export function webUrl(value: string | null | undefined): string | null {
+  if (!value) return null
+  try {
+    const url = new URL(value)
+    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password ? url.href : null
+  } catch {
+    return null
+  }
+}
