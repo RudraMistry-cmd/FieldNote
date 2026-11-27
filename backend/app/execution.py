@@ -343,7 +343,7 @@ class ConfiguredResearchRunner:
         except SynthesisError as error:
             synthesis_error = str(error)
             answer = fallback_answer(request, sources, evidence)
-        if synthesis_error and answer is None:
+        if synthesis_error:
             details.append(f"Answer synthesis failed: {synthesis_error}")
         result_status = ResearchStatus.COMPLETED if answer and not details else ResearchStatus.PARTIAL
         result_error = " ".join(details) if details else None
