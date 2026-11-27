@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import type { FormEvent } from "react"
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
+import type { FormEvent, KeyboardEvent } from "react"
 import {
   ArrowRight, ArrowUpRight, Braces, ChevronDown, Clock3, FileText, Layers3, Menu, Search, SlidersHorizontal,
   Monitor, Moon, PanelLeft, Plus, Settings2, Sun,
@@ -51,6 +51,83 @@ const healthLabels: Record<Health, string> = {
 function currentTheme(): Theme {
   const saved = document.querySelector('meta[name="color-scheme"]')?.getAttribute("content")
   return themes.find(({ value }) => value === saved)?.value ?? "light"
+}
+
+const settingsTabs = [
+  { id: "appearance", label: "Appearance", Icon: Sun },
+  { id: "model", label: "Research model", Icon: Settings2 },
+] as const
+
+type SettingsTab = typeof settingsTabs[number]["id"]
+const mobileSettingsLayout = "(max-width: 560px)"
+
+function WorkspaceSettings({ initialTab, theme, changeTheme }: {
+  initialTab: SettingsTab
+  theme: Theme
+  changeTheme: (theme: Theme) => void
+}) {
+  const [selected, setSelected] = useState(initialTab)
+  const [horizontal, setHorizontal] = useState(() => window.matchMedia(mobileSettingsLayout).matches)
+  const tablist = useRef<HTMLDivElement>(null)
+  const id = useId()
+
+  useEffect(() => {
+    const media = window.matchMedia(mobileSettingsLayout)
+    const update = () => setHorizontal(media.matches)
+    update()
+    media.addEventListener("change", update)
+    return () => media.removeEventListener("change", update)
+  }, [])
+
+  function navigateTabs(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const next = horizontal ? "ArrowRight" : "ArrowDown"
+    const previous = horizontal ? "ArrowLeft" : "ArrowUp"
+    let target: number
+    switch (event.key) {
+      case next: target = (index + 1) % settingsTabs.length; break
+      case previous: target = (index + settingsTabs.length - 1) % settingsTabs.length; break
+      case "Home": target = 0; break
+      case "End": target = settingsTabs.length - 1; break
+      default: return
+    }
+    event.preventDefault()
+    setSelected(settingsTabs[target].id)
+    tablist.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target]?.focus()
+  }
+
+  return (
+    <div className="settings-content">
+      <div className="settings-index" ref={tablist} role="tablist" aria-label="Settings sections"
+        aria-orientation={horizontal ? "horizontal" : "vertical"}>
+        {settingsTabs.map(({ id: tab, label, Icon }, index) => (
+          <Button className="settings-tab" key={tab} role="tab" id={id + "-" + tab}
+            aria-selected={selected === tab} tabIndex={selected === tab ? 0 : -1}
+            onClick={() => setSelected(tab)} onKeyDown={(event) => navigateTabs(event, index)}>
+            <Icon aria-hidden="true" size={17} /> {label}
+          </Button>
+        ))}
+      </div>
+      <div className="settings-sections">
+        <div role="tabpanel" aria-labelledby={id + "-appearance"} hidden={selected !== "appearance"}>
+          <fieldset className="appearance">
+            <legend>Appearance</legend>
+            <p className="settings-hint">Choose how Fieldnote looks on this device.</p>
+            <div className="theme-options">
+              {themes.map(({ value, label, Icon }) => (
+                <label key={value} className="theme-option">
+                  <input type="radio" name="theme" checked={theme === value} onChange={() => changeTheme(value)} />
+                  <span><Icon aria-hidden="true" size={18} />{label}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </div>
+        <div role="tabpanel" aria-labelledby={id + "-model"} hidden={selected !== "model"}>
+          <ModelSettings />
+        </div>
+      </div>
+    </div>
+  )
 }
 
 function Brand() {
@@ -126,7 +203,7 @@ function App() {
   const [theme, setTheme] = useState(currentTheme)
   const [history, setHistory] = useState(readHistory)
   const [sidebar, setSidebar] = useState(true)
-  const [dialog, setDialog] = useState<"navigation" | "settings" | null>(null)
+  const [dialog, setDialog] = useState<"navigation" | "settings" | "model-settings" | null>(null)
   const [health, setHealth] = useState<Health>("checking")
   const [question, setQuestion] = useState("")
   const [readingLevel, setReadingLevel] = useState<ReadingLevel>("as-written")
@@ -322,7 +399,7 @@ function App() {
                 }} revise={() => {
                   const { title, level } = questionDetails(active.question)
                   openComposer(title, level)
-                }} openSettings={navigation.settings} />
+                }} openSettings={() => setDialog("model-settings")} />
               </motion.div>
             ) : (
               <div className="composer-view">
@@ -354,7 +431,7 @@ function App() {
                           {Object.entries(readingLevels).map(([value, item]) => <option value={value} key={value}>{item.label}</option>)}
                         </select>
                         <p>{readingLevels[readingLevel].instruction || "Send the question exactly as written."}</p>
-                        <Button className="composer-settings" onClick={navigation.settings}><Settings2 aria-hidden="true" size={16} /> Model settings</Button>
+                        <Button className="composer-settings" onClick={() => setDialog("model-settings")}><Settings2 aria-hidden="true" size={16} /> Model settings</Button>
                       </div>
                     </details>
                     <div className="composer-actions">
@@ -411,29 +488,10 @@ function App() {
           <Sidebar {...navigation} />
         </Dialog>
       ) : null}
-      {dialog === "settings" ? (
+      {dialog === "settings" || dialog === "model-settings" ? (
         <Dialog key="settings" title="Workspace settings" size="wide" close={() => setDialog(null)}>
-          <div className="settings-content">
-            <nav className="settings-index" aria-label="Settings sections">
-              <a href="#appearance-settings"><Sun aria-hidden="true" size={17} /> Appearance</a>
-              <a href="#model-settings-heading"><Settings2 aria-hidden="true" size={17} /> Research model</a>
-            </nav>
-            <div className="settings-sections">
-            <fieldset id="appearance-settings" className="appearance">
-              <legend>Appearance</legend>
-              <p className="settings-hint">Choose how Fieldnote looks on this device.</p>
-              <div className="theme-options">
-                {themes.map(({ value, label, Icon }) => (
-                  <label key={value} className="theme-option">
-                    <input type="radio" name="theme" checked={theme === value} onChange={() => changeTheme(value)} />
-                    <span><Icon aria-hidden="true" size={18} />{label}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <ModelSettings />
-            </div>
-          </div>
+          <WorkspaceSettings initialTab={dialog === "model-settings" ? "model" : "appearance"}
+            theme={theme} changeTheme={changeTheme} />
         </Dialog>
       ) : null}
     </MotionConfig>
