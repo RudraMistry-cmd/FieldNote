@@ -18,6 +18,7 @@ export interface Source extends SourceReference {
   content_type: string | null
   retrieved_at: string | null
   canonical_url: string | null
+  pages: Array<{ page_number: number; text: string }>
 }
 
 interface Finding {

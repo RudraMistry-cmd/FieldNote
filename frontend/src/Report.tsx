@@ -97,6 +97,7 @@ function SourceDialog({ source, close }: { source: Source; close: () => void }) 
         <dl className="source-meta">
           <div><dt>Website</dt><dd>{domain(source.url)}</dd></div>
           {source.content_type ? <div><dt>Content type</dt><dd>{source.content_type}</dd></div> : null}
+          {source.pages.length ? <div><dt>Pages extracted</dt><dd>{source.pages.length}</dd></div> : null}
           {source.retrieved_at ? <div><dt>Retrieved</dt><dd>{formatDate(source.retrieved_at)}</dd></div> : null}
           {canonical && canonical !== url ? (
             <div><dt>Canonical URL</dt><dd><a href={canonical} target="_blank" rel="noreferrer">{canonical}</a></dd></div>
