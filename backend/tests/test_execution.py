@@ -1,7 +1,7 @@
 import json
 
 from app.core.config import Settings
-from app.execution import ConfiguredResearchRunner, collect_research
+from app.execution import ConfiguredResearchRunner, ResearchBudget, collect_research
 from app.llm import ModelRequest, ModelResponse
 from app.models.research import ResearchRequest, ResearchStatus
 from app.models.source import Source
@@ -127,6 +127,45 @@ def test_adaptive_follow_up_search_runs_after_an_empty_initial_query():
     assert [query for query, _ in search.queries] == ["missing docs", "official backup documentation"]
     assert collection.queries_attempted == ("missing docs", "official backup documentation")
     assert collection.fetch_debug[0].status == "fetched"
+
+
+def test_budget_retries_transient_search_failure_once():
+    class FlakySearch(SearchProvider):
+        def __init__(self):
+            self.calls = 0
+
+        def search(self, request: SearchRequest) -> list:
+            self.calls += 1
+            if self.calls == 1:
+                raise SearchProviderError("temporary outage")
+            return [{"url": "https://example.org/recovered", "title": "Recovered", "provider": "test"}]
+
+    search = FlakySearch()
+    collection = collect_research(
+        ResearchRequest(question="Find the recovered page."),
+        PlanModel([{"question": "Where?", "queries": ["recovery"]}]),
+        search,
+        lambda url: Source(url=url, title="Recovered", extracted_text="Recovered text."),
+        budget=ResearchBudget(retry_attempts=1),
+    )
+
+    assert search.calls == 2
+    assert collection.retry_attempts == 1
+    assert collection.search_failures == 0
+    assert collection.fetch_debug[0].status == "fetched"
+
+
+def test_budget_expiry_returns_a_bounded_partial_collection():
+    collection = collect_research(
+        ResearchRequest(question="Find anything."),
+        PlanModel([{"question": "Where?", "queries": ["anything"]}]),
+        Search({"anything": ["https://example.org/page"]}),
+        lambda url: Source(url=url, title="Page", extracted_text="Text."),
+        budget=ResearchBudget(timeout_seconds=0.000001),
+    )
+
+    assert collection.budget_exhausted is True
+    assert collection.fetch_debug == ()
 
 
 def test_disabled_model_reports_how_to_configure_it(monkeypatch):

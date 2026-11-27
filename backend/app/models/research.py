@@ -68,6 +68,8 @@ class ResearchDebug(BaseModel):
 
     searches: list[SearchDebug] = Field(default_factory=list, max_length=12)
     fetches: list[FetchDebug] = Field(default_factory=list, max_length=8)
+    budget_exhausted: bool = False
+    retry_attempts: int = Field(default=0, ge=0)
 
 
 class ResearchResult(BaseModel):

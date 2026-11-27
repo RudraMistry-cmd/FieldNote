@@ -1,9 +1,10 @@
 """Execute one research plan against the configured search and retrieval services."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import zip_longest
+from time import monotonic
 
 from pydantic import HttpUrl, ValidationError
 
@@ -35,6 +36,17 @@ _FETCH_LIMIT = 8
 _FOLLOW_UP_SEARCH_LIMIT = 4
 
 
+@dataclass(frozen=True)
+class ResearchBudget:
+    """Hard per-run limits used to keep research bounded and recoverable."""
+
+    timeout_seconds: float = 180.0
+    max_searches: int = _SEARCH_LIMIT
+    max_follow_up_searches: int = _FOLLOW_UP_SEARCH_LIMIT
+    max_page_fetches: int = _FETCH_LIMIT
+    retry_attempts: int = 0
+
+
 @dataclass
 class ResearchCollection:
     """The executed plan, its source provenance, and observed failures."""
@@ -47,6 +59,8 @@ class ResearchCollection:
     retrieval_failures: int
     search_debug: tuple[SearchDebug, ...]
     fetch_debug: tuple[FetchDebug, ...]
+    budget_exhausted: bool = False
+    retry_attempts: int = 0
 
 
 def _queries(plan: ResearchPlan) -> tuple[str, ...]:
@@ -63,27 +77,45 @@ def collect_research(
     model: ModelProvider,
     search: SearchProvider,
     fetch: Callable[[str | HttpUrl], Source],
+    budget: ResearchBudget | None = None,
 ) -> ResearchCollection:
     """Plan, search, and collect page text without synthesizing an answer."""
+    budget = budget or ResearchBudget()
+    started = monotonic()
     plan = plan_research(request, model)
     corpus = ResearchCorpus()
-    queries = _queries(plan)
+    queries = _queries(plan)[:budget.max_searches]
     batches: list[list[str]] = []
     search_failures = invalid_results = retrieval_failures = 0
     search_debug: list[SearchDebug] = []
     all_queries = list(queries)
+    budget_exhausted = False
+    retry_attempts = 0
+
+    def expired() -> bool:
+        return monotonic() - started >= budget.timeout_seconds
 
     def search_queries(query_batch: Iterable[str]) -> None:
-        nonlocal search_failures, invalid_results
+        nonlocal search_failures, invalid_results, budget_exhausted, retry_attempts
         for query in query_batch:
-            try:
-                results = search.search(SearchRequest(query=query, limit=_RESULTS_PER_QUERY))
-            except SearchProviderError as error:
-                search_failures += 1
-                search_debug.append(SearchDebug(
-                    query=query, status="failed", result_count=0, accepted_count=0,
-                    invalid_count=0, error=str(error),
-                ))
+            if expired():
+                budget_exhausted = True
+                return
+            results = None
+            for attempt in range(budget.retry_attempts + 1):
+                try:
+                    results = search.search(SearchRequest(query=query, limit=_RESULTS_PER_QUERY))
+                    break
+                except SearchProviderError as error:
+                    if attempt >= budget.retry_attempts or getattr(error, "status_code", None) in (401, 403):
+                        search_failures += 1
+                        search_debug.append(SearchDebug(
+                            query=query, status="failed", result_count=0, accepted_count=0,
+                            invalid_count=0, error=str(error),
+                        ))
+                        break
+                    retry_attempts += 1
+            if results is None:
                 continue
             batch: list[str] = []
             invalid_for_query = 0
@@ -113,8 +145,11 @@ def collect_research(
         nonlocal retrieval_failures
         for rank in zip_longest(*batches):
             for url in rank:
-                if url is None or len(attempted) >= _FETCH_LIMIT:
+                if url is None or len(attempted) >= budget.max_page_fetches:
                     continue
+                if expired():
+                    budget_exhausted = True
+                    return
                 known = corpus.get(url)
                 if known is None or known.source_id is None or known.extracted_text or known.source_id in attempted:
                     continue
@@ -142,14 +177,14 @@ def collect_research(
         gaps = tuple(all_queries)
     follow_ups = generate_follow_up_queries(request, model, all_queries, gaps)
     if follow_ups:
-        follow_ups = follow_ups[:_FOLLOW_UP_SEARCH_LIMIT]
+        follow_ups = follow_ups[:budget.max_follow_up_searches]
         all_queries.extend(follow_ups)
         search_queries(follow_ups)
         fetch_batches()
 
     return ResearchCollection(
         plan, corpus, tuple(all_queries), search_failures, invalid_results, retrieval_failures,
-        tuple(search_debug), tuple(fetch_debug),
+        tuple(search_debug), tuple(fetch_debug), budget_exhausted, retry_attempts,
     )
 
 
@@ -198,7 +233,16 @@ class ConfiguredResearchRunner:
             return _failed("Select a supported search provider in the backend settings.")
 
         try:
-            collection = collect_research(request, model, search, WebpageFetcher().fetch)
+            collection = collect_research(
+                request, model, search, WebpageFetcher().fetch,
+                budget=ResearchBudget(
+                    timeout_seconds=settings.research_timeout_seconds,
+                    max_searches=settings.research_max_searches,
+                    max_follow_up_searches=settings.research_max_follow_up_searches,
+                    max_page_fetches=settings.research_max_page_fetches,
+                    retry_attempts=settings.research_retry_attempts,
+                ),
+            )
         except ModelProviderError as error:
             return _failed(str(error))
         except ResearchPlanningError as error:
@@ -216,12 +260,16 @@ class ConfiguredResearchRunner:
             details.append(f"Invalid search results skipped: {collection.invalid_results}.")
         if collection.retrieval_failures:
             details.append(f"Page retrievals failed: {collection.retrieval_failures}.")
+        if collection.budget_exhausted:
+            details.append("Research budget exhausted before all planned work completed.")
         if not sources:
             return _failed(
                 " ".join(["No accessible webpage text was collected.", *details]),
                 model_response=_debug_response(collection.plan.model_response),
                 research_debug=ResearchDebug(
                     searches=list(collection.search_debug), fetches=list(collection.fetch_debug),
+                    budget_exhausted=collection.budget_exhausted,
+                    retry_attempts=collection.retry_attempts,
                 ),
                 evidence=evidence,
             )
@@ -244,6 +292,8 @@ class ConfiguredResearchRunner:
             model_response=_debug_response(collection.plan.model_response),
             research_debug=ResearchDebug(
                 searches=list(collection.search_debug), fetches=list(collection.fetch_debug),
+                budget_exhausted=collection.budget_exhausted,
+                retry_attempts=collection.retry_attempts,
             ),
             evidence=evidence,
             error=result_error,

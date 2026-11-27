@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     model_provider: ModelProviderName | None = None
     model_name: str | None = None
     model_timeout_seconds: float = Field(default=60.0, gt=0, allow_inf_nan=False)
+    research_timeout_seconds: float = Field(default=180.0, gt=0, le=3600, allow_inf_nan=False)
+    research_max_searches: int = Field(default=8, ge=1, le=32)
+    research_max_follow_up_searches: int = Field(default=4, ge=0, le=16)
+    research_max_page_fetches: int = Field(default=8, ge=1, le=32)
+    research_retry_attempts: int = Field(default=1, ge=0, le=3)
     local_model_endpoint: HttpUrl | None = None
     cloud_model_endpoint: HttpUrl | None = None
     cloud_model_api_key: SecretStr | None = None

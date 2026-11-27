@@ -471,6 +471,15 @@ fetches normalized search-provider URLs. Following a link discovered inside a
 retrieved page is therefore not part of this phase and remains a separate
 future research-depth capability.
 
+### Budgets and recovery (Phase 13)
+
+Each configured run has explicit limits for total time, initial searches,
+follow-up searches, page fetches, and retry attempts. Retryable search
+failures are retried within that allowance; authentication and configuration
+failures are not retried. When the deadline or a work limit is reached, the
+job retains the evidence collected so far and marks the trace as budget
+exhausted instead of looping indefinitely.
+
 ### Answer synthesis and citations (Phase 12)
 
 When verified source text is available, the runner asks the configured model to
