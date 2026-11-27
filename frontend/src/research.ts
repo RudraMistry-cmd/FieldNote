@@ -56,6 +56,22 @@ export interface ResearchDebug {
   fetches: FetchDebug[]
 }
 
+export interface ResearchTraceEvent {
+  timestamp: string
+  stage: string
+  message: string
+  query: string | null
+  url: string | null
+}
+
+export interface ResearchProgress {
+  stage: string
+  message: string
+  completed_steps: number
+  total_steps: number | null
+  events: ResearchTraceEvent[]
+}
+
 export interface EvidenceAssessment {
   claim: string
   status: "verified" | "corroborated" | "weakly_supported" | "conflicting" | "unknown"
@@ -86,6 +102,7 @@ interface JobCreated {
 export interface ResearchJob extends JobCreated {
   request: { question: string }
   error: string | null
+  progress: ResearchProgress
   created_at: string
   updated_at: string
   result: {

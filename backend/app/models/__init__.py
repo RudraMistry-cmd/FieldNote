@@ -5,9 +5,11 @@ from app.models.research import (
     ModelResponseDebug,
     ResearchDebug,
     ResearchJob,
+    ResearchProgress,
     ResearchRequest,
     ResearchResult,
     ResearchStatus,
+    ResearchTraceEvent,
     SearchDebug,
 )
 from app.models.source import Source, SourceReference
@@ -21,9 +23,11 @@ __all__ = [
     "ModelResponseDebug",
     "ResearchDebug",
     "ResearchJob",
+    "ResearchProgress",
     "ResearchRequest",
     "ResearchResult",
     "ResearchStatus",
+    "ResearchTraceEvent",
     "SearchDebug",
     "SourceEvidence",
     "Source",

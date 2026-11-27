@@ -117,6 +117,13 @@ kbd { display: inline-grid; place-items: center; min-width: 23px; min-height: 23
 .status-card--warning .status-icon { color: var(--warn); }
 .status-card--success .status-icon { color: var(--green); }
 .status-card p { margin: 2px 0 0; font-size: 0.875rem; color: var(--muted); overflow-wrap: anywhere; }
+.live-trace { margin-top: 14px; }
+.live-trace-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.live-trace-heading h2 { margin-bottom: 10px; }
+.live-trace-heading span { color: var(--muted); font-size: 0.78rem; }
+.live-trace ol { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.live-trace li { display: flex; gap: 10px; align-items: baseline; color: var(--muted); font-size: 0.86rem; overflow-wrap: anywhere; }
+.trace-stage { flex: none; min-width: 76px; color: var(--accent); font-size: 0.7rem; letter-spacing: 0.04em; text-transform: uppercase; }
 .spinner { display: flex; }
 .refresh-button { margin-block-start: 12px; }
 .report-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; margin-block-start: 32px; align-items: start; }

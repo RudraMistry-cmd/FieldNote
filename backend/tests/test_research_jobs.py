@@ -80,6 +80,23 @@ def test_run_job_marks_running_then_finished() -> None:
     assert job.status is ResearchStatus.COMPLETED
 
 
+def test_progress_runner_updates_live_trace() -> None:
+    class ProgressRunner:
+        def run_with_progress(self, request: ResearchRequest, progress) -> ResearchResult:
+            progress("searching", "Searching for sources.", "example query", None)
+            progress("retrieving", "Retrieved a source.", None, "https://example.com")
+            return ResearchResult(status=ResearchStatus.COMPLETED, answer=request.question)
+
+    service = ResearchJobService(runner=ProgressRunner())
+    job = service.submit_job(_request())
+
+    assert job.progress.stage == "completed"
+    assert job.progress.completed_steps == 2
+    assert [event.stage for event in job.progress.events] == ["searching", "retrieving"]
+    assert job.progress.events[0].query == "example query"
+    assert job.progress.events[1].url == "https://example.com"
+
+
 def test_get_unknown_job_raises_clear_error(service: ResearchJobService) -> None:
     unknown_id = uuid4()
 

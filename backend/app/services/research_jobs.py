@@ -8,6 +8,7 @@ from app.execution import ConfiguredResearchRunner
 
 from app.models.research import (
     ResearchJob,
+    ResearchProgress,
     ResearchRequest,
     ResearchResult,
     ResearchStatus,
@@ -107,28 +108,59 @@ class ResearchJobService:
             running_job = job.model_copy(update={
                 "status": ResearchStatus.RUNNING,
                 "updated_at": datetime.now(UTC),
+                "progress": ResearchProgress(
+                    stage="starting", message="Starting research.", completed_steps=0,
+                ),
             })
             self._store.replace(running_job)
 
+        def report(stage: str, message: str, query: str | None = None, url: str | None = None) -> None:
+            current = self.get_job(job_id)
+            previous = current.progress
+            event = {
+                "stage": stage, "message": message, "query": query, "url": url,
+            }
+            events = [*previous.events, event][-64:]
+            progress = ResearchProgress(
+                stage=stage,
+                message=message,
+                completed_steps=previous.completed_steps + 1,
+                total_steps=previous.total_steps,
+                events=events,
+            )
+            self._store.replace(current.model_copy(update={
+                "progress": progress, "updated_at": datetime.now(UTC),
+            }))
+
         try:
-            result = self._runner.run(running_job.request)
+            if hasattr(self._runner, "run_with_progress"):
+                result = self._runner.run_with_progress(running_job.request, report)  # type: ignore[attr-defined]
+            else:
+                result = self._runner.run(running_job.request)
         except Exception as exc:
             _LOG.error("Research runner failed unexpectedly (%s).", type(exc).__name__)
-            failed_job = running_job.model_copy(
+            failed_job = self.get_job(job_id).model_copy(
                 update={
                     "status": ResearchStatus.FAILED,
                     "error": "Research stopped because of an unexpected backend error.",
+                    "progress": self.get_job(job_id).progress.model_copy(update={
+                        "stage": "failed", "message": "Research stopped unexpectedly.",
+                    }),
                     "updated_at": datetime.now(UTC),
                 }
             )
             self._store.replace(failed_job)
             return failed_job
 
-        finished_job = running_job.model_copy(
+        finished_job = self.get_job(job_id).model_copy(
             update={
                 "status": result.status,
                 "result": result,
                 "error": result.error,
+                "progress": self.get_job(job_id).progress.model_copy(update={
+                    "stage": "completed" if result.status is ResearchStatus.COMPLETED else result.status.value,
+                    "message": "Research completed." if result.status is ResearchStatus.COMPLETED else (result.error or "Research finished with limitations."),
+                }),
                 "updated_at": datetime.now(UTC),
             }
         )

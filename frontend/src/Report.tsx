@@ -65,7 +65,11 @@ function phase(job: ResearchJob | null, error: string | null) {
     case "queued":
       return { label: "Queued", detail: "The server has queued this job.", kind: "waiting", Icon: Clock3 }
     case "running":
-      return { label: "Research in progress", detail: "Checking for updates from the research server.", kind: "loading", Icon: LoaderCircle }
+      return {
+        label: job.progress?.stage ? `Research: ${job.progress.stage.replaceAll("_", " ")}` : "Research in progress",
+        detail: job.progress?.message || "Checking for updates from the research server.",
+        kind: "loading", Icon: LoaderCircle,
+      }
     case "failed":
       return { label: "Research failed", detail: issue || "The server reported a failure.", kind: "warning", Icon: CircleAlert }
     case "partial":
@@ -154,6 +158,19 @@ export function Report({ session, job, error, refresh }: {
         <Button variant="secondary" onClick={refresh} className="refresh-button">
           <RotateCw aria-hidden="true" size={15} /> Check again
         </Button>
+      ) : null}
+      {job?.status === "running" && job.progress?.events.length ? (
+        <section className="report-section live-trace" aria-labelledby="live-trace-heading">
+          <div className="live-trace-heading"><h2 id="live-trace-heading">Live research trace</h2><span>{job.progress.completed_steps} step{job.progress.completed_steps === 1 ? "" : "s"}</span></div>
+          <ol aria-live="polite">
+            {job.progress.events.slice(-8).map((event, index) => (
+              <li key={`${event.timestamp}-${index}`}>
+                <span className="trace-stage">{event.stage.replaceAll("_", " ")}</span>
+                <span>{event.message}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
       ) : null}
       {result ? (
         <div className={`report-grid ${sources.length ? "report-grid--with-sources" : ""}`}>

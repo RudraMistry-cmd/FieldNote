@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict
 
-from app.models.research import ResearchRequest, ResearchResult, ResearchStatus
+from app.models.research import ResearchProgress, ResearchRequest, ResearchResult, ResearchStatus
 from app.services.research_jobs import (
     ResearchJobNotFoundError,
     ResearchJobService,
@@ -32,6 +32,7 @@ class ResearchJobResponse(BaseModel):
     status: ResearchStatus
     result: ResearchResult | None = None
     error: str | None = None
+    progress: ResearchProgress
     created_at: datetime
     updated_at: datetime
 
@@ -43,6 +44,7 @@ def _response(job) -> ResearchJobResponse:
         status=job.status,
         result=job.result,
         error=job.error,
+        progress=job.progress,
         created_at=job.created_at,
         updated_at=job.updated_at,
     )

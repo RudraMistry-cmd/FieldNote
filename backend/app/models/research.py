@@ -63,6 +63,26 @@ class FetchDebug(BaseModel):
     error: str | None = None
 
 
+class ResearchTraceEvent(BaseModel):
+    """A user-visible event emitted while a research job is running."""
+
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    stage: str = Field(min_length=1)
+    message: str = Field(min_length=1)
+    query: str | None = None
+    url: str | None = None
+
+
+class ResearchProgress(BaseModel):
+    """The latest progress snapshot and bounded trace for a running job."""
+
+    stage: str = Field(default="queued", min_length=1)
+    message: str = Field(default="Waiting to start research.", min_length=1)
+    completed_steps: int = Field(default=0, ge=0)
+    total_steps: int | None = Field(default=None, ge=1)
+    events: list[ResearchTraceEvent] = Field(default_factory=list, max_length=64)
+
+
 class ResearchDebug(BaseModel):
     """Search and retrieval trace retained when a run needs investigation."""
 
@@ -98,5 +118,6 @@ class ResearchJob(BaseModel):
     status: ResearchStatus = ResearchStatus.QUEUED
     result: ResearchResult | None = None
     error: str | None = None
+    progress: ResearchProgress = Field(default_factory=ResearchProgress)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

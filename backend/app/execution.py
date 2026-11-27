@@ -34,6 +34,7 @@ _SEARCH_LIMIT = 8
 _RESULTS_PER_QUERY = 3
 _FETCH_LIMIT = 8
 _FOLLOW_UP_SEARCH_LIMIT = 4
+ProgressReporter = Callable[[str, str, str | None, str | None], None]
 
 
 @dataclass(frozen=True)
@@ -78,11 +79,14 @@ def collect_research(
     search: SearchProvider,
     fetch: Callable[[str | HttpUrl], Source],
     budget: ResearchBudget | None = None,
+    progress: ProgressReporter | None = None,
 ) -> ResearchCollection:
     """Plan, search, and collect page text without synthesizing an answer."""
     budget = budget or ResearchBudget()
     started = monotonic()
     plan = plan_research(request, model)
+    if progress:
+        progress("planning", "Research plan created.", None, None)
     corpus = ResearchCorpus()
     queries = _queries(plan)[:budget.max_searches]
     batches: list[list[str]] = []
@@ -98,6 +102,8 @@ def collect_research(
     def search_queries(query_batch: Iterable[str]) -> None:
         nonlocal search_failures, invalid_results, budget_exhausted, retry_attempts
         for query in query_batch:
+            if progress:
+                progress("searching", f"Searching for: {query}", query, None)
             if expired():
                 budget_exhausted = True
                 return
@@ -134,6 +140,8 @@ def collect_research(
                 invalid_count=invalid_for_query,
                 urls=batch,
             ))
+            if progress:
+                progress("searching", f"Search completed: {query}", query, None)
             if batch:
                 batches.append(batch)
 
@@ -154,6 +162,8 @@ def collect_research(
                 if known is None or known.source_id is None or known.extracted_text or known.source_id in attempted:
                     continue
                 attempted.add(known.source_id)
+                if progress:
+                    progress("retrieving", f"Retrieving {url}", None, url)
                 try:
                     source = fetch(url)
                     corpus.add_source(source, requested_url=url)
@@ -161,14 +171,20 @@ def collect_research(
                         url=url, status="fetched",
                         extracted_characters=len(source.extracted_text or ""),
                     ))
+                    if progress:
+                        progress("retrieving", f"Retrieved {url}", None, url)
                 except WebpageFetchError as error:
                     retrieval_failures += 1
                     fetch_debug.append(FetchDebug(url=url, status="failed", error=str(error)))
+                    if progress:
+                        progress("retrieving", f"Could not retrieve {url}", None, url)
                 except ValueError:
                     retrieval_failures += 1
                     fetch_debug.append(FetchDebug(
                         url=url, status="failed", error="The fetcher returned an invalid source."
                     ))
+                    if progress:
+                        progress("retrieving", f"Invalid retrieval result for {url}", None, url)
 
     fetch_batches()
 
@@ -177,6 +193,8 @@ def collect_research(
         gaps = tuple(all_queries)
     follow_ups = generate_follow_up_queries(request, model, all_queries, gaps)
     if follow_ups:
+        if progress:
+            progress("follow_up", "Planning follow-up searches.", None, None)
         follow_ups = follow_ups[:budget.max_follow_up_searches]
         all_queries.extend(follow_ups)
         search_queries(follow_ups)
@@ -218,6 +236,11 @@ class ConfiguredResearchRunner:
     """Collect source evidence using the current backend settings."""
 
     def run(self, request: ResearchRequest) -> ResearchResult:
+        return self.run_with_progress(request)
+
+    def run_with_progress(
+        self, request: ResearchRequest, progress: ProgressReporter | None = None
+    ) -> ResearchResult:
         try:
             settings = load_model_settings()
             if settings.model_provider is None:
@@ -242,6 +265,7 @@ class ConfiguredResearchRunner:
                     max_page_fetches=settings.research_max_page_fetches,
                     retry_attempts=settings.research_retry_attempts,
                 ),
+                progress=progress,
             )
         except ModelProviderError as error:
             return _failed(str(error))
@@ -252,6 +276,8 @@ class ConfiguredResearchRunner:
             )
 
         sources = [source for source in collection.corpus.sources() if source.extracted_text]
+        if progress:
+            progress("evaluating", "Evaluating collected evidence.", None, None)
         evidence = evaluate_evidence(request, sources, model)
         details = []
         if collection.search_failures:
@@ -276,6 +302,8 @@ class ConfiguredResearchRunner:
         answer = None
         synthesis_error = None
         try:
+            if progress:
+                progress("synthesizing", "Writing the evidence-backed answer.", None, None)
             answer = synthesize_answer(request, sources, evidence, model)
         except SynthesisError as error:
             synthesis_error = str(error)
