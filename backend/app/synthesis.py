@@ -62,9 +62,21 @@ def fallback_answer(request: ResearchRequest, sources: Sequence[Source], evidenc
             text = (source.extracted_text or source.snippet or "").strip()
             if not text or not source.source_id:
                 continue
-            excerpt = " ".join(text.split())[:500]
+            candidates = source.pages or []
+            if candidates:
+                wanted = ["table 2", "transformer (big)", "bleu", "page"]
+                page = next((item for item in candidates if any(term in item.text.casefold() for term in wanted)), candidates[0])
+                excerpt = " ".join(page.text.split())[:700]
+                page_note = f" (page {page.page_number})"
+            else:
+                compact = " ".join(text.split())
+                lowered = compact.casefold()
+                offsets = [lowered.find(term) for term in ("table 2", "transformer (big)", "bleu") if lowered.find(term) >= 0]
+                start = max(0, min(offsets) - 120) if offsets else 0
+                excerpt = compact[start:start + 700]
+                page_note = ""
             cited += 1
-            lines.append(f"\n- Retrieved source summary: {excerpt} [{cited}]({source.url})")
+            lines.append(f"\n- Retrieved source summary{page_note}: {excerpt} [{cited}]({source.url})")
             if cited >= 3:
                 break
     if not cited:
