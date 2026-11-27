@@ -12,9 +12,11 @@ from pydantic import HttpUrl
 
 from app.models.source import Source
 from app.web.extract import extract_html
+from app.web.pdf import extract_pdf
 
 _CRAWLER = "WebResearchAgent"
 _HTML_TYPES = {"text/html", "application/xhtml+xml"}
+_DOCUMENT_TYPES = _HTML_TYPES | {"application/pdf"}
 _REDIRECTS = {301, 302, 303, 307, 308}
 _ROBOTS_BYTES = 512_000
 _PUBLIC_IPV6 = ipaddress.IPv6Network("2000::/3")
@@ -140,10 +142,12 @@ class WebpageFetcher:
                 raise WebpageFetchError(code, f"Webpage returned HTTP {response.status}.", response.status)
 
             try:
-                source = extract_html(
+                source = extract_pdf(response.body, target, datetime.now(UTC)) if response.content_type == "application/pdf" else extract_html(
                     response.body, target, response.content_type, datetime.now(UTC), response.encoding,
                 )
-            except (ValueError, LookupError, RecursionError):
+            except (ValueError, LookupError, RecursionError, Exception) as error:
+                if response.content_type == "application/pdf":
+                    raise WebpageFetchError("unsupported_content", "The PDF could not be extracted.") from None
                 raise WebpageFetchError("malformed_html", "The webpage could not be parsed.") from None
             if source is None:
                 raise WebpageFetchError("empty_content", "The webpage contained no extractable text.")
@@ -222,8 +226,8 @@ class WebpageFetcher:
         media_type = content_type.get_content_type()
         if robots and media_type != "text/plain":
             raise WebpageFetchError("robots_unavailable", "The site's robots policy was not plain text.")
-        if not robots and media_type not in _HTML_TYPES:
-            raise WebpageFetchError("unsupported_content", "The response did not contain supported HTML.")
+        if not robots and media_type not in _DOCUMENT_TYPES:
+            raise WebpageFetchError("unsupported_content", "The response did not contain supported HTML or PDF content.")
         if response.headers.get("content-encoding", "identity").lower().strip() != "identity":
             raise WebpageFetchError("unsupported_encoding", "The server returned an unsupported content encoding.")
 
