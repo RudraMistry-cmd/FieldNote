@@ -1,3 +1,5 @@
+import { questionDetails } from "./presentation"
+
 export type ResearchStatus = "queued" | "running" | "completed" | "failed" | "partial"
 
 export interface ResearchSession {
@@ -210,7 +212,7 @@ export function readHistory(): ResearchSession[] {
       && typeof entry.question === "string"
       && typeof entry.createdAt === "string"
       && Number.isFinite(Date.parse(entry.createdAt)),
-    ).map((entry) => ({ ...entry, taskName: typeof entry.taskName === "string" && entry.taskName.trim() ? entry.taskName : "Previous research" })).slice(0, 25)
+    ).map((entry) => ({ ...entry, taskName: typeof entry.taskName === "string" && entry.taskName.trim() && entry.taskName !== "Previous research" ? entry.taskName : questionDetails(entry.question).title })).slice(0, 25)
   } catch {
     return []
   }

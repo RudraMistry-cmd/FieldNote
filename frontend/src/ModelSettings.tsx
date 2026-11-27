@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import type { FormEvent } from "react"
-import { ChevronDown } from "lucide-react"
+import { CheckCircle2, ChevronDown } from "lucide-react"
 import { Button } from "./ui"
 
 type Provider = "ollama" | "openai-compatible"
@@ -53,9 +53,15 @@ export function ModelSettings() {
     return () => controller.abort()
   }, [attempt])
 
+  const changed = settings && (
+    (provider || null) !== settings.model_provider
+    || (provider ? modelName.trim() : null) !== settings.model_name
+    || Number(timeout) !== settings.model_timeout_seconds
+  )
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!settings || saving) return
+    if (!settings || !changed || saving) return
     const timeoutInput = event.currentTarget.elements.namedItem("model-timeout") as HTMLInputElement
     const modelInput = event.currentTarget.elements.namedItem("model-name") as HTMLInputElement | null
     if (modelInput && !modelName.trim()) {
@@ -82,6 +88,8 @@ export function ModelSettings() {
         }),
       })
       setSettings(data)
+      setProvider(data.model_provider ?? "")
+      setTimeout(String(data.model_timeout_seconds))
       setModelName(data.model_name ?? "")
       setMessage("Model settings saved.")
     } catch (failure) {
@@ -94,6 +102,7 @@ export function ModelSettings() {
   return (
     <section className="model-settings" aria-labelledby="model-settings-heading">
       <h3 id="model-settings-heading">Research model</h3>
+      <p className="settings-hint">Choose the model for new research sessions.</p>
       {settings ? (
         <form action={url} method="post" onSubmit={save} aria-labelledby="model-settings-heading">
           <fieldset className="model-fields" disabled={saving}>
@@ -135,13 +144,13 @@ export function ModelSettings() {
               {settings.cloud_configured ? "Cloud endpoint and key are configured." : "Set the cloud endpoint and key in the backend .env file."}
             </p>
           ) : null}
-          <Button type="submit" variant="primary" disabled={saving}>{saving ? "Saving…" : "Save model settings"}</Button>
+          <Button type="submit" variant="primary" disabled={saving || !changed}>{saving ? "Saving…" : "Save model settings"}</Button>
         </form>
       ) : error ? (
         <Button variant="secondary" onClick={() => { setError(""); setAttempt((value) => value + 1) }}>Try again</Button>
-      ) : <p className="model-hint" role="status">Loading model settings…</p>}
+      ) : <div className="model-skeleton" role="status">Loading model settings…<span aria-hidden="true" /><span aria-hidden="true" /></div>}
       <div aria-live="polite">
-        {error ? <p className="model-error">{error}</p> : message ? <p className="model-hint">{message}</p> : null}
+        {error ? <p className="model-error">{error}</p> : message ? <p className="model-success"><CheckCircle2 aria-hidden="true" size={16} /> {message}</p> : null}
       </div>
     </section>
   )

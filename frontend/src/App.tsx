@@ -74,7 +74,7 @@ function Sidebar({ history, active, busy, newResearch, open, settings }: {
   const query = filter.trim().toLowerCase()
   const groups = new Map<string, ResearchSession[]>()
   for (const session of history) {
-    if (!session.taskName.toLowerCase().includes(query)) continue
+    if (!session.taskName.toLowerCase().includes(query) && !questionDetails(session.question).title.toLowerCase().includes(query)) continue
     const date = formatDate(session.createdAt, "day")
     const group = groups.get(date) ?? []
     group.push(session)
@@ -195,7 +195,7 @@ function App() {
         const serverSessions = jobs.map((item) => ({
           id: item.job_id,
           question: item.request.question,
-          taskName: item.task_name ?? "Researching…",
+          taskName: item.task_name ?? questionDetails(item.request.question).title,
           createdAt: item.created_at,
         }))
         const merged = [...serverSessions, ...items.filter((item) => !serverSessions.some((server) => server.id === item.id))]

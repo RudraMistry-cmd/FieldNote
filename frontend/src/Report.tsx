@@ -4,7 +4,7 @@ import {
   ArrowUpRight, BookOpen, CheckCircle2, ChevronDown, ChevronRight, CircleAlert, Clock3,
   ExternalLink, FileText, RotateCw, Settings2, SquarePen,
 } from "lucide-react"
-import { AnimatePresence, motion } from "motion/react"
+import { motion } from "motion/react"
 import type { Components } from "react-markdown"
 import { isPlaceholder, webUrl } from "./research"
 import type { EvidenceReport, ResearchJob, ResearchSession, Source, SourceReference } from "./research"
@@ -103,8 +103,7 @@ function refersTo(reference: SourceReference, source: Source) {
   const referenceUrl = webUrl(reference.url)
   const sourceUrl = webUrl(source.url)
   return (reference.source_id != null && reference.source_id === source.source_id)
-    || (referenceUrl !== undefined && sourceUrl !== undefined && referenceUrl !== null && sourceUrl !== null
-      && documentUrl(referenceUrl) === documentUrl(sourceUrl))
+    || (referenceUrl !== null && sourceUrl !== null && documentUrl(referenceUrl) === documentUrl(sourceUrl))
 }
 
 function SourceDialog({ selection, evidence, close }: {
@@ -180,7 +179,7 @@ export function Report({ session, job, error, refresh, revise, openSettings }: {
     return url ? [[documentUrl(url), { source, index }] as const] : []
   }))
   const { Icon } = status
-  const { level } = questionDetails(session.question)
+  const { title: originalQuestion, level } = questionDetails(session.question)
   const title = job?.task_name ?? session.taskName
   const running = job?.status === "running" || job?.status === "queued"
   const hasActivity = Boolean(job?.progress && (running || job.progress.events.length))
@@ -192,9 +191,10 @@ export function Report({ session, job, error, refresh, revise, openSettings }: {
         <div className="report-meta">
           <span className="report-date"><Clock3 aria-hidden="true" size={15} /> <time dateTime={session.createdAt}>{formatDate(session.createdAt)}</time></span>
           {level !== "as-written" ? <span className="report-level">{readingLevels[level].label} explanation</span> : null}
-          {job?.status === "completed" ? <span className="status-tag status-tag--success">Completed</span> : null}
+          {job?.status === "completed" ? <span className="status-tag status-tag--success" role="status">Completed</span> : null}
         </div>
         <h1>{title}</h1>
+        {title !== originalQuestion ? <p className="report-question">{originalQuestion}</p> : null}
         {result && (result.answer || hasEvidence || sources.length || hasActivity) ? (
           <nav className="report-index" aria-label="Investigation sections">
             {result.answer ? <a href="#answer-heading">Report</a> : null}
@@ -205,15 +205,13 @@ export function Report({ session, job, error, refresh, revise, openSettings }: {
         ) : null}
       </header>
       {job?.status !== "completed" || !result ? <div className="status-region" role="status" aria-atomic="true">
-        <AnimatePresence initial={false} mode="wait">
           <motion.div key={status.label} className={`status-card status-card--${status.kind}`}
-            initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }}>
+            initial={{ y: 3 }} animate={{ y: 0 }}>
             <span className="status-icon">
               <Icon aria-hidden="true" size={19} />
             </span>
             <div><strong>{status.label}</strong>{status.detail ? <p>{status.detail}</p> : null}</div>
           </motion.div>
-        </AnimatePresence>
       </div> : null}
       {error || job?.status === "failed" || job?.status === "partial" ? (
         <div className="report-recovery">
@@ -316,7 +314,7 @@ export function Report({ session, job, error, refresh, revise, openSettings }: {
               </section>
             ) : null}
             {hasActivity && job?.progress ? <ResearchActivity progress={job.progress} live={false} /> : null}
-            {result.model_response ? (
+            {result.model_response && job?.progress.events.some((event) => event.stage === "planning") ? (
               <ResearchPlan raw={result.model_response.text} />
             ) : null}
             {result.model_response ? (
