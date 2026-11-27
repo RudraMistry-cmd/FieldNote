@@ -62,6 +62,7 @@ class ChatCompletionProvider:
             if self._provider == "ollama":
                 # Keep the structured output allowance available for visible JSON.
                 payload["reasoning_effort"] = "none"
+                payload["temperature"] = 0
         headers = {}
         if self._api_key is not None:
             headers["Authorization"] = f"Bearer {self._api_key.get_secret_value()}"

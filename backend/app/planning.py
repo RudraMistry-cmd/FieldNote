@@ -10,11 +10,11 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from app.llm import ModelMessage, ModelProvider, ModelRequest
 from app.models.research import ResearchRequest
 
-_PROMPT = """Create a web research plan for the question in the user message.
-Return only JSON in this shape:
-{"tasks":[{"question":"A focused subquestion","queries":["WHO air quality guidelines particulate matter"]}]}
+_PROMPT = """Read the question in the user message and create a web research plan about its subject.
+Return one JSON object with one key, "tasks", whose value is an array.
+Each array item has exactly two keys: "question" is one subquestion, and "queries" is an array of strings.
 Use 1 to 6 distinct subquestions and 1 to 3 search phrases per subquestion.
-Each query must be words for a search box. Never produce a URL or invent a source link.
+Each query must be words about the user's subject for a search box. Never produce a URL or invent a source link.
 Use one task for a narrow question. Preserve scope, dates, named entities, and comparison criteria.
 Every task must help answer the original question. Cover each requested comparison criterion.
 Leave out background on people, history, and other topics unless the question asks for it.

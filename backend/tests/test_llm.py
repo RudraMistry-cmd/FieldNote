@@ -105,6 +105,7 @@ def test_ollama_json_generation_requests_reasoning_off(request_data):
         payload = json.loads(request.content)
         assert payload["response_format"] == {"type": "json_object"}
         assert payload["reasoning_effort"] == "none"
+        assert payload["temperature"] == 0
         return httpx2.Response(200, json=_completion('{"tasks": []}'))
 
     provider = get_configured_model_provider(
