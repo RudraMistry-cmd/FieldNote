@@ -58,6 +58,16 @@ def fallback_answer(request: ResearchRequest, sources: Sequence[Source], evidenc
         cited += 1
         lines.append(f"\n- {assessment.claim} [{cited}]({reference.url})\n  > {excerpt}")
     if not cited:
+        for source in sources:
+            text = (source.extracted_text or source.snippet or "").strip()
+            if not text or not source.source_id:
+                continue
+            excerpt = " ".join(text.split())[:500]
+            cited += 1
+            lines.append(f"\n- Retrieved source summary: {excerpt} [{cited}]({source.url})")
+            if cited >= 3:
+                break
+    if not cited:
         return None
     if evidence.unresolved:
         lines.append("\n\n**Unresolved:** " + " ".join(evidence.unresolved))
