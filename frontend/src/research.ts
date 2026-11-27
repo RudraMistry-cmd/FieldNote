@@ -49,6 +49,8 @@ export interface FetchDebug {
   status: string
   extracted_characters: number
   error: string | null
+  parent_url?: string | null
+  reason?: string | null
 }
 
 export interface ResearchDebug {

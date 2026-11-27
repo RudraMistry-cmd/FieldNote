@@ -261,6 +261,7 @@ export function Report({ session, job, error, refresh }: {
                         {result.research_debug.fetches.map((fetch, index) => (
                           <li key={`${fetch.url}-${index}`}>
                             <strong>{fetch.status}</strong> <code>{fetch.url}</code>
+                            {fetch.parent_url ? <span>Followed from <code>{fetch.parent_url}</code>{fetch.reason ? ` — ${fetch.reason}` : ""}</span> : null}
                             {fetch.extracted_characters ? <span>{fetch.extracted_characters.toLocaleString()} text characters extracted</span> : null}
                             {fetch.error ? <span className="debug-error">{fetch.error}</span> : null}
                           </li>
