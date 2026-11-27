@@ -4,7 +4,7 @@ from app.core.config import Settings
 from app.execution import ConfiguredResearchRunner, ResearchBudget, collect_research
 from app.llm import ModelRequest, ModelResponse
 from app.models.research import ResearchRequest, ResearchStatus
-from app.models.source import Source
+from app.models.source import DiscoveredLink, Source
 from app.search.base import SearchProvider, SearchProviderError, SearchRequest
 from app.web import WebpageFetchError
 
@@ -127,6 +127,31 @@ def test_adaptive_follow_up_search_runs_after_an_empty_initial_query():
     assert [query for query, _ in search.queries] == ["missing docs", "official backup documentation"]
     assert collection.queries_attempted == ("missing docs", "official backup documentation")
     assert collection.fetch_debug[0].status == "fetched"
+
+
+def test_follows_a_discovered_link_with_parent_trace():
+    search = Search({"primary source": ["https://example.org/landing"]})
+    fetched = []
+
+    def fetch(url):
+        fetched.append(str(url))
+        if str(url).endswith("/landing"):
+            return Source(
+                url=url, title="Landing", extracted_text="See the original study.",
+                discovered_links=[DiscoveredLink(url="https://example.org/original", title="Original study")],
+            )
+        return Source(url=url, title="Original", extracted_text="The original study reports the result.")
+
+    collection = collect_research(
+        ResearchRequest(question="Find the original study result."),
+        PlanModel([{"question": "Where?", "queries": ["primary source"]}]),
+        search, fetch,
+    )
+
+    assert fetched == ["https://example.org/landing", "https://example.org/original"]
+    followed = collection.fetch_debug[1]
+    assert followed.parent_url == "https://example.org/landing"
+    assert followed.reason
 
 
 def test_budget_retries_transient_search_failure_once():

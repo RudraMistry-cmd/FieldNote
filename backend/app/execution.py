@@ -152,9 +152,15 @@ def collect_research(
     link_context: dict[str, tuple[str, str]] = {}
     def fetch_batches() -> None:
         nonlocal retrieval_failures
-        for rank in zip_longest(*batches):
-            for url in rank:
-                if url is None or len(attempted) >= budget.max_page_fetches:
+        rank = 0
+        while True:
+            active = False
+            for batch in batches:
+                if rank >= len(batch):
+                    continue
+                active = True
+                url = batch[rank]
+                if len(attempted) >= budget.max_page_fetches:
                     continue
                 if expired():
                     budget_exhausted = True
@@ -181,6 +187,10 @@ def collect_research(
                             destination = str(link.url)
                             if destination not in attempted and destination not in link_context:
                                 link_context[destination] = (url, "Followed from a retrieved page to address an evidence gap.")
+                                try:
+                                    corpus.add_search_result({"url": destination, "title": link.title, "provider": "page-link"}, query=url)
+                                except ValueError:
+                                    continue
                                 discovered.append(destination)
                         if discovered:
                             batches.append(discovered)
@@ -198,6 +208,9 @@ def collect_research(
                     ))
                     if progress:
                         progress("retrieving", f"Invalid retrieval result for {url}", None, url)
+            if not active:
+                break
+            rank += 1
 
     fetch_batches()
 
