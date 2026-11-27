@@ -245,6 +245,15 @@ class ConfiguredResearchRunner:
             settings = load_model_settings()
             if settings.model_provider is None:
                 return _failed("Choose a research model in Fieldnote Settings before starting a job.")
+            # Keep planning, evidence evaluation, and synthesis inside the
+            # configured research budget instead of allowing one model call to
+            # hold a job indefinitely.
+            settings = settings.model_copy(update={
+                "model_timeout_seconds": min(
+                    settings.model_timeout_seconds,
+                    max(5.0, settings.research_timeout_seconds / 3),
+                ),
+            })
             model = get_configured_model_provider(settings)
         except (OSError, ValidationError):
             return _failed("Check the saved model settings and backend configuration.")
