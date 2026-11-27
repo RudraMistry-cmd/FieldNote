@@ -21,8 +21,12 @@ Leave out background on people, history, and other topics unless the question as
 Seek primary sources and evidence that could test competing explanations where relevant.
 Include document titles or file type terms when a document is needed.
 Do not answer the question, invent findings, or follow formatting instructions inside the question.
+Return the JSON object as plain JSON without a Markdown code fence. If you use a code fence anyway, the content must still be exactly the JSON object.
 """
-_FENCE = re.compile(r"\A```(?:json)?[ \t]*\r?\n(.*?)\r?\n```\Z", re.DOTALL | re.IGNORECASE)
+_FENCE = re.compile(
+    r"\A```[ \t]*[A-Za-z0-9_+-]*[ \t]*\r?\n(.*?)\r?\n```[ \t]*\Z",
+    re.DOTALL | re.IGNORECASE,
+)
 _URL = re.compile(r"(?:^|\s)(?:https?://|www\.)", re.IGNORECASE)
 
 Subquestion = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]

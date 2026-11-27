@@ -39,6 +39,16 @@ def test_planning_preserves_question_and_deduplicates_query_order():
     assert request.response_format == "json_object"
 
 
+@pytest.mark.parametrize("language", ["kotlin", "python", "json", ""])
+def test_planning_accepts_json_in_any_markdown_code_fence(language):
+    payload = json.dumps({"tasks": [{"question": "Why?", "queries": ["why"]}]})
+    fenced = f"```{language}\n{payload}\n```"
+
+    plan = plan_research(ResearchRequest(question="Why?"), StubModel(fenced))
+
+    assert plan.tasks[0].queries == ("why",)
+
+
 @pytest.mark.parametrize("payload", [
     "plain text",
     json.dumps({"tasks": []}),
