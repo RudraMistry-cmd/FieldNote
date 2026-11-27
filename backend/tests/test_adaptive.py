@@ -38,4 +38,4 @@ def test_invalid_follow_up_completion_is_non_fatal():
     assert generate_follow_up_queries(
         ResearchRequest(question="What happened?"), model,
         existing_queries=("timeline",), gaps=("timeline",),
-    ) == ()
+    ) == ("timeline official documentation",)

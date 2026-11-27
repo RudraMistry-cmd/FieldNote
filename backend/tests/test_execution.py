@@ -40,7 +40,7 @@ class Search(SearchProvider):
 
     def search(self, request: SearchRequest) -> list:
         self.queries.append((request.query, request.limit))
-        result = self.results[request.query]
+        result = self.results.get(request.query, [])
         if isinstance(result, Exception):
             raise result
         return [dict(url=url, title="Candidate", provider="test", snippet="Snippet") for url in result]
@@ -67,10 +67,13 @@ def test_collects_pages_with_provenance_and_retains_partial_failures():
 
     collection = collect_research(request, model, search, fetch)
 
-    assert search.queries == [("product details", 3), ("official manual", 3), ("maintenance notes", 3)]
+    assert search.queries == [
+        ("product details", 3), ("official manual", 3), ("maintenance notes", 3),
+        ("maintenance notes official documentation", 3),
+    ]
     assert fetched == ["https://example.org/old", "https://example.org/fail"]
     assert collection.search_failures == collection.invalid_results == collection.retrieval_failures == 1
-    assert [item.status for item in collection.search_debug] == ["ok", "ok", "failed"]
+    assert [item.status for item in collection.search_debug] == ["ok", "ok", "failed", "empty"]
     assert [item.status for item in collection.fetch_debug] == ["fetched", "failed"]
     assert collection.fetch_debug[1].error == "Page unavailable."
     (document,) = collection.corpus.documents()

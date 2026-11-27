@@ -65,6 +65,18 @@ def generate_follow_up_queries(
             return ()
         generated = _FollowUpQueries.model_validate_json(strip_json_fence(response.text.strip()))
     except (ModelProviderError, ValidationError, ValueError):
-        return ()
+        return _fallback_follow_ups(existing, unanswered)
     known = {_key(query) for query in existing}
-    return _distinct(query for query in generated.queries if _key(query) not in known)[:4]
+    follow_ups = _distinct(query for query in generated.queries if _key(query) not in known)[:4]
+    return follow_ups or _fallback_follow_ups(existing, unanswered)
+
+
+def _fallback_follow_ups(existing: tuple[str, ...], gaps: tuple[str, ...]) -> tuple[str, ...]:
+    """Keep adaptive research useful when a follow-up completion is unusable."""
+    known = {_key(query) for query in existing}
+    candidates = (
+        f"{gap} official documentation" for gap in gaps
+    )
+    return _distinct(
+        query for query in candidates if _key(query) not in known
+    )[:4]
