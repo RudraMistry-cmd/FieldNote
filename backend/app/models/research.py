@@ -65,7 +65,7 @@ class FetchDebug(BaseModel):
 class ResearchDebug(BaseModel):
     """Search and retrieval trace retained when a run needs investigation."""
 
-    searches: list[SearchDebug] = Field(default_factory=list, max_length=8)
+    searches: list[SearchDebug] = Field(default_factory=list, max_length=12)
     fetches: list[FetchDebug] = Field(default_factory=list, max_length=8)
 
 
