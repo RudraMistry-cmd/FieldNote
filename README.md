@@ -470,3 +470,14 @@ extract ordinary `a[href]` links, and `app.execution.collect_research` only
 fetches normalized search-provider URLs. Following a link discovered inside a
 retrieved page is therefore not part of this phase and remains a separate
 future research-depth capability.
+
+### Answer synthesis and citations (Phase 12)
+
+When verified source text is available, the runner asks the configured model to
+write a Markdown answer from the evidence report. The model must attach markers
+such as `[C1]` to factual claims and provide an exact excerpt for each marker.
+Fieldnote rejects markers for unknown sources, excerpts that do not occur
+verbatim in the retrieved text, duplicate markers, and uncited answers. Valid
+markers are converted to numbered Markdown links to the original source URL so
+the existing report view can make them clickable. If synthesis fails, the job
+stays partial and retains its sources, evidence report, and failure explanation.

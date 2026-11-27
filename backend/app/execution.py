@@ -11,6 +11,7 @@ from app.core.model_preferences import load_model_settings
 from app.adaptive import generate_follow_up_queries
 from app.corpus import ResearchCorpus
 from app.evidence import evaluate_evidence
+from app.synthesis import SynthesisError, synthesize_answer
 from app.llm import ModelProvider, ModelProviderError, get_configured_model_provider
 from app.models.research import (
     FetchDebug,
@@ -224,14 +225,27 @@ class ConfiguredResearchRunner:
                 ),
                 evidence=evidence,
             )
+        answer = None
+        synthesis_error = None
+        try:
+            answer = synthesize_answer(request, sources, evidence, model)
+        except SynthesisError as error:
+            synthesis_error = str(error)
+        if synthesis_error:
+            details.append(f"Answer synthesis failed: {synthesis_error}")
+        result_status = ResearchStatus.COMPLETED if answer and not details else ResearchStatus.PARTIAL
+        result_error = " ".join(details) if details else None
+        if answer is None and result_error is None:
+            result_error = "Answer synthesis did not produce a usable answer."
         return ResearchResult(
-            status=ResearchStatus.PARTIAL,
+            status=result_status,
+            answer=answer,
             sources=sources,
             model_response=_debug_response(collection.plan.model_response),
             research_debug=ResearchDebug(
                 searches=list(collection.search_debug), fetches=list(collection.fetch_debug),
             ),
             evidence=evidence,
-            error=" ".join(["Source text is available. Answer synthesis is not implemented yet.", *details]),
+            error=result_error,
             completed_at=datetime.now(UTC),
         )

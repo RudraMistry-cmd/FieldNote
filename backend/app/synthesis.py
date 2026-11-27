@@ -1,0 +1,101 @@
+"""Synthesize a source-grounded answer with validated clickable citations."""
+
+import json
+import re
+from collections.abc import Sequence
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from typing import Annotated
+
+from app.llm import ModelProvider, ModelProviderError, ModelMessage, ModelRequest
+from app.models.evidence import EvidenceReport
+from app.models.research import ResearchRequest
+from app.models.source import Source
+from app.planning import strip_json_fence
+
+_MARKER = re.compile(r"\[([A-Za-z][0-9]+)\]")
+_CITATION_MARKER = re.compile(r"C[0-9]+\Z")
+_SYNTHESIS_PROMPT = """Write a concise but comprehensive answer to the user's research question using only the supplied retrieved evidence.
+Return one JSON object with keys "answer" and "citations".
+The answer must be Markdown prose. Attach a citation marker like [C1] to every factual claim.
+Each citation entry must have a marker, a source_id from the supplied sources, and an exact contiguous excerpt copied from that source.
+Use only markers defined in the citations array. Do not include URLs, invented citations, or unsupported facts.
+State uncertainty, conflicts, and unresolved gaps explicitly. Do not treat weakly supported or unknown claims as verified.
+"""
+
+CitationMarker = Annotated[str, StringConstraints(pattern=r"C[0-9]+")]
+
+
+class _Citation(BaseModel):
+    marker: CitationMarker
+    source_id: str = Field(min_length=1)
+    excerpt: str = Field(min_length=1)
+
+
+class _SynthesisPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answer: str = Field(min_length=1, max_length=30_000)
+    citations: tuple[_Citation, ...] = Field(min_length=1, max_length=32)
+
+
+class SynthesisError(RuntimeError):
+    """A sanitized failure to produce a source-grounded answer."""
+
+
+def _context(request: ResearchRequest, sources: Sequence[Source], evidence: EvidenceReport) -> str:
+    return json.dumps({
+        "question": request.question,
+        "evidence": evidence.model_dump(mode="json"),
+        "sources": [{
+            "source_id": source.source_id,
+            "title": source.title,
+            "url": str(source.url),
+            "text": (source.extracted_text or "")[:8000],
+        } for source in sources],
+    }, ensure_ascii=False)
+
+
+def synthesize_answer(
+    request: ResearchRequest,
+    sources: Sequence[Source],
+    evidence: EvidenceReport,
+    model: ModelProvider,
+) -> str:
+    """Generate and validate a Markdown answer whose citations resolve to sources."""
+    source_map = {source.source_id: source for source in sources if source.source_id}
+    if not source_map:
+        raise SynthesisError("No retrieved sources are available for answer synthesis.")
+    try:
+        response = model.generate(ModelRequest(
+            messages=(
+                ModelMessage(role="system", content=_SYNTHESIS_PROMPT),
+                ModelMessage(role="user", content=_context(request, sources, evidence)),
+            ),
+            max_output_tokens=3000,
+            response_format="json_object",
+        ))
+        if response.finish_reason == "length":
+            raise SynthesisError("The model stopped before completing the synthesized answer.")
+        payload = _SynthesisPayload.model_validate_json(strip_json_fence(response.text.strip()))
+    except SynthesisError:
+        raise
+    except (ModelProviderError, ValidationError, ValueError):
+        raise SynthesisError("The model returned an invalid synthesized answer.") from None
+
+    citations: dict[str, tuple[Source, int]] = {}
+    for index, citation in enumerate(payload.citations, start=1):
+        if citation.marker in citations or not _CITATION_MARKER.fullmatch(citation.marker):
+            raise SynthesisError("The synthesized answer contained duplicate or invalid citation markers.")
+        source = source_map.get(citation.source_id)
+        if source is None or not source.extracted_text or citation.excerpt not in source.extracted_text:
+            raise SynthesisError("The synthesized answer cited an unavailable source or unsupported excerpt.")
+        citations[citation.marker] = (source, index)
+
+    markers = _MARKER.findall(payload.answer)
+    if not markers or any(marker not in citations for marker in markers):
+        raise SynthesisError("The synthesized answer contained an unverified citation marker.")
+    return _MARKER.sub(
+        lambda match: f"[Source {citations[match.group(1)][1]}]({citations[match.group(1)][0].url})",
+        payload.answer,
+    )
