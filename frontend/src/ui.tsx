@@ -16,10 +16,11 @@ export function Button({ variant = "quiet", className = "", type = "button", ...
   )
 }
 
-export function Dialog({ title, placement = "center", size = "standard", close, children }: {
+export function Dialog({ title, placement = "center", size = "standard", className, close, children }: {
   title: string
   placement?: "center" | "left" | "right"
   size?: "standard" | "wide"
+  className?: string
   close: () => void
   children: ReactNode
 }) {
@@ -33,7 +34,7 @@ export function Dialog({ title, placement = "center", size = "standard", close, 
   }, [])
 
   return (
-    <dialog ref={ref} className={`dialog dialog--${placement} dialog--${size}`} aria-labelledby={titleId}
+    <dialog ref={ref} className={`dialog dialog--${placement} dialog--${size}${className ? ` ${className}` : ""}`} aria-labelledby={titleId}
       onClick={(event) => { if (event.target === event.currentTarget) ref.current?.close() }}
       onClose={() => { if (!ref.current?.open) close() }}>
       <motion.div className="dialog-content"

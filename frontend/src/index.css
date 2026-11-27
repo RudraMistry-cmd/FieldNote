@@ -55,24 +55,24 @@
 :root:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
 :root { scrollbar-gutter: stable; }
 :root:has(dialog[open]) { overflow: hidden; }
-:where(:root, .history, .dialog, .sources, .markdown pre, .model-debug-output) {
+:where(:root, .history, .dialog, .settings-sections, .sources, .markdown pre, .model-debug-output) {
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) var(--scroll-track);
 }
 .history { --scroll-track: var(--rail); --scroll-thumb: #7f9883; }
-.dialog { --scroll-track: var(--paper); }
+.dialog, .settings-sections { --scroll-track: var(--paper); }
 .dialog--left { --scroll-track: var(--rail); --scroll-thumb: #7f9883; }
 .sources, .markdown pre, .model-debug-output { --scroll-track: var(--surface); }
 
 @supports not (scrollbar-color: auto) {
-  :where(:root, .history, .dialog, .sources, .markdown pre, .model-debug-output) { scrollbar-width: auto; }
-  :where(:root, .history, .dialog, .sources, .markdown pre, .model-debug-output)::-webkit-scrollbar { width: 9px; height: 9px; }
-  :where(:root, .history, .dialog, .sources, .markdown pre, .model-debug-output)::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 999px; }
-  :where(:root, .history, .dialog, .sources, .markdown pre, .model-debug-output)::-webkit-scrollbar-track { background: var(--scroll-track); }
-  :where(:root, .history, .dialog, .sources, .markdown pre, .model-debug-output)::-webkit-scrollbar-button { display: none; }
+  :where(:root, .history, .dialog, .settings-sections, .sources, .markdown pre, .model-debug-output) { scrollbar-width: auto; }
+  :where(:root, .history, .dialog, .settings-sections, .sources, .markdown pre, .model-debug-output)::-webkit-scrollbar { width: 9px; height: 9px; }
+  :where(:root, .history, .dialog, .settings-sections, .sources, .markdown pre, .model-debug-output)::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 999px; }
+  :where(:root, .history, .dialog, .settings-sections, .sources, .markdown pre, .model-debug-output)::-webkit-scrollbar-track { background: var(--scroll-track); }
+  :where(:root, .history, .dialog, .settings-sections, .sources, .markdown pre, .model-debug-output)::-webkit-scrollbar-button { display: none; }
 }
 @media (prefers-contrast: more), (forced-colors: active) {
-  :where(:root, .history, .dialog, .sources, .markdown pre, .model-debug-output) { scrollbar-color: auto; scrollbar-width: auto; }
+  :where(:root, .history, .dialog, .settings-sections, .sources, .markdown pre, .model-debug-output) { scrollbar-color: auto; scrollbar-width: auto; }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -309,7 +309,11 @@ kbd { padding: 2px var(--s1); border: 1px solid var(--line); border-radius: var(
 .dialog--left .sidebar-nav { padding-block-start: var(--s3); }
 .dialog-header { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); border-block-end: 1px solid var(--line); padding: var(--s3) var(--s5); background: var(--paper); position: sticky; z-index: 1; inset-block-start: 0; }
 .dialog-header h2 { font: 650 1.55rem/1.05 var(--serif); letter-spacing: -.025em; margin: 0; }
-.settings-content { display: grid; grid-template-columns: 10rem minmax(0, 1fr); min-height: 25rem; }
+.settings-dialog { block-size: min(34rem, calc(100dvh - 32px)); overflow: hidden; }
+.settings-dialog .dialog-content { display: flex; flex-direction: column; block-size: 100%; }
+.settings-dialog .dialog-header { flex: none; }
+.settings-content { flex: 1; min-block-size: 0; display: grid; grid-template-columns: 10rem minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.settings-sections { min-block-size: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .settings-index { display: flex; flex-direction: column; gap: var(--s1); background: var(--surface); border-inline-end: 1px solid var(--line); padding: var(--s4) var(--s2); }
 .settings-tab { justify-content: flex-start; text-align: start; padding-inline: var(--s2); color: var(--accent); font-size: .82rem; }
 .settings-tab[aria-selected="true"], .settings-tab[aria-selected="true"]:hover { background: var(--accent-soft); border-color: var(--line-strong); }
@@ -376,7 +380,7 @@ kbd { padding: 2px var(--s1); border: 1px solid var(--line); border-radius: var(
   .recent-entry time { display: none; }
   .report-index { column-gap: var(--s4); }
   .report-question { font-size: .875rem; }
-  .settings-content { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .settings-content { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .settings-index { flex-direction: row; border-inline-end: 0; border-block-end: 1px solid var(--line); padding: var(--s2); }
   .settings-tab { flex: 1; min-width: 0; justify-content: center; padding-inline: var(--s1); }
   .settings-sections, .source-detail { padding: var(--s4); }
