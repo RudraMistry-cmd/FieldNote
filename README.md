@@ -466,10 +466,10 @@ verified.
 
 The depth audit found no in-page link-following path in the current retriever:
 `app.web.extract.extract_html` returns text and canonical metadata but does not
-extract ordinary `a[href]` links, and `app.execution.collect_research` only
-fetches normalized search-provider URLs. Following a link discovered inside a
-retrieved page is therefore not part of this phase and remains a separate
-future research-depth capability.
+extract ordinary `a[href]` links. The bounded executor may follow a small
+number of discovered links when collecting deeper evidence, preserving the
+parent URL and reason in the research trace while applying the same robots,
+network, redirect, size, and page-fetch budgets.
 
 ### Budgets and recovery (Phase 13)
 
@@ -479,6 +479,11 @@ failures are retried within that allowance; authentication and configuration
 failures are not retried. When the deadline or a work limit is reached, the
 job retains the evidence collected so far and marks the trace as budget
 exhausted instead of looping indefinitely.
+
+Retrieved PDFs are extracted with `pypdf` and preserve page boundaries in the
+source model so later citations can identify the supporting page. Robots-
+blocked, malformed, and unextractable documents are reported as limitations;
+other collected evidence is retained.
 
 ### Answer synthesis and citations (Phase 12)
 
