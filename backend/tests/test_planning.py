@@ -21,7 +21,7 @@ class StubModel:
 
 def test_planning_preserves_question_and_deduplicates_query_order():
     source = ResearchRequest(question='Compare "SQLite" and PostgreSQL for a small team.')
-    reply = {"tasks": [
+    reply = {"title": "SQLite versus PostgreSQL", "tasks": [
         {"question": "How do they handle writes?", "queries": ["SQLite concurrency", "sqlite  concurrency"]},
         {"question": "How do they handle backups?", "queries": ["SQLite concurrency", "PostgreSQL backup docs"]},
     ]}
@@ -29,6 +29,7 @@ def test_planning_preserves_question_and_deduplicates_query_order():
     plan = plan_research(source, model)
 
     assert plan.question == source.question
+    assert plan.title == "SQLite versus PostgreSQL"
     assert len(plan.tasks) == 2
     assert plan.tasks[0].queries == ("SQLite concurrency",)
     assert plan.search_queries == ("SQLite concurrency", "PostgreSQL backup docs")

@@ -155,6 +155,7 @@ class ResearchJobService:
         finished_job = self.get_job(job_id).model_copy(
             update={
                 "status": result.status,
+                "task_name": result.task_name,
                 "result": result,
                 "error": result.error,
                 "progress": self.get_job(job_id).progress.model_copy(update={

@@ -100,6 +100,7 @@ class ResearchResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: ResearchStatus
+    task_name: str | None = Field(default=None, min_length=3, max_length=80)
     answer: str | None = None
     sources: list[Source] = Field(default_factory=list)
     findings: list[Finding] = Field(default_factory=list)
@@ -117,6 +118,7 @@ class ResearchJob(BaseModel):
 
     job_id: UUID
     request: ResearchRequest
+    task_name: str | None = Field(default=None, min_length=3, max_length=80)
     status: ResearchStatus = ResearchStatus.QUEUED
     result: ResearchResult | None = None
     error: str | None = None

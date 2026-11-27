@@ -29,6 +29,7 @@ class ResearchJobResponse(BaseModel):
 
     job_id: UUID
     request: ResearchRequest
+    task_name: str | None = None
     status: ResearchStatus
     result: ResearchResult | None = None
     error: str | None = None
@@ -41,6 +42,7 @@ def _response(job) -> ResearchJobResponse:
     return ResearchJobResponse(
         job_id=job.job_id,
         request=job.request,
+        task_name=job.task_name,
         status=job.status,
         result=job.result,
         error=job.error,

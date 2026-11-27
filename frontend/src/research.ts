@@ -3,10 +3,11 @@ export type ResearchStatus = "queued" | "running" | "completed" | "failed" | "pa
 export interface ResearchSession {
   id: string
   question: string
+  taskName: string
   createdAt: string
 }
 
-interface SourceReference {
+export interface SourceReference {
   url: string
   source_id: string | null
 }
@@ -57,6 +58,8 @@ export interface FetchDebug {
 export interface ResearchDebug {
   searches: SearchDebug[]
   fetches: FetchDebug[]
+  budget_exhausted?: boolean
+  retry_attempts?: number
 }
 
 export interface ResearchTraceEvent {
@@ -104,12 +107,14 @@ interface JobCreated {
 
 export interface ResearchJob extends JobCreated {
   request: { question: string }
+  task_name: string | null
   error: string | null
   progress: ResearchProgress
   created_at: string
   updated_at: string
   result: {
     status: ResearchStatus
+    task_name: string | null
     answer: string | null
     sources: Source[]
     findings: Finding[]
@@ -205,7 +210,7 @@ export function readHistory(): ResearchSession[] {
       && typeof entry.question === "string"
       && typeof entry.createdAt === "string"
       && Number.isFinite(Date.parse(entry.createdAt)),
-    ).slice(0, 25)
+    ).map((entry) => ({ ...entry, taskName: typeof entry.taskName === "string" && entry.taskName.trim() ? entry.taskName : "Previous research" })).slice(0, 25)
   } catch {
     return []
   }

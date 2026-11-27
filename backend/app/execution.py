@@ -244,12 +244,14 @@ def _debug_response(response) -> ModelResponseDebug:
 def _failed(
     message: str,
     *,
+    task_name: str | None = None,
     model_response: ModelResponseDebug | None = None,
     research_debug: ResearchDebug | None = None,
     evidence: EvidenceReport | None = None,
 ) -> ResearchResult:
     return ResearchResult(
         status=ResearchStatus.FAILED,
+        task_name=task_name,
         error=message,
         model_response=model_response,
         research_debug=research_debug,
@@ -310,6 +312,7 @@ class ConfiguredResearchRunner:
                 model_response=_debug_response(error.response) if error.response else None,
             )
 
+        task_name = collection.plan.title
         sources = [source for source in collection.corpus.sources() if source.extracted_text]
         if progress:
             progress("evaluating", "Evaluating collected evidence.", None, None)
@@ -326,6 +329,7 @@ class ConfiguredResearchRunner:
         if not sources:
             return _failed(
                 " ".join(["No accessible webpage text was collected.", *details]),
+                task_name=task_name,
                 model_response=_debug_response(collection.plan.model_response),
                 research_debug=ResearchDebug(
                     searches=list(collection.search_debug), fetches=list(collection.fetch_debug),
@@ -351,6 +355,7 @@ class ConfiguredResearchRunner:
             result_error = "Answer synthesis did not produce a usable answer."
         return ResearchResult(
             status=result_status,
+            task_name=task_name,
             answer=answer,
             sources=sources,
             model_response=_debug_response(collection.plan.model_response),

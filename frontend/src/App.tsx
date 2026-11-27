@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { FormEvent } from "react"
 import {
-  ArrowRight, ArrowUpRight, Braces, Clock3, FileText, Layers3, Menu,
+  ArrowRight, ArrowUpRight, Braces, ChevronDown, Clock3, FileText, Layers3, Menu, Search, SlidersHorizontal,
   Monitor, Moon, PanelLeft, Plus, Settings2, Sun,
 } from "lucide-react"
 import { MotionConfig, motion, useReducedMotion } from "motion/react"
@@ -10,6 +10,8 @@ import { Report } from "./Report"
 import { checkHealth, createJob, listJobs, readHistory, readJob, saveHistory } from "./research"
 import type { ResearchJob, ResearchSession } from "./research"
 import { Button, Dialog } from "./ui"
+import { formatDate, questionDetails, readingLevels } from "./presentation"
+import type { ReadingLevel } from "./presentation"
 
 const examples = [
   {
@@ -68,25 +70,47 @@ function Sidebar({ history, active, busy, newResearch, open, settings }: {
   open: (session: ResearchSession) => void
   settings: () => void
 }) {
+  const [filter, setFilter] = useState("")
+  const query = filter.trim().toLowerCase()
+  const groups = new Map<string, ResearchSession[]>()
+  for (const session of history) {
+    if (!session.taskName.toLowerCase().includes(query)) continue
+    const date = formatDate(session.createdAt, "day")
+    const group = groups.get(date) ?? []
+    group.push(session)
+    groups.set(date, group)
+  }
   return (
     <nav className="sidebar-nav" aria-label="Research workspace navigation">
       <Button className="new-button" onClick={newResearch} disabled={busy}>
         <Plus aria-hidden="true" size={18} /> New research
       </Button>
       <div className="history">
-        <h2><Clock3 aria-hidden="true" size={15} /> Recent research</h2>
+        <h2>Research history</h2>
         {history.length ? (
-          <ul>
-            {history.map((session) => (
-              <li key={session.id}>
-                <Button className="history-item" onClick={() => open(session)} disabled={busy}
-                  aria-current={active === session.id ? "page" : undefined}>
-                  <FileText aria-hidden="true" size={15} /> <span>{session.question}</span>
-                </Button>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="history-empty">Your submitted questions will appear here.</p>}
+          <>
+            <label className="history-search">
+              <Search aria-hidden="true" size={15} />
+              <input type="search" aria-label="Filter research history" placeholder="Find a session" value={filter}
+                onChange={(event) => setFilter(event.target.value)} />
+            </label>
+            {groups.size ? Array.from(groups, ([date, sessions]) => (
+              <div className="history-group" key={date}>
+                <h3>{date}</h3>
+                <ul>
+                  {sessions.map((session) => (
+                    <li key={session.id}>
+                      <Button className="history-item" onClick={() => open(session)} disabled={busy}
+                        aria-current={active === session.id ? "page" : undefined} title={session.taskName}>
+                        <FileText aria-hidden="true" size={15} /> <span>{session.taskName}</span>
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )) : <p className="history-empty">No sessions match your search.</p>}
+          </>
+        ) : <p className="history-empty">Your investigations will appear here as you start them.</p>}
       </div>
       <div className="sidebar-footer">
         <Button className="settings-button" onClick={settings}>
@@ -105,6 +129,7 @@ function App() {
   const [dialog, setDialog] = useState<"navigation" | "settings" | null>(null)
   const [health, setHealth] = useState<Health>("checking")
   const [question, setQuestion] = useState("")
+  const [readingLevel, setReadingLevel] = useState<ReadingLevel>("as-written")
   const [sending, setSending] = useState(false)
   const [submissionError, setSubmissionError] = useState<string | null>(null)
   const [active, setActive] = useState<ResearchSession | null>(null)
@@ -140,6 +165,10 @@ function App() {
         const next = await readJob(activeId, controller.signal)
         if (controller.signal.aborted) return
         setJob(next)
+        if (next.task_name) {
+          setActive((current) => current?.id === next.job_id ? { ...current, taskName: next.task_name! } : current)
+          setHistory((items) => items.map((item) => item.id === next.job_id ? { ...item, taskName: next.task_name! } : item))
+        }
         if (next.status === "queued" || next.status === "running") {
           timer = window.setTimeout(poll, 1_500)
         }
@@ -166,6 +195,7 @@ function App() {
         const serverSessions = jobs.map((item) => ({
           id: item.job_id,
           question: item.request.question,
+          taskName: item.task_name ?? "Researching…",
           createdAt: item.created_at,
         }))
         const merged = [...serverSessions, ...items.filter((item) => !serverSessions.some((server) => server.id === item.id))]
@@ -205,12 +235,13 @@ function App() {
     window.scrollTo(0, 0)
   }
 
-  function newResearch() {
+  function openComposer(draft = "", level: ReadingLevel = "as-written") {
     setDialog(null)
     setSubmissionError(null)
     setStatusError(null)
     setJob(null)
-    setQuestion("")
+    setQuestion(draft)
+    setReadingLevel(level)
     if (activeId) focusNext.current = true
     else requestAnimationFrame(() => input.current?.focus())
     setActive(null)
@@ -219,13 +250,15 @@ function App() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const query = question.trim()
-    if (!query || sending) return
+    const draft = question.trim()
+    if (!draft || sending) return
+    const instruction = readingLevels[readingLevel].instruction
+    const query = instruction ? `${draft}\n\n${instruction}` : draft
     setSubmissionError(null)
     setSending(true)
     try {
       const response = await createJob(query)
-      const session = { id: response.job_id, question: query, createdAt: new Date().toISOString() }
+      const session = { id: response.job_id, question: query, taskName: "Researching…", createdAt: new Date().toISOString() }
       setHistory((items) => [session, ...items.filter((item) => item.id !== session.id)].slice(0, 25))
       openSession(session)
       setQuestion("")
@@ -237,7 +270,7 @@ function App() {
   }
 
   const navigation = {
-    history, active: activeId, busy: sending, newResearch, open: openSession,
+    history, active: activeId, busy: sending, newResearch: () => openComposer(), open: openSession,
     settings: () => setDialog("settings"),
   }
 
@@ -271,11 +304,14 @@ function App() {
                   }}><PanelLeft aria-hidden="true" size={18} /></Button>
               ) : null}
               <span className={sidebar ? "topbar-brand" : "topbar-brand topbar-brand--visible"}><Brand /></span>
-              <span className="workspace-label">{active ? "Research session" : "Research workspace"}</span>
+              <span className="workspace-label">{active ? "Investigation" : "Workspace"}</span>
             </div>
-            <span className={`health health--${health}`} title="Local research API connection">
-              <span aria-hidden="true" />{healthLabels[health]}
-            </span>
+            <div className="topbar-actions">
+              <span className={`health health--${health}`} title="Local research API connection">
+                <span aria-hidden="true" />{healthLabels[health]}
+              </span>
+              {!sidebar ? <Button variant="icon" className="compact-settings" aria-label="Settings" onClick={navigation.settings}><Settings2 aria-hidden="true" size={18} /></Button> : null}
+            </div>
           </header>
           <main ref={main} id="workspace" tabIndex={-1}>
             {active ? (
@@ -283,51 +319,87 @@ function App() {
                 <Report session={active} job={job?.job_id === active.id ? job : null} error={statusError} refresh={() => {
                   setStatusError(null)
                   setRefreshCount((count) => count + 1)
-                }} />
+                }} revise={() => {
+                  const { title, level } = questionDetails(active.question)
+                  openComposer(title, level)
+                }} openSettings={navigation.settings} />
               </motion.div>
             ) : (
-              <div key="new" className="composer-view">
+              <div className="composer-view">
                 <header className="composer-heading">
                   <h1>What are you looking into?</h1>
-                  <p>Ask a question, compare options, or make sense of a document.</p>
+                  <p>Start with a question. Follow the evidence wherever it leads.</p>
                 </header>
-                <form className="composer" ref={form} onSubmit={submit} aria-busy={sending}>
-                  <label htmlFor="research-question">Research question</label>
-                  <textarea id="research-question" ref={input} value={question}
-                    placeholder="What would you like to find out?"
-                    onChange={(event) => setQuestion(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
-                        event.preventDefault()
-                        form.current?.requestSubmit()
-                      }
-                    }}
-                    required readOnly={sending} rows={3} />
-                  <div className="composer-actions">
-                    <span className="keyboard-hint" aria-hidden="true"><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"}</kbd><kbd>↵</kbd></span>
-                    <Button variant="primary" type="submit" aria-keyshortcuts="Control+Enter Meta+Enter" disabled={!question.trim() || sending}>
-                      {sending ? "Submitting…" : "Start research"} <ArrowRight aria-hidden="true" size={17} />
-                    </Button>
-                  </div>
-                </form>
-                <div aria-live="polite" className="submission-message">
-                  {submissionError ? <p className="submission-error">{submissionError} You can try submitting again.</p> : null}
-                </div>
-                <section className="examples" aria-labelledby="examples-heading">
-                  <h2 id="examples-heading">Try an example</h2>
-                  <div className="example-grid">
-                    {examples.map(({ label, summary, question: prompt, Icon }) => (
-                      <Button className="example" key={label} disabled={sending} onClick={() => {
-                        setQuestion(prompt)
-                        setSubmissionError(null)
-                        input.current?.focus()
-                      }}>
-                        <span className="example-top"><Icon aria-hidden="true" size={17} /><ArrowUpRight aria-hidden="true" size={15} /></span>
-                        <strong>{label}</strong>
-                        <span className="example-summary">{summary}</span>
+                <div className="home-desk">
+                  <form className="composer" ref={form} onSubmit={submit} aria-busy={sending}>
+                    <div className="composer-paper">
+                      <label htmlFor="research-question">Research question</label>
+                      <textarea id="research-question" ref={input} value={question}
+                        placeholder="Ask a question or include a public document URL…"
+                        onChange={(event) => setQuestion(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
+                            event.preventDefault()
+                            form.current?.requestSubmit()
+                          }
+                        }}
+                        required readOnly={sending} rows={4} />
+                    </div>
+                    <details className="research-options">
+                      <summary><SlidersHorizontal aria-hidden="true" size={16} /> Research options <span>{readingLevels[readingLevel].label}</span><ChevronDown aria-hidden="true" size={15} /></summary>
+                      <div className="options-body">
+                        <label htmlFor="reading-level">Understanding level</label>
+                        <select id="reading-level" value={readingLevel} disabled={sending}
+                          onChange={(event) => setReadingLevel(event.target.value as ReadingLevel)}>
+                          {Object.entries(readingLevels).map(([value, item]) => <option value={value} key={value}>{item.label}</option>)}
+                        </select>
+                        <p>{readingLevels[readingLevel].instruction || "Send the question exactly as written."}</p>
+                        <Button className="composer-settings" onClick={navigation.settings}><Settings2 aria-hidden="true" size={16} /> Model settings</Button>
+                      </div>
+                    </details>
+                    <div className="composer-actions">
+                      <span className="keyboard-hint" aria-hidden="true"><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"}</kbd><kbd>↵</kbd></span>
+                      <Button variant="primary" type="submit" aria-keyshortcuts="Control+Enter Meta+Enter" disabled={!question.trim() || sending}>
+                        {sending ? "Submitting…" : "Start research"} <ArrowRight aria-hidden="true" size={17} />
                       </Button>
-                    ))}
-                  </div>
+                    </div>
+                    <div aria-live="polite" className="submission-message">
+                      {submissionError ? <p className="submission-error">{submissionError} Your draft is still here. Try submitting again.</p> : null}
+                    </div>
+                  </form>
+                  <section className="examples" aria-labelledby="examples-heading">
+                    <h2 id="examples-heading">Starting points</h2>
+                    <ul className="example-list">
+                      {examples.map(({ label, summary, question: prompt, Icon }) => (
+                        <li key={label}>
+                          <Button className="example" disabled={sending} onClick={() => {
+                            setQuestion(prompt)
+                            setSubmissionError(null)
+                            input.current?.focus()
+                          }}>
+                            <span className="example-icon"><Icon aria-hidden="true" size={17} /></span>
+                            <span><strong>{label}</strong><span className="example-summary">{summary}</span></span>
+                            <ArrowUpRight aria-hidden="true" size={15} />
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                </div>
+                <section className="recent-log" aria-labelledby="recent-heading">
+                  <h2 id="recent-heading"><Clock3 aria-hidden="true" size={18} /> Recent investigations</h2>
+                  {history.length ? (
+                    <ul>{history.slice(0, 4).map((session) => (
+                      <li key={session.id}>
+                        <Button className="recent-entry" onClick={() => openSession(session)} disabled={sending}>
+                          <FileText aria-hidden="true" size={17} />
+                          <span>{session.taskName}</span>
+                          <time dateTime={session.createdAt}>{formatDate(session.createdAt, "day")}</time>
+                          <ArrowRight aria-hidden="true" size={16} />
+                        </Button>
+                      </li>
+                    ))}</ul>
+                  ) : <p>Start a research session to build your history here.</p>}
                 </section>
               </div>
             )}
@@ -340,10 +412,16 @@ function App() {
         </Dialog>
       ) : null}
       {dialog === "settings" ? (
-        <Dialog key="settings" title="Settings" close={() => setDialog(null)}>
+        <Dialog key="settings" title="Workspace settings" size="wide" close={() => setDialog(null)}>
           <div className="settings-content">
-            <fieldset className="appearance">
+            <nav className="settings-index" aria-label="Settings sections">
+              <a href="#appearance-settings"><Sun aria-hidden="true" size={17} /> Appearance</a>
+              <a href="#model-settings-heading"><Settings2 aria-hidden="true" size={17} /> Research model</a>
+            </nav>
+            <div className="settings-sections">
+            <fieldset id="appearance-settings" className="appearance">
               <legend>Appearance</legend>
+              <p className="settings-hint">Choose how Fieldnote looks on this device.</p>
               <div className="theme-options">
                 {themes.map(({ value, label, Icon }) => (
                   <label key={value} className="theme-option">
@@ -354,6 +432,7 @@ function App() {
               </div>
             </fieldset>
             <ModelSettings />
+            </div>
           </div>
         </Dialog>
       ) : null}

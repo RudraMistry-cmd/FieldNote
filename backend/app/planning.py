@@ -11,7 +11,10 @@ from app.llm import ModelMessage, ModelProvider, ModelRequest, ModelResponse
 from app.models.research import ResearchRequest
 
 _PROMPT = """Read the question in the user message and create a web research plan about its subject.
-Return one JSON object with one key, "tasks", whose value is an array.
+Return one JSON object with exactly two keys: "title" and "tasks".
+"title" must be a polished, concise workspace task name (3 to 8 words), not a copy of the question and not a search query.
+The title should name the research topic neutrally, without punctuation at the end or claims about the answer.
+"tasks" is an array.
 Each array item has exactly two keys: "question" is one subquestion, and "queries" is an array of strings.
 Use 1 to 6 distinct subquestions and 1 to 3 search phrases per subquestion.
 Each query must be words about the user's subject for a search box. Never produce a URL or invent a source link.
@@ -31,6 +34,7 @@ _URL = re.compile(r"(?:^|\s)(?:https?://|www\.)", re.IGNORECASE)
 
 Subquestion = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 SearchPhrase = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240)]
+TaskTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=80)]
 
 
 class ResearchTask(BaseModel):
@@ -50,6 +54,7 @@ class ResearchTask(BaseModel):
 class _PlanTasks(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    title: TaskTitle = "Research task"
     tasks: tuple[ResearchTask, ...] = Field(min_length=1, max_length=6)
 
 
@@ -123,4 +128,4 @@ def plan_research(request: ResearchRequest, provider: ModelProvider) -> Research
         seen.add(key)
         tasks.append(ResearchTask(question=task.question, queries=_distinct(task.queries)))
 
-    return ResearchPlan(question=request.question, tasks=tuple(tasks), model_response=response)
+    return ResearchPlan(question=request.question, title=generated.title, tasks=tuple(tasks), model_response=response)
