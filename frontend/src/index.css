@@ -157,6 +157,14 @@ kbd { display: inline-grid; place-items: center; min-width: 23px; min-height: 23
 .model-debug-meta dt { font-weight: 650; color: var(--text); }
 .model-debug-meta dd { margin: 0; }
 .model-debug-output { max-height: 28rem; overflow: auto; margin: 0; padding: 14px; border-block-start: 1px solid var(--line); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; font: 0.82rem/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.research-debug-list { padding: 0 14px 14px; }
+.research-debug-list h3 { margin: 16px 0 8px; font-size: 0.88rem; }
+.research-debug-list ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.research-debug-list li { display: grid; gap: 2px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: 0.8rem; overflow-wrap: anywhere; }
+.research-debug-list li strong { color: var(--text); text-transform: capitalize; }
+.research-debug-list li code { color: var(--text); font: inherit; }
+.research-debug-list li span { display: block; }
+.research-debug-list .debug-error { color: var(--warn); }
 
 .dialog { padding: 0; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 16px; width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - 32px); box-shadow: var(--shadow); overscroll-behavior: contain; }
 .dialog::backdrop { background: #080910af; }

@@ -219,6 +219,41 @@ export function Report({ session, job, error, refresh }: {
                 </details>
               </section>
             ) : null}
+            {result.research_debug ? (
+              <section className="report-section model-debug" aria-labelledby="research-debug-heading">
+                <h2 id="research-debug-heading">Research trace</h2>
+                <details open={job?.status === "failed"}>
+                  <summary>Show search and retrieval diagnostics</summary>
+                  <div className="research-debug-list">
+                    <h3>Search requests</h3>
+                    {result.research_debug.searches.length ? (
+                      <ul>
+                        {result.research_debug.searches.map((search, index) => (
+                          <li key={`${search.query}-${index}`}>
+                            <strong>{search.status}</strong> <code>{search.query}</code>
+                            <span>{search.accepted_count}/{search.result_count} results accepted</span>
+                            {search.invalid_count ? <span>{search.invalid_count} invalid result(s)</span> : null}
+                            {search.error ? <span className="debug-error">{search.error}</span> : null}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : <p>No search requests were recorded.</p>}
+                    <h3>Page retrievals</h3>
+                    {result.research_debug.fetches.length ? (
+                      <ul>
+                        {result.research_debug.fetches.map((fetch, index) => (
+                          <li key={`${fetch.url}-${index}`}>
+                            <strong>{fetch.status}</strong> <code>{fetch.url}</code>
+                            {fetch.extracted_characters ? <span>{fetch.extracted_characters.toLocaleString()} text characters extracted</span> : null}
+                            {fetch.error ? <span className="debug-error">{fetch.error}</span> : null}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : <p>No page retrievals were attempted.</p>}
+                  </div>
+                </details>
+              </section>
+            ) : null}
           </div>
           {sources.length ? (
             <aside className="sources" aria-labelledby="sources-heading">

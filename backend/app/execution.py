@@ -10,7 +10,15 @@ from pydantic import HttpUrl, ValidationError
 from app.core.model_preferences import load_model_settings
 from app.corpus import ResearchCorpus
 from app.llm import ModelProvider, ModelProviderError, get_configured_model_provider
-from app.models.research import ModelResponseDebug, ResearchRequest, ResearchResult, ResearchStatus
+from app.models.research import (
+    FetchDebug,
+    ModelResponseDebug,
+    ResearchDebug,
+    ResearchRequest,
+    ResearchResult,
+    ResearchStatus,
+    SearchDebug,
+)
 from app.models.source import Source
 from app.planning import ResearchPlan, ResearchPlanningError, plan_research
 from app.search.base import SearchProvider, SearchProviderError, SearchRequest
@@ -32,6 +40,8 @@ class ResearchCollection:
     search_failures: int
     invalid_results: int
     retrieval_failures: int
+    search_debug: tuple[SearchDebug, ...]
+    fetch_debug: tuple[FetchDebug, ...]
 
 
 def _queries(plan: ResearchPlan) -> tuple[str, ...]:
@@ -55,23 +65,39 @@ def collect_research(
     queries = _queries(plan)
     batches: list[list[str]] = []
     search_failures = invalid_results = retrieval_failures = 0
+    search_debug: list[SearchDebug] = []
     for query in queries:
         try:
             results = search.search(SearchRequest(query=query, limit=_RESULTS_PER_QUERY))
-        except SearchProviderError:
+        except SearchProviderError as error:
             search_failures += 1
+            search_debug.append(SearchDebug(
+                query=query, status="failed", result_count=0, accepted_count=0,
+                invalid_count=0, error=str(error),
+            ))
             continue
         batch: list[str] = []
+        invalid_for_query = 0
         for result in results[:_RESULTS_PER_QUERY]:
             try:
                 corpus.add_search_result(result, query=query)
                 batch.append(result["url"])
             except ValueError:
                 invalid_results += 1
+                invalid_for_query += 1
+        search_debug.append(SearchDebug(
+            query=query,
+            status="ok" if batch else "empty",
+            result_count=len(results),
+            accepted_count=len(batch),
+            invalid_count=invalid_for_query,
+            urls=batch,
+        ))
         if batch:
             batches.append(batch)
 
     attempted: set[str] = set()
+    fetch_debug: list[FetchDebug] = []
     for rank in zip_longest(*batches):
         for url in rank:
             if url is None or len(attempted) >= _FETCH_LIMIT:
@@ -81,11 +107,25 @@ def collect_research(
                 continue
             attempted.add(known.source_id)
             try:
-                corpus.add_source(fetch(url), requested_url=url)
-            except (WebpageFetchError, ValueError):
+                source = fetch(url)
+                corpus.add_source(source, requested_url=url)
+                fetch_debug.append(FetchDebug(
+                    url=url, status="fetched",
+                    extracted_characters=len(source.extracted_text or ""),
+                ))
+            except WebpageFetchError as error:
                 retrieval_failures += 1
+                fetch_debug.append(FetchDebug(url=url, status="failed", error=str(error)))
+            except ValueError:
+                retrieval_failures += 1
+                fetch_debug.append(FetchDebug(
+                    url=url, status="failed", error="The fetcher returned an invalid source."
+                ))
 
-    return ResearchCollection(plan, corpus, queries, search_failures, invalid_results, retrieval_failures)
+    return ResearchCollection(
+        plan, corpus, queries, search_failures, invalid_results, retrieval_failures,
+        tuple(search_debug), tuple(fetch_debug),
+    )
 
 
 def _debug_response(response) -> ModelResponseDebug:
@@ -97,11 +137,17 @@ def _debug_response(response) -> ModelResponseDebug:
     )
 
 
-def _failed(message: str, *, model_response: ModelResponseDebug | None = None) -> ResearchResult:
+def _failed(
+    message: str,
+    *,
+    model_response: ModelResponseDebug | None = None,
+    research_debug: ResearchDebug | None = None,
+) -> ResearchResult:
     return ResearchResult(
         status=ResearchStatus.FAILED,
         error=message,
         model_response=model_response,
+        research_debug=research_debug,
         completed_at=datetime.now(UTC),
     )
 
@@ -146,11 +192,17 @@ class ConfiguredResearchRunner:
             return _failed(
                 " ".join(["No accessible webpage text was collected.", *details]),
                 model_response=_debug_response(collection.plan.model_response),
+                research_debug=ResearchDebug(
+                    searches=list(collection.search_debug), fetches=list(collection.fetch_debug),
+                ),
             )
         return ResearchResult(
             status=ResearchStatus.PARTIAL,
             sources=sources,
             model_response=_debug_response(collection.plan.model_response),
+            research_debug=ResearchDebug(
+                searches=list(collection.search_debug), fetches=list(collection.fetch_debug),
+            ),
             error=" ".join(["Source text is available. Answer synthesis is not implemented yet.", *details]),
             completed_at=datetime.now(UTC),
         )

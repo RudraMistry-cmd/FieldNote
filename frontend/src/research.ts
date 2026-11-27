@@ -34,6 +34,28 @@ export interface ModelResponseDebug {
   text: string
 }
 
+export interface SearchDebug {
+  query: string
+  status: string
+  result_count: number
+  accepted_count: number
+  invalid_count: number
+  urls: string[]
+  error: string | null
+}
+
+export interface FetchDebug {
+  url: string
+  status: string
+  extracted_characters: number
+  error: string | null
+}
+
+export interface ResearchDebug {
+  searches: SearchDebug[]
+  fetches: FetchDebug[]
+}
+
 interface JobCreated {
   job_id: string
   status: ResearchStatus
@@ -48,6 +70,7 @@ export interface ResearchJob extends JobCreated {
     findings: Finding[]
     error: string | null
     model_response: ModelResponseDebug | null
+    research_debug: ResearchDebug | null
     completed_at: string | null
   } | null
 }

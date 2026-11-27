@@ -57,6 +57,9 @@ def test_collects_pages_with_provenance_and_retains_partial_failures():
     assert search.queries == [("product details", 3), ("official manual", 3), ("maintenance notes", 3)]
     assert fetched == ["https://example.org/old", "https://example.org/fail"]
     assert collection.search_failures == collection.invalid_results == collection.retrieval_failures == 1
+    assert [item.status for item in collection.search_debug] == ["ok", "ok", "failed"]
+    assert [item.status for item in collection.fetch_debug] == ["fetched", "failed"]
+    assert collection.fetch_debug[1].error == "Page unavailable."
     (document,) = collection.corpus.documents()
     assert document.text == "Retrieved text."
     assert document.sources[0].url.path == "/manual"
@@ -120,6 +123,8 @@ def test_runner_returns_sources_only_when_real_page_text_is_available(monkeypatc
     assert partial.model_response is not None
     assert partial.model_response.provider == "test"
     assert json.loads(partial.model_response.text)["tasks"][0]["question"] == "What happened?"
+    assert partial.research_debug is not None
+    assert partial.research_debug.fetches[0].extracted_characters > 0
     assert "Page retrievals failed: 1." in partial.error
 
     search.results["official timeline"] = ["https://example.org/denied"]

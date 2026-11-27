@@ -41,6 +41,34 @@ class ModelResponseDebug(BaseModel):
     text: str = Field(min_length=1, max_length=20_000)
 
 
+class SearchDebug(BaseModel):
+    """Display-only diagnostics for one search request."""
+
+    query: str = Field(min_length=1)
+    status: str = Field(min_length=1)
+    result_count: int = Field(ge=0)
+    accepted_count: int = Field(ge=0)
+    invalid_count: int = Field(ge=0)
+    urls: list[str] = Field(default_factory=list, max_length=3)
+    error: str | None = None
+
+
+class FetchDebug(BaseModel):
+    """Display-only diagnostics for one webpage retrieval attempt."""
+
+    url: str = Field(min_length=1)
+    status: str = Field(min_length=1)
+    extracted_characters: int = Field(default=0, ge=0)
+    error: str | None = None
+
+
+class ResearchDebug(BaseModel):
+    """Search and retrieval trace retained when a run needs investigation."""
+
+    searches: list[SearchDebug] = Field(default_factory=list, max_length=8)
+    fetches: list[FetchDebug] = Field(default_factory=list, max_length=8)
+
+
 class ResearchResult(BaseModel):
     """The outcome of a research run."""
 
@@ -52,6 +80,7 @@ class ResearchResult(BaseModel):
     findings: list[Finding] = Field(default_factory=list)
     error: str | None = None
     model_response: ModelResponseDebug | None = None
+    research_debug: ResearchDebug | None = None
     completed_at: datetime | None = None
 
 
