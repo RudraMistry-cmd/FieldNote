@@ -1,0 +1,235 @@
+# Web Research Agent
+
+An autonomous AI web research engine. This repository currently contains the
+foundation: a FastAPI backend with validated domain models and settings, a
+provider-independent search layer with DuckDuckGo and Tavily adapters, and a
+React + TypeScript frontend, each independently runnable and testable.
+Research execution, webpage extraction, model providers, and evidence
+workflows are not implemented yet.
+
+## Prerequisites
+
+- Python 3.11 or newer
+- Node.js 20.19+ (20.x) or 22.12+ (22.x and newer)
+- npm (included with Node.js)
+
+No Docker, database, or paid infrastructure is required. DuckDuckGo search
+requires no key; Tavily is optional and requires a Tavily API key.
+
+## Project Structure
+
+```
+.
+├── backend/
+│   ├── app/
+│   │   ├── api/
+│   │   │   └── routes/
+│   │   │       └── research.py
+│   │   ├── core/
+│   │   │   ├── __init__.py
+│   │   │   └── config.py
+│   │   ├── models/
+│   │   │   ├── __init__.py
+│   │   │   ├── findings.py
+│   │   │   ├── research.py
+│   │   │   └── source.py
+│   │   ├── search/
+│   │   │   ├── base.py
+│   │   │   ├── registry.py
+│   │   │   └── providers/
+│   │   │       ├── first_provider.py
+│   │   │       └── tavily.py
+│   │   ├── services/
+│   │   │   └── research_jobs.py
+│   │   ├── __init__.py
+│   │   └── main.py
+│   ├── tests/
+│   │   ├── search/
+│   │   │   ├── test_first_provider.py
+│   │   │   ├── test_search_contract.py
+│   │   │   └── test_tavily.py
+│   │   ├── test_health.py
+│   │   ├── test_models.py
+│   │   ├── test_research_api.py
+│   │   └── test_research_jobs.py
+│   └── pyproject.toml
+├── frontend/
+│   ├── src/
+│   │   ├── App.tsx
+│   │   ├── index.css
+│   │   └── main.tsx
+│   ├── index.html
+│   ├── package.json
+│   ├── tsconfig.json
+│   └── vite.config.ts
+├── .env.example
+├── .gitignore
+└── README.md
+```
+
+## Backend Setup
+
+Open a terminal and run these commands from the repository root:
+
+```powershell
+cd backend
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -e ".[dev]"
+```
+
+On macOS or Linux, activate the virtual environment with:
+
+```bash
+source .venv/bin/activate
+```
+
+If PowerShell blocks the activation script, allow it for the current terminal
+session and run the activation command again:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+```
+
+## Run the Backend
+
+With the backend virtual environment active, from the `backend` directory:
+
+```powershell
+uvicorn app.main:app --reload
+```
+
+The API is available at <http://127.0.0.1:8000>. Verify the health endpoint:
+
+```powershell
+curl.exe http://127.0.0.1:8000/health
+```
+
+Expected response:
+
+```json
+{"status": "ok"}
+```
+
+Interactive API documentation is available at <http://127.0.0.1:8000/docs>.
+
+## Run Backend Tests
+
+With the backend virtual environment active, from the `backend` directory:
+
+```powershell
+pytest
+```
+
+The test suite covers the health endpoint, domain models, settings validation,
+research jobs, and search provider normalization and error handling. It uses
+mocked HTTP transports and requires no network access or live credentials.
+
+## Frontend Setup
+
+Open a second terminal and run these commands from the repository root:
+
+```powershell
+cd frontend
+npm install
+```
+
+## Run the Frontend
+
+From the `frontend` directory:
+
+```powershell
+npm run dev
+```
+
+Open <http://localhost:5173> in a browser. The development server proxies
+nothing yet because this phase has no API integration.
+
+## Build the Frontend
+
+The production build type-checks the project with TypeScript and then bundles
+it with Vite:
+
+```powershell
+npm run build
+```
+
+Preview the production build locally:
+
+```powershell
+npm run preview
+```
+
+## Configuration
+
+Application settings are defined in `backend/app/core/config.py`. They are read
+from `WRA_`-prefixed environment variables or from a `.env` file at the
+repository root. Copy `.env.example` to `.env` to get started, and never commit
+a populated `.env` file.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `WRA_APP_NAME` | `Web Research Agent` | Application name. |
+| `WRA_ENVIRONMENT` | `development` | One of `development`, `testing`, or `production`. |
+| `WRA_HOST` | `127.0.0.1` | Backend bind host. |
+| `WRA_PORT` | `8000` | Backend port, from 1 to 65535. |
+| `WRA_SEARCH_PROVIDER` | `duckduckgo` | Active search provider: `duckduckgo` or `tavily`. |
+| `TAVILY_API_KEY` | unset | Tavily Search API key; required only when Tavily is selected. |
+| `WRA_LOCAL_MODEL_ENDPOINT` | unset | Optional local model HTTP endpoint. |
+| `WRA_CLOUD_MODEL_API_KEY` | unset | Optional cloud model API key; redacted in output. |
+
+Optional integration values may be left blank. Blank values are ignored, and
+missing optional credentials do not prevent startup. Invalid values (for
+example, a port outside the valid range) raise a validation error when settings
+are loaded. If `WRA_SEARCH_PROVIDER` is unset, the search registry falls back to
+DuckDuckGo.
+
+## Search Providers
+
+Both adapters implement the same synchronous `SearchProvider` interface and
+return normalized `{title, url, snippet?, provider}` results. No search HTTP
+endpoint is exposed yet; the adapters are used directly by Python code and by
+the test suite.
+
+### DuckDuckGo (default, no key)
+
+Uses the documented DuckDuckGo Instant Answer JSON endpoint. It requires no
+credentials or paid account and is useful for development, but it is limited to
+instant answers and related topics rather than full web-result ranking.
+
+### Tavily (optional, API key required)
+
+The Tavily adapter uses the documented
+`POST https://api.tavily.com/search` endpoint with bearer-token authentication
+and `max_results`, `search_depth`, and `query` request fields. Tavily documents
+a maximum of 20 results per request; the adapter clamps larger interface limits
+to 20. Results are normalized from Tavily's `results[].title`,
+`results[].url`, and optional `results[].content` fields.
+
+To enable Tavily locally:
+
+1. Create or edit the `.env` file at the repository root. It is ignored by Git.
+2. Set the key exactly as follows, replacing the placeholder with your own key:
+
+   ```dotenv
+   TAVILY_API_KEY=your_tavily_key
+   WRA_SEARCH_PROVIDER=tavily
+   ```
+
+3. Do not put credentials in source files or `.env.example`. The `.env.example`
+   file contains only an empty placeholder.
+
+Tavily access and usage limits are governed by Tavily's current terms and
+account plan. No free-tier guarantee is made here.
+
+Run a real search through the configured adapter from the `backend` directory:
+
+```powershell
+python -c "from app.core.config import Settings; from app.search.base import SearchRequest; from app.search.registry import get_configured_provider; print(get_configured_provider(Settings()).search(SearchRequest(query='local AI', limit=2)))"
+```
+
+Provider failures are exposed as clear, sanitized exceptions. API keys are held
+in `SecretStr` values and are never included in provider reprs or error
+messages. Search tests use mocked HTTP transports, so no network access or
+credentials are needed for `pytest`.

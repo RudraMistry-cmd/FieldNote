@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "web-research-agent-backend"
+version = "0.1.0"
+description = "Backend foundation for the Web Research Agent."
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi==0.162.0",
+  "pydantic-settings==2.16.1",
+  "uvicorn==0.54.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "httpx2==2.16.0",
+  "pytest==9.1.1",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
