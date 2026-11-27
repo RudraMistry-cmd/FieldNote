@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import Enum
 from uuid import UUID
 
@@ -98,3 +98,5 @@ class ResearchJob(BaseModel):
     status: ResearchStatus = ResearchStatus.QUEUED
     result: ResearchResult | None = None
     error: str | None = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

@@ -1,4 +1,5 @@
 import logging
+from datetime import UTC, datetime
 from threading import Lock
 from typing import Protocol
 from uuid import UUID, uuid4
@@ -35,6 +36,9 @@ class ResearchJobStore(Protocol):
     def replace(self, job: ResearchJob) -> None:
         ...
 
+    def list(self, limit: int = 50) -> list[ResearchJob]:
+        ...
+
 
 class InMemoryResearchJobStore:
     """Process-local research job storage."""
@@ -54,6 +58,9 @@ class InMemoryResearchJobStore:
         if job.job_id not in self._jobs:
             raise ResearchJobNotFoundError(job.job_id)
         self._jobs[job.job_id] = job
+
+    def list(self, limit: int = 50) -> list[ResearchJob]:
+        return list(reversed(list(self._jobs.values())))[:limit]
 
     def clear(self) -> None:
         self._jobs.clear()
@@ -89,12 +96,18 @@ class ResearchJobService:
             raise ResearchJobNotFoundError(job_id)
         return job
 
+    def list_jobs(self, limit: int = 50) -> list[ResearchJob]:
+        return self._store.list(limit)
+
     def run_job(self, job_id: UUID) -> ResearchJob:
         with self._start_lock:
             job = self.get_job(job_id)
             if job.status is not ResearchStatus.QUEUED:
                 return job
-            running_job = job.model_copy(update={"status": ResearchStatus.RUNNING})
+            running_job = job.model_copy(update={
+                "status": ResearchStatus.RUNNING,
+                "updated_at": datetime.now(UTC),
+            })
             self._store.replace(running_job)
 
         try:
@@ -105,6 +118,7 @@ class ResearchJobService:
                 update={
                     "status": ResearchStatus.FAILED,
                     "error": "Research stopped because of an unexpected backend error.",
+                    "updated_at": datetime.now(UTC),
                 }
             )
             self._store.replace(failed_job)
@@ -115,6 +129,7 @@ class ResearchJobService:
                 "status": result.status,
                 "result": result,
                 "error": result.error,
+                "updated_at": datetime.now(UTC),
             }
         )
         self._store.replace(finished_job)

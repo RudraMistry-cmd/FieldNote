@@ -1,7 +1,8 @@
+from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
-from pydantic import BaseModel
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict
 
 from app.models.research import ResearchRequest, ResearchResult, ResearchStatus
 from app.services.research_jobs import (
@@ -24,10 +25,35 @@ class ResearchJobCreated(BaseModel):
 
 
 class ResearchJobResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     job_id: UUID
+    request: ResearchRequest
     status: ResearchStatus
     result: ResearchResult | None = None
     error: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+def _response(job) -> ResearchJobResponse:
+    return ResearchJobResponse(
+        job_id=job.job_id,
+        request=job.request,
+        status=job.status,
+        result=job.result,
+        error=job.error,
+        created_at=job.created_at,
+        updated_at=job.updated_at,
+    )
+
+
+@router.get("", response_model=list[ResearchJobResponse])
+def list_research_jobs(
+    limit: int = Query(default=50, ge=1, le=100),
+    service: ResearchJobService = Depends(get_research_job_service),
+) -> list[ResearchJobResponse]:
+    return [_response(job) for job in service.list_jobs(limit)]
 
 
 @router.post(
@@ -58,9 +84,4 @@ def get_research_job(
             detail="Research job not found",
         ) from None
 
-    return ResearchJobResponse(
-        job_id=job.job_id,
-        status=job.status,
-        result=job.result,
-        error=job.error,
-    )
+    return _response(job)

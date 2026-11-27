@@ -490,3 +490,11 @@ verbatim in the retrieved text, duplicate markers, and uncited answers. Valid
 markers are converted to numbered Markdown links to the original source URL so
 the existing report view can make them clickable. If synthesis fails, the job
 stays partial and retains its sources, evidence report, and failure explanation.
+
+### Public research API and job status (Phase 14)
+
+`POST /research` creates a queued job, `GET /research/{job_id}` returns the
+request, lifecycle status, timestamps, result, and sanitized error, and
+`GET /research?limit=N` lists the newest jobs for a workspace. Job timestamps
+are updated on queued-to-running and terminal transitions; process-local jobs
+remain intentionally ephemeral until a later persistence phase.

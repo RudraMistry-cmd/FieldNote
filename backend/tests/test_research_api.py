@@ -59,6 +59,26 @@ def test_get_research_job_returns_the_collected_source() -> None:
     assert body["error"] == "Source text is available."
     assert body["result"]["answer"] is None
     assert body["result"]["sources"][0]["extracted_text"] == "Collected text."
+    assert body["request"]["question"] == "How does local AI differ from cloud AI?"
+    assert body["created_at"] <= body["updated_at"]
+
+
+def test_list_research_jobs_returns_newest_first_with_a_limit() -> None:
+    first = client.post("/research", json={"question": "First question?"}).json()
+    second = client.post("/research", json={"question": "Second question?"}).json()
+
+    response = client.get("/research?limit=1")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body) == 1
+    assert body[0]["job_id"] == second["job_id"]
+    assert body[0]["request"]["question"] == "Second question?"
+
+
+def test_list_research_jobs_rejects_invalid_limits() -> None:
+    assert client.get("/research?limit=0").status_code == 422
+    assert client.get("/research?limit=101").status_code == 422
 
 
 @pytest.mark.parametrize(
