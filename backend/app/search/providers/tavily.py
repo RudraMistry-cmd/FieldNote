@@ -6,14 +6,14 @@ import httpx2
 from pydantic import SecretStr
 
 from app.core.config import Settings
-from app.search.base import NormalizedResult, SearchProvider, SearchRequest
+from app.search.base import NormalizedResult, SearchProvider, SearchProviderError, SearchRequest
 from app.search.registry import register
 
 TAVILY_API_URL = "https://api.tavily.com/search"
 TAVILY_MAX_RESULTS = 20
 
 
-class TavilyError(RuntimeError):
+class TavilyError(SearchProviderError):
     """Base error for Tavily provider failures."""
 
 

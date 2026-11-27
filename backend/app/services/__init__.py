@@ -1,7 +1,5 @@
 from app.services.research_jobs import (
-    PLACEHOLDER_ANSWER,
     InMemoryResearchJobStore,
-    PlaceholderResearchRunner,
     ResearchJobNotFoundError,
     ResearchJobService,
     ResearchJobStore,
@@ -9,9 +7,7 @@ from app.services.research_jobs import (
 )
 
 __all__ = [
-    "PLACEHOLDER_ANSWER",
     "InMemoryResearchJobStore",
-    "PlaceholderResearchRunner",
     "ResearchJobNotFoundError",
     "ResearchJobService",
     "ResearchJobStore",

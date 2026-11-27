@@ -9,6 +9,10 @@ if TYPE_CHECKING:
     from app.core.config import Settings
 
 
+class SearchProviderError(RuntimeError):
+    """A sanitized operational failure from a search provider."""
+
+
 class NormalizedResult(TypedDict):
     """A normalized search result returned by any provider."""
 

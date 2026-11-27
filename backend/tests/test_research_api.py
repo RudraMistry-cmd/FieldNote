@@ -6,14 +6,24 @@ from fastapi.testclient import TestClient
 
 from app.api.routes.research import get_research_job_service
 from app.main import app
-from app.services.research_jobs import PLACEHOLDER_ANSWER, ResearchJobService
+from app.models import ResearchRequest, ResearchResult, ResearchStatus, Source
+from app.services.research_jobs import ResearchJobService
 
 client = TestClient(app)
 
 
+class CollectionRunner:
+    def run(self, request: ResearchRequest) -> ResearchResult:
+        return ResearchResult(
+            status=ResearchStatus.PARTIAL,
+            sources=[Source(url="https://example.org", title=request.question, extracted_text="Collected text.")],
+            error="Source text is available.",
+        )
+
+
 @pytest.fixture(autouse=True)
 def isolated_job_service() -> Iterator[ResearchJobService]:
-    service = ResearchJobService()
+    service = ResearchJobService(runner=CollectionRunner())
     app.dependency_overrides[get_research_job_service] = lambda: service
     try:
         yield service
@@ -31,10 +41,10 @@ def test_create_research_job_returns_id_and_status() -> None:
     body = response.json()
     assert set(body) == {"job_id", "status"}
     assert UUID(body["job_id"])
-    assert body["status"] == "completed"
+    assert body["status"] == "queued"
 
 
-def test_get_research_job_returns_placeholder_result() -> None:
+def test_get_research_job_returns_the_collected_source() -> None:
     created = client.post(
         "/research",
         json={"question": "How does local AI differ from cloud AI?"},
@@ -45,16 +55,10 @@ def test_get_research_job_returns_placeholder_result() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["job_id"] == created["job_id"]
-    assert body["status"] == "completed"
-    assert body["error"] is None
-    assert body["result"] == {
-        "status": "completed",
-        "answer": PLACEHOLDER_ANSWER,
-        "sources": [],
-        "findings": [],
-        "error": None,
-        "completed_at": None,
-    }
+    assert body["status"] == "partial"
+    assert body["error"] == "Source text is available."
+    assert body["result"]["answer"] is None
+    assert body["result"]["sources"][0]["extracted_text"] == "Collected text."
 
 
 @pytest.mark.parametrize(
@@ -94,5 +98,5 @@ def test_research_jobs_remain_isolated() -> None:
     assert second_response.status_code == 200
     assert first_response.json()["job_id"] == first["job_id"]
     assert second_response.json()["job_id"] == second["job_id"]
-    assert first_response.json()["result"]["answer"] == PLACEHOLDER_ANSWER
-    assert second_response.json()["result"]["answer"] == PLACEHOLDER_ANSWER
+    assert first_response.json()["result"]["sources"][0]["title"] == "First question?"
+    assert second_response.json()["result"]["sources"][0]["title"] == "Second question?"

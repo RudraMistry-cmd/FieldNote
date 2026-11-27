@@ -4,9 +4,7 @@ import pytest
 
 from app.models import ResearchJob, ResearchRequest, ResearchResult, ResearchStatus
 from app.services.research_jobs import (
-    PLACEHOLDER_ANSWER,
     InMemoryResearchJobStore,
-    PlaceholderResearchRunner,
     ResearchJobNotFoundError,
     ResearchJobService,
 )
@@ -16,11 +14,18 @@ def _request(question: str = "How does local AI differ from cloud AI?") -> Resea
     return ResearchRequest(question=question)
 
 
+class TestRunner:
+    __test__ = False
+
+    def run(self, request: ResearchRequest) -> ResearchResult:
+        return ResearchResult(status=ResearchStatus.COMPLETED, answer=request.question)
+
+
 @pytest.fixture
 def service() -> ResearchJobService:
     return ResearchJobService(
         store=InMemoryResearchJobStore(),
-        runner=PlaceholderResearchRunner(),
+        runner=TestRunner(),
     )
 
 
@@ -38,20 +43,12 @@ def test_create_job_assigns_unique_ids_and_starts_queued(
     assert service.get_job(second.job_id) == second
 
 
-def test_placeholder_runner_returns_explicit_result() -> None:
-    result = PlaceholderResearchRunner().run(_request())
-
-    assert result.status is ResearchStatus.COMPLETED
-    assert result.answer is not None
-    assert result.answer == PLACEHOLDER_ANSWER
-    assert "Placeholder result" in result.answer
-    assert "not implemented yet" in result.answer
-    assert result.sources == []
-    assert result.findings == []
-    assert result.completed_at is None
+def test_terminal_job_is_not_run_again(service: ResearchJobService) -> None:
+    job = service.submit_job(_request())
+    assert service.run_job(job.job_id) is job
 
 
-def test_submit_job_completes_with_placeholder_result(
+def test_submit_job_completes_with_runner_result(
     service: ResearchJobService,
 ) -> None:
     job = service.submit_job(_request())
@@ -60,7 +57,7 @@ def test_submit_job_completes_with_placeholder_result(
     assert job.error is None
     assert job.result is not None
     assert job.result.status is ResearchStatus.COMPLETED
-    assert job.result.answer == PLACEHOLDER_ANSWER
+    assert job.result.answer == job.request.question
     assert service.get_job(job.job_id) == job
 
 
@@ -75,7 +72,7 @@ def test_run_job_marks_running_then_finished() -> None:
             super().replace(job)
 
     store = RecordingStore()
-    service = ResearchJobService(store=store, runner=PlaceholderResearchRunner())
+    service = ResearchJobService(store=store, runner=TestRunner())
 
     job = service.submit_job(_request())
 
@@ -123,4 +120,4 @@ def test_runner_failure_is_recorded() -> None:
     assert job.status is ResearchStatus.FAILED
     assert job.result is None
     assert job.error is not None
-    assert "runner unavailable" in job.error
+    assert job.error == "Research stopped because of an unexpected backend error."

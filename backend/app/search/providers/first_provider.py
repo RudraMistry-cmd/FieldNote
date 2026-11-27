@@ -4,7 +4,7 @@ import logging
 
 import httpx2
 
-from app.search.base import NormalizedResult, SearchProvider, SearchRequest
+from app.search.base import NormalizedResult, SearchProvider, SearchProviderError, SearchRequest
 from app.search.registry import register
 
 logger = logging.getLogger(__name__)
@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 DUCKDUCKGO_API_URL = "https://api.duckduckgo.com/"
 
 
-class DuckDuckGoError(RuntimeError):
+class DuckDuckGoError(SearchProviderError):
     """Base error for DuckDuckGo provider failures."""
 
     def __init__(self, message: str, status_code: int | None = None) -> None:

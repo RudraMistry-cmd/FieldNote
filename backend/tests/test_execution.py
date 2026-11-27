@@ -1,0 +1,126 @@
+import json
+
+from app.core.config import Settings
+from app.execution import ConfiguredResearchRunner, collect_research
+from app.llm import ModelRequest, ModelResponse
+from app.models.research import ResearchRequest, ResearchStatus
+from app.models.source import Source
+from app.search.base import SearchProvider, SearchProviderError, SearchRequest
+from app.web import WebpageFetchError
+
+
+class PlanModel:
+    def __init__(self, tasks):
+        self.tasks = tasks
+
+    def generate(self, request: ModelRequest) -> ModelResponse:
+        assert request.response_format == "json_object"
+        return ModelResponse(
+            text=json.dumps({"tasks": self.tasks}), model="test", provider="test", finish_reason="stop",
+        )
+
+
+class Search(SearchProvider):
+    def __init__(self, results):
+        self.results = results
+        self.queries = []
+
+    def search(self, request: SearchRequest) -> list:
+        self.queries.append((request.query, request.limit))
+        result = self.results[request.query]
+        if isinstance(result, Exception):
+            raise result
+        return [dict(url=url, title="Candidate", provider="test", snippet="Snippet") for url in result]
+
+
+def test_collects_pages_with_provenance_and_retains_partial_failures():
+    request = ResearchRequest(question="Compare product details and supporting documentation.")
+    model = PlanModel([
+        {"question": "What are the details?", "queries": ["product details", "maintenance notes"]},
+        {"question": "Where is it documented?", "queries": ["official manual", "PRODUCT DETAILS"]},
+    ])
+    search = Search({
+        "product details": ["https://example.org/old", "https://example.org/fail"],
+        "official manual": ["https://example.org/manual", "not a URL"],
+        "maintenance notes": SearchProviderError("Unavailable"),
+    })
+    fetched = []
+
+    def fetch(url):
+        fetched.append(str(url))
+        if url.endswith("/fail"):
+            raise WebpageFetchError("http_status", "Page unavailable.", 403)
+        return Source(url="https://example.org/manual", title="Manual", extracted_text="Retrieved text.")
+
+    collection = collect_research(request, model, search, fetch)
+
+    assert search.queries == [("product details", 3), ("official manual", 3), ("maintenance notes", 3)]
+    assert fetched == ["https://example.org/old", "https://example.org/fail"]
+    assert collection.search_failures == collection.invalid_results == collection.retrieval_failures == 1
+    (document,) = collection.corpus.documents()
+    assert document.text == "Retrieved text."
+    assert document.sources[0].url.path == "/manual"
+    observations = collection.corpus.discoveries("https://example.org/manual")
+    assert {observation.query for observation in observations} == {"product details", "official manual"}
+    assert len(collection.corpus.sources()) == 2
+
+
+def test_execution_bounds_preserve_coverage_across_tasks_and_search_batches():
+    tasks = [
+        {"question": f"Task {task}", "queries": [f"task {task} query {rank}" for rank in range(3)]}
+        for task in range(6)
+    ]
+    search = Search({
+        query: [f"https://example.org/{task}/{rank}/{hit}" for hit in range(4)]
+        for task, item in enumerate(tasks)
+        for rank, query in enumerate(item["queries"])
+    })
+    fetched = []
+
+    def fetch(url):
+        fetched.append(url)
+        return Source(url=url, title="Page", extracted_text=f"Text at {url}")
+
+    collection = collect_research(ResearchRequest(question="Compare the options."), PlanModel(tasks), search, fetch)
+
+    assert collection.queries_attempted[:6] == tuple(task["queries"][0] for task in tasks)
+    assert len(collection.queries_attempted) == len(fetched) == 8
+    assert all(url.endswith("/0") for url in fetched)
+    assert len(collection.corpus.documents()) == 8
+    assert len(collection.corpus.sources()) == 8 * 3
+
+
+def test_disabled_model_reports_how_to_configure_it(monkeypatch):
+    monkeypatch.setattr("app.execution.load_model_settings", lambda: Settings(_env_file=None, model_provider=None))
+    result = ConfiguredResearchRunner().run(ResearchRequest(question="What happened?"))
+    assert result.status is ResearchStatus.FAILED
+    assert "Fieldnote Settings" in result.error
+
+
+def test_runner_returns_sources_only_when_real_page_text_is_available(monkeypatch):
+    request = ResearchRequest(question="What happened?")
+    model = PlanModel([{"question": "What happened?", "queries": ["official timeline"]}])
+    search = Search({"official timeline": ["https://example.org/manual", "https://example.org/denied"]})
+    settings = Settings(_env_file=None, model_provider="ollama", model_name="test")
+    monkeypatch.setattr("app.execution.load_model_settings", lambda: settings)
+    monkeypatch.setattr("app.execution.get_configured_model_provider", lambda _: model)
+    monkeypatch.setattr("app.execution.get_configured_provider", lambda _: search)
+
+    def fetch(_self, url):
+        if url.endswith("/denied"):
+            raise WebpageFetchError("robots_denied", "The site disallows this page.")
+        return Source(url=url, title="Manual", extracted_text="A documented timeline.")
+
+    monkeypatch.setattr("app.execution.WebpageFetcher.fetch", fetch)
+    partial = ConfiguredResearchRunner().run(request)
+    assert partial.status is ResearchStatus.PARTIAL
+    assert partial.answer is None
+    assert len(partial.sources) == 1
+    assert partial.sources[0].extracted_text == "A documented timeline."
+    assert "Page retrievals failed: 1." in partial.error
+
+    search.results["official timeline"] = ["https://example.org/denied"]
+    failed = ConfiguredResearchRunner().run(request)
+    assert failed.status is ResearchStatus.FAILED
+    assert failed.sources == []
+    assert "No accessible webpage text" in failed.error

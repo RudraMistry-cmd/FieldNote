@@ -148,7 +148,8 @@ def test_model_configuration_loads_from_env_file(tmp_path, request_data):
     assert provider.generate(request_data).provider == "ollama"
 
 
-def test_invalid_environment_is_a_sanitized_provider_configuration_error(monkeypatch):
+def test_invalid_environment_is_a_sanitized_provider_configuration_error(monkeypatch, tmp_path):
+    monkeypatch.setattr("app.core.model_preferences.MODEL_PREFERENCES_FILE", tmp_path / "preferences.json")
     monkeypatch.setenv("WRA_MODEL_PROVIDER", "private-invalid-selector")
     with pytest.raises(ModelProviderError) as error:
         get_configured_model_provider()

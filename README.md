@@ -4,9 +4,9 @@ Fieldnote is the React workspace for the Web Research Agent. This repository cur
 foundation: a FastAPI backend with validated domain models and settings, a
 provider-independent search layer with DuckDuckGo and Tavily adapters, public
 HTML retrieval and text extraction, an in-memory research corpus, local and
-cloud model adapters, research planning, and a frontend connected to the job API.
-Research execution, PDF extraction, and evidence workflows are not implemented
-yet.
+cloud model adapters, research planning, and a frontend connected to the
+research execution API. Adaptive follow-up, evidence evaluation, answer
+synthesis, and PDF extraction are upcoming phases.
 
 ## Prerequisites
 
@@ -54,6 +54,7 @@ requires no key; Tavily is optional and requires a Tavily API key.
 │   │   │   └── fetch.py
 │   │   ├── __init__.py
 │   │   ├── corpus.py
+│   │   ├── execution.py
 │   │   ├── main.py
 │   │   └── planning.py
 │   ├── tests/
@@ -62,6 +63,7 @@ requires no key; Tavily is optional and requires a Tavily API key.
 │   │   │   ├── test_search_contract.py
 │   │   │   └── test_tavily.py
 │   │   ├── test_corpus.py
+│   │   ├── test_execution.py
 │   │   ├── test_health.py
 │   │   ├── test_llm.py
 │   │   ├── test_model_settings_api.py
@@ -168,11 +170,12 @@ server at `http://127.0.0.1:8000`. Set `RESEARCH_API_TARGET` in the frontend
 server's environment if the backend uses a different address.
 
 Fieldnote submits questions with `POST /research` and reads job status and
-results with `GET /research/{job_id}`. It polls while a job is queued or
-running. Submitted questions and job IDs are saved in the current browser.
-Jobs themselves live in backend memory, so restarting the backend makes old
-job results unavailable. The current runner accepts a job and returns a
-placeholder. Fieldnote displays this as “Research execution unavailable.”
+results with `GET /research/{job_id}`. Submission returns a queued job ID
+while the backend runs the research. Fieldnote polls while the job is queued
+or running. Select a research model in Fieldnote Settings before submitting.
+Submitted questions and job IDs are saved in the current browser. Jobs
+themselves live in backend memory, so restarting the backend makes old job
+results unavailable.
 
 ## Build the Frontend
 
@@ -339,8 +342,7 @@ for result in get_configured_provider().search(request):
   its source ID.
 
 The corpus is in memory and is owned by one research coordinator per run.
-It can be used directly from Python. The HTTP job runner currently returns
-placeholder results.
+It can be used directly from Python or through the research executor.
 
 ## Generate text with a local or cloud model
 
@@ -421,6 +423,20 @@ print(plan.search_queries)
 ```
 
 A malformed plan raises `ResearchPlanningError`. An endpoint failure preserves
-the original `ModelProviderError` category. Planning is available through Python
-and does not execute searches. The browser job route still uses the placeholder
-runner.
+the original `ModelProviderError` category.
+
+### Execute a research plan
+
+Submit a question in Fieldnote or use the HTTP job API. The runner builds a
+plan using the selected model, interleaves search phrases across tasks, and
+adds search observations and retrieved webpages to the corpus. For this pass
+it attempts up to eight distinct searches, considers up to three results per
+search, and attempts up to eight distinct page fetches. It skips known
+duplicates and continues after individual search or retrieval failures.
+
+If text was collected, the job reports `partial` with the actual sources and
+extracted text. Answer synthesis comes in a later phase. If no accessible
+text was collected, the job reports `failed`. DuckDuckGo Instant Answers
+can return few results, and sites can restrict access to those results.
+The Python `app.execution.collect_research` entry point also exposes the
+executed plan, search observations, and deduplicated documents in its corpus.

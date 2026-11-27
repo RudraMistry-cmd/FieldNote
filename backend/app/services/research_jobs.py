@@ -1,5 +1,9 @@
+import logging
+from threading import Lock
 from typing import Protocol
 from uuid import UUID, uuid4
+
+from app.execution import ConfiguredResearchRunner
 
 from app.models.research import (
     ResearchJob,
@@ -8,7 +12,7 @@ from app.models.research import (
     ResearchStatus,
 )
 
-PLACEHOLDER_ANSWER = "Placeholder result: research execution is not implemented yet."
+_LOG = logging.getLogger(__name__)
 
 
 class ResearchJobNotFoundError(LookupError):
@@ -62,18 +66,6 @@ class ResearchRunner(Protocol):
         ...
 
 
-class PlaceholderResearchRunner:
-    """Deterministic runner used until real research execution exists."""
-
-    def run(self, request: ResearchRequest) -> ResearchResult:
-        return ResearchResult(
-            status=ResearchStatus.COMPLETED,
-            answer=PLACEHOLDER_ANSWER,
-            sources=[],
-            findings=[],
-        )
-
-
 class ResearchJobService:
     """Creates, stores, and runs research jobs."""
 
@@ -83,7 +75,8 @@ class ResearchJobService:
         runner: ResearchRunner | None = None,
     ) -> None:
         self._store = store if store is not None else InMemoryResearchJobStore()
-        self._runner = runner if runner is not None else PlaceholderResearchRunner()
+        self._runner = runner if runner is not None else ConfiguredResearchRunner()
+        self._start_lock = Lock()
 
     def create_job(self, request: ResearchRequest) -> ResearchJob:
         job = ResearchJob(job_id=uuid4(), request=request)
@@ -97,23 +90,21 @@ class ResearchJobService:
         return job
 
     def run_job(self, job_id: UUID) -> ResearchJob:
-        job = self.get_job(job_id)
-        running_job = job.model_copy(
-            update={
-                "status": ResearchStatus.RUNNING,
-                "result": None,
-                "error": None,
-            }
-        )
-        self._store.replace(running_job)
+        with self._start_lock:
+            job = self.get_job(job_id)
+            if job.status is not ResearchStatus.QUEUED:
+                return job
+            running_job = job.model_copy(update={"status": ResearchStatus.RUNNING})
+            self._store.replace(running_job)
 
         try:
             result = self._runner.run(running_job.request)
         except Exception as exc:
+            _LOG.error("Research runner failed unexpectedly (%s).", type(exc).__name__)
             failed_job = running_job.model_copy(
                 update={
                     "status": ResearchStatus.FAILED,
-                    "error": str(exc) or type(exc).__name__,
+                    "error": "Research stopped because of an unexpected backend error.",
                 }
             )
             self._store.replace(failed_job)

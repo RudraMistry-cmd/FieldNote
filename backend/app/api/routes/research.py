@@ -1,22 +1,17 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel
 
 from app.models.research import ResearchRequest, ResearchResult, ResearchStatus
 from app.services.research_jobs import (
-    InMemoryResearchJobStore,
-    PlaceholderResearchRunner,
     ResearchJobNotFoundError,
     ResearchJobService,
 )
 
 router = APIRouter(prefix="/research", tags=["research"])
 
-_research_job_service = ResearchJobService(
-    store=InMemoryResearchJobStore(),
-    runner=PlaceholderResearchRunner(),
-)
+_research_job_service = ResearchJobService()
 
 
 def get_research_job_service() -> ResearchJobService:
@@ -42,9 +37,11 @@ class ResearchJobResponse(BaseModel):
 )
 def create_research_job(
     request: ResearchRequest,
+    background: BackgroundTasks,
     service: ResearchJobService = Depends(get_research_job_service),
 ) -> ResearchJobCreated:
-    job = service.submit_job(request)
+    job = service.create_job(request)
+    background.add_task(service.run_job, job.job_id)
     return ResearchJobCreated(job_id=job.job_id, status=job.status)
 
 
