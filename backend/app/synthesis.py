@@ -43,6 +43,27 @@ class SynthesisError(RuntimeError):
     """A sanitized failure to produce a source-grounded answer."""
 
 
+def fallback_answer(request: ResearchRequest, sources: Sequence[Source], evidence: EvidenceReport) -> str | None:
+    """Build a conservative answer when the model's JSON cannot be validated."""
+    source_map = {source.source_id: source for source in sources if source.source_id}
+    lines = [f"## Answer\n\nThe retrieved evidence supports the following findings about **{request.question}**:"]
+    cited = 0
+    for assessment in evidence.assessments:
+        if assessment.status == "unknown" or not assessment.excerpts:
+            continue
+        reference = next((source_map.get(item.source_id) for item in assessment.sources if source_map.get(item.source_id)), None)
+        if reference is None:
+            continue
+        excerpt = assessment.excerpts[0]
+        cited += 1
+        lines.append(f"\n- {assessment.claim} [{cited}]({reference.url})\n  > {excerpt}")
+    if not cited:
+        return None
+    if evidence.unresolved:
+        lines.append("\n\n**Unresolved:** " + " ".join(evidence.unresolved))
+    return "".join(lines)
+
+
 def _context(request: ResearchRequest, sources: Sequence[Source], evidence: EvidenceReport) -> str:
     return json.dumps({
         "question": request.question,

@@ -12,7 +12,7 @@ from app.core.model_preferences import load_model_settings
 from app.adaptive import generate_follow_up_queries
 from app.corpus import ResearchCorpus
 from app.evidence import evaluate_evidence
-from app.synthesis import SynthesisError, synthesize_answer
+from app.synthesis import SynthesisError, fallback_answer, synthesize_answer
 from app.llm import ModelProvider, ModelProviderError, get_configured_model_provider
 from app.models.research import (
     FetchDebug,
@@ -307,6 +307,7 @@ class ConfiguredResearchRunner:
             answer = synthesize_answer(request, sources, evidence, model)
         except SynthesisError as error:
             synthesis_error = str(error)
+            answer = fallback_answer(request, sources, evidence)
         if synthesis_error:
             details.append(f"Answer synthesis failed: {synthesis_error}")
         result_status = ResearchStatus.COMPLETED if answer and not details else ResearchStatus.PARTIAL
