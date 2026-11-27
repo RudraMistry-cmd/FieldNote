@@ -128,9 +128,13 @@ class ResearchJobService:
                 total_steps=previous.total_steps,
                 events=events,
             )
-            self._store.replace(current.model_copy(update={
-                "progress": progress, "updated_at": datetime.now(UTC),
-            }))
+            update = {"progress": progress, "updated_at": datetime.now(UTC)}
+            prefix = "Research plan created: "
+            if stage == "planning" and message.startswith(prefix) and message.endswith("."):
+                title = message[len(prefix):-1].strip()
+                if title:
+                    update["task_name"] = title
+            self._store.replace(current.model_copy(update=update))
 
         try:
             if hasattr(self._runner, "run_with_progress"):

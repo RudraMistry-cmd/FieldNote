@@ -10,7 +10,7 @@ export default defineConfig(({ mode }) => {
   }
   const proxy: Record<string, ProxyOptions> = {
     "^/api/(?:health$|research(?:/|$))": backend,
-    "^/api/settings/model$": {
+    "^/api/settings/model(?:/|$)": {
       ...backend,
       bypass: (request) => {
         const remote = request.socket.remoteAddress ?? ""

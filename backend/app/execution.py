@@ -86,7 +86,7 @@ def collect_research(
     started = monotonic()
     plan = plan_research(request, model)
     if progress:
-        progress("planning", "Research plan created.", None, None)
+        progress("planning", f"Research plan created: {plan.title}.", None, None)
     corpus = ResearchCorpus()
     queries = _queries(plan)[:budget.max_searches]
     batches: list[list[str]] = []

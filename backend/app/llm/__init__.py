@@ -46,8 +46,11 @@ def get_configured_model_provider(
         raise ModelProviderError("configuration", "Set WRA_MODEL_NAME to the selected model name or tag.")
 
     if provider == "ollama":
+        endpoint = settings.local_model_endpoint or _OLLAMA_DEFAULT
+        if not (endpoint.path or "").rstrip("/").endswith("/v1"):
+            endpoint = HttpUrl(f"{str(endpoint).rstrip('/')}/v1")
         return ChatCompletionProvider(
-            provider=provider, endpoint=settings.local_model_endpoint or _OLLAMA_DEFAULT,
+            provider=provider, endpoint=endpoint,
             model=model, timeout=settings.model_timeout_seconds, limit_field="max_tokens",
             transport=transport,
         )
