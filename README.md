@@ -4,9 +4,9 @@ Fieldnote is the React workspace for the Web Research Agent. This repository cur
 foundation: a FastAPI backend with validated domain models and settings, a
 provider-independent search layer with DuckDuckGo and Tavily adapters, public
 HTML retrieval and text extraction, an in-memory research corpus, local and
-cloud model adapters, research planning, and a frontend connected to the
-research execution API. Adaptive follow-up, evidence evaluation, answer
-synthesis, and PDF extraction are upcoming phases.
+cloud model adapters, research planning, bounded adaptive follow-up searches,
+and a frontend connected to the research execution API. Evidence evaluation,
+answer synthesis, and PDF extraction are upcoming phases.
 
 ## Prerequisites
 
@@ -439,5 +439,9 @@ If text was collected, the job reports `partial` with the actual sources and
 extracted text. Answer synthesis comes in a later phase. If no accessible
 text was collected, the job reports `failed`. DuckDuckGo Instant Answers
 can return few results, and sites can restrict access to those results.
-The Python `app.execution.collect_research` entry point also exposes the
-executed plan, search observations, and deduplicated documents in its corpus.
+When the first pass has empty or failed searches, the configured model is asked
+for up to four non-redundant follow-up phrases. A follow-up pass runs at most
+once and remains within the eight-page fetch budget. The Python
+`app.execution.collect_research` entry point also exposes the executed plan,
+search observations, follow-up queries, and deduplicated documents in its
+corpus.

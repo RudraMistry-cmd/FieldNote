@@ -8,6 +8,7 @@ from itertools import zip_longest
 from pydantic import HttpUrl, ValidationError
 
 from app.core.model_preferences import load_model_settings
+from app.adaptive import generate_follow_up_queries
 from app.corpus import ResearchCorpus
 from app.llm import ModelProvider, ModelProviderError, get_configured_model_provider
 from app.models.research import (
@@ -28,6 +29,7 @@ from app.web import WebpageFetchError, WebpageFetcher
 _SEARCH_LIMIT = 8
 _RESULTS_PER_QUERY = 3
 _FETCH_LIMIT = 8
+_FOLLOW_UP_SEARCH_LIMIT = 4
 
 
 @dataclass
@@ -66,64 +68,84 @@ def collect_research(
     batches: list[list[str]] = []
     search_failures = invalid_results = retrieval_failures = 0
     search_debug: list[SearchDebug] = []
-    for query in queries:
-        try:
-            results = search.search(SearchRequest(query=query, limit=_RESULTS_PER_QUERY))
-        except SearchProviderError as error:
-            search_failures += 1
-            search_debug.append(SearchDebug(
-                query=query, status="failed", result_count=0, accepted_count=0,
-                invalid_count=0, error=str(error),
-            ))
-            continue
-        batch: list[str] = []
-        invalid_for_query = 0
-        for result in results[:_RESULTS_PER_QUERY]:
+    all_queries = list(queries)
+
+    def search_queries(query_batch: Iterable[str]) -> None:
+        nonlocal search_failures, invalid_results
+        for query in query_batch:
             try:
-                corpus.add_search_result(result, query=query)
-                batch.append(result["url"])
-            except ValueError:
-                invalid_results += 1
-                invalid_for_query += 1
-        search_debug.append(SearchDebug(
-            query=query,
-            status="ok" if batch else "empty",
-            result_count=len(results),
-            accepted_count=len(batch),
-            invalid_count=invalid_for_query,
-            urls=batch,
-        ))
-        if batch:
-            batches.append(batch)
+                results = search.search(SearchRequest(query=query, limit=_RESULTS_PER_QUERY))
+            except SearchProviderError as error:
+                search_failures += 1
+                search_debug.append(SearchDebug(
+                    query=query, status="failed", result_count=0, accepted_count=0,
+                    invalid_count=0, error=str(error),
+                ))
+                continue
+            batch: list[str] = []
+            invalid_for_query = 0
+            for result in results[:_RESULTS_PER_QUERY]:
+                try:
+                    corpus.add_search_result(result, query=query)
+                    batch.append(result["url"])
+                except ValueError:
+                    invalid_results += 1
+                    invalid_for_query += 1
+            search_debug.append(SearchDebug(
+                query=query,
+                status="ok" if batch else "empty",
+                result_count=len(results),
+                accepted_count=len(batch),
+                invalid_count=invalid_for_query,
+                urls=batch,
+            ))
+            if batch:
+                batches.append(batch)
+
+    search_queries(all_queries)
 
     attempted: set[str] = set()
     fetch_debug: list[FetchDebug] = []
-    for rank in zip_longest(*batches):
-        for url in rank:
-            if url is None or len(attempted) >= _FETCH_LIMIT:
-                continue
-            known = corpus.get(url)
-            if known is None or known.source_id is None or known.extracted_text or known.source_id in attempted:
-                continue
-            attempted.add(known.source_id)
-            try:
-                source = fetch(url)
-                corpus.add_source(source, requested_url=url)
-                fetch_debug.append(FetchDebug(
-                    url=url, status="fetched",
-                    extracted_characters=len(source.extracted_text or ""),
-                ))
-            except WebpageFetchError as error:
-                retrieval_failures += 1
-                fetch_debug.append(FetchDebug(url=url, status="failed", error=str(error)))
-            except ValueError:
-                retrieval_failures += 1
-                fetch_debug.append(FetchDebug(
-                    url=url, status="failed", error="The fetcher returned an invalid source."
-                ))
+    def fetch_batches() -> None:
+        nonlocal retrieval_failures
+        for rank in zip_longest(*batches):
+            for url in rank:
+                if url is None or len(attempted) >= _FETCH_LIMIT:
+                    continue
+                known = corpus.get(url)
+                if known is None or known.source_id is None or known.extracted_text or known.source_id in attempted:
+                    continue
+                attempted.add(known.source_id)
+                try:
+                    source = fetch(url)
+                    corpus.add_source(source, requested_url=url)
+                    fetch_debug.append(FetchDebug(
+                        url=url, status="fetched",
+                        extracted_characters=len(source.extracted_text or ""),
+                    ))
+                except WebpageFetchError as error:
+                    retrieval_failures += 1
+                    fetch_debug.append(FetchDebug(url=url, status="failed", error=str(error)))
+                except ValueError:
+                    retrieval_failures += 1
+                    fetch_debug.append(FetchDebug(
+                        url=url, status="failed", error="The fetcher returned an invalid source."
+                    ))
+
+    fetch_batches()
+
+    gaps = tuple(item.query for item in search_debug if item.status != "ok")
+    if retrieval_failures and not gaps:
+        gaps = tuple(all_queries)
+    follow_ups = generate_follow_up_queries(request, model, all_queries, gaps)
+    if follow_ups:
+        follow_ups = follow_ups[:_FOLLOW_UP_SEARCH_LIMIT]
+        all_queries.extend(follow_ups)
+        search_queries(follow_ups)
+        fetch_batches()
 
     return ResearchCollection(
-        plan, corpus, queries, search_failures, invalid_results, retrieval_failures,
+        plan, corpus, tuple(all_queries), search_failures, invalid_results, retrieval_failures,
         tuple(search_debug), tuple(fetch_debug),
     )
 

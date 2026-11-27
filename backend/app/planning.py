@@ -82,6 +82,12 @@ def _distinct(values: Iterable[str]) -> tuple[str, ...]:
     return tuple(unique.values())
 
 
+def strip_json_fence(payload: str) -> str:
+    """Remove an optional, language-labeled Markdown fence around JSON."""
+    fenced = _FENCE.fullmatch(payload)
+    return fenced[1] if fenced is not None else payload
+
+
 def plan_research(request: ResearchRequest, provider: ModelProvider) -> ResearchPlan:
     """Generate and validate a plan without executing searches."""
     response = provider.generate(ModelRequest(
@@ -98,9 +104,7 @@ def plan_research(request: ResearchRequest, provider: ModelProvider) -> Research
         )
 
     payload = response.text.strip()
-    fenced = _FENCE.fullmatch(payload)
-    if fenced is not None:
-        payload = fenced[1]
+    payload = strip_json_fence(payload)
     try:
         generated = _PlanTasks.model_validate_json(payload)
     except ValidationError:

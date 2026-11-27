@@ -20,6 +20,19 @@ class PlanModel:
         )
 
 
+class AdaptiveModel:
+    def __init__(self):
+        self.calls = 0
+
+    def generate(self, request: ModelRequest) -> ModelResponse:
+        self.calls += 1
+        if self.calls == 1:
+            text = json.dumps({"tasks": [{"question": "Where is it documented?", "queries": ["missing docs"]}]})
+        else:
+            text = json.dumps({"queries": ["official backup documentation"]})
+        return ModelResponse(text=text, model="test", provider="test", finish_reason="stop")
+
+
 class Search(SearchProvider):
     def __init__(self, results):
         self.results = results
@@ -91,6 +104,26 @@ def test_execution_bounds_preserve_coverage_across_tasks_and_search_batches():
     assert all(url.endswith("/0") for url in fetched)
     assert len(collection.corpus.documents()) == 8
     assert len(collection.corpus.sources()) == 8 * 3
+
+
+def test_adaptive_follow_up_search_runs_after_an_empty_initial_query():
+    model = AdaptiveModel()
+    search = Search({
+        "missing docs": [],
+        "official backup documentation": ["https://example.org/backup"],
+    })
+
+    collection = collect_research(
+        ResearchRequest(question="Find the official backup documentation."),
+        model,
+        search,
+        lambda url: Source(url=url, title="Backup docs", extracted_text="Documented backup steps."),
+    )
+
+    assert model.calls == 2
+    assert [query for query, _ in search.queries] == ["missing docs", "official backup documentation"]
+    assert collection.queries_attempted == ("missing docs", "official backup documentation")
+    assert collection.fetch_debug[0].status == "fetched"
 
 
 def test_disabled_model_reports_how_to_configure_it(monkeypatch):
