@@ -5,6 +5,7 @@ import {
   Monitor, Moon, PanelLeft, Plus, Settings2, Sun,
 } from "lucide-react"
 import { AnimatePresence, MotionConfig, motion } from "motion/react"
+import { ModelSettings } from "./ModelSettings"
 import { Report } from "./Report"
 import { checkHealth, createJob, readHistory, readJob, saveHistory } from "./research"
 import type { ResearchJob, ResearchSession } from "./research"
@@ -334,10 +335,7 @@ function App() {
                 ))}
               </div>
             </fieldset>
-            <div className="connection">
-              <h3>Research backend</h3>
-              <p>{healthLabels[health]}. Model and search provider settings are managed by the backend.</p>
-            </div>
+            <ModelSettings />
           </div>
         </Dialog>
       ) : null}

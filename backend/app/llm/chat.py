@@ -51,12 +51,14 @@ class ChatCompletionProvider:
         self._transport = transport
 
     def generate(self, request: ModelRequest) -> ModelResponse:
-        payload = {
+        payload: dict[str, object] = {
             "model": self._model,
             "messages": [message.model_dump(mode="json") for message in request.messages],
             "stream": False,
             self._limit_field: request.max_output_tokens,
         }
+        if request.response_format == "json_object":
+            payload["response_format"] = {"type": "json_object"}
         headers = {}
         if self._api_key is not None:
             headers["Authorization"] = f"Bearer {self._api_key.get_secret_value()}"

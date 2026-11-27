@@ -160,7 +160,7 @@ kbd { display: inline-grid; place-items: center; min-width: 23px; min-height: 23
 .dialog-header h2 { font-size: 1rem; margin: 0; font-weight: 790; }
 .settings-content, .source-detail { padding: 24px; }
 .appearance { padding: 0; margin: 0; border: 0; min-width: 0; }
-.appearance legend, .connection h3 { font-size: 0.9rem; font-weight: 780; margin: 0 0 8px; }
+.appearance legend, .model-settings h3 { font-size: 0.9rem; font-weight: 780; margin: 0 0 8px; }
 .theme-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .theme-option { position: relative; cursor: pointer; }
 .theme-option input { position: absolute; width: 1px; height: 1px; opacity: 0; }
@@ -168,8 +168,19 @@ kbd { display: inline-grid; place-items: center; min-width: 23px; min-height: 23
 .theme-option span { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 4px; min-height: 44px; font-size: 0.82rem; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); }
 .theme-option:hover span { background: var(--hover); }
 .theme-option input:checked + span { background: var(--accent-bg); color: var(--accent); border-color: var(--ring); }
-.connection { margin-block-start: 24px; padding-block-start: 16px; border-block-start: 1px solid var(--line); }
-.connection p { color: var(--muted); font-size: 0.875rem; margin: 0; }
+.model-settings { margin-block-start: 24px; padding-block-start: 16px; border-block-start: 1px solid var(--line); }
+.model-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.model-legend { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.model-fields label { display: block; margin-block: 12px 4px; font-size: 0.8rem; font-weight: 700; color: var(--muted); }
+.model-fields input, .model-fields select { width: 100%; min-height: 48px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: var(--text); font: inherit; }
+.model-fields select { appearance: none; padding-inline-end: 38px; }
+.model-fields :is(input, select):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.model-fields input:user-invalid { border-color: var(--danger); }
+.model-select { position: relative; }
+.model-select svg { position: absolute; inset-inline-end: 12px; inset-block-start: 16px; pointer-events: none; color: var(--muted); }
+.model-settings form > button { margin-block-start: 16px; }
+.model-hint, .model-error { font-size: 0.82rem; color: var(--muted); margin: 8px 0 0; overflow-wrap: anywhere; }
+.model-error { color: var(--danger); }
 .source-detail { overflow-wrap: anywhere; }
 .source-detail h3 { font-size: 1.55rem; letter-spacing: -0.04em; line-height: 1.25; margin: 16px 0; }
 .source-meta { margin: 0 0 20px; font-size: 0.84rem; }

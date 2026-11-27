@@ -33,6 +33,8 @@ build/
 .env
 .env.*
 !.env.example
+.model-settings.json
+.model-settings-*.tmp
 
 # Editors and operating system files
 .vscode/

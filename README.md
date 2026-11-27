@@ -4,7 +4,7 @@ Fieldnote is the React workspace for the Web Research Agent. This repository cur
 foundation: a FastAPI backend with validated domain models and settings, a
 provider-independent search layer with DuckDuckGo and Tavily adapters, public
 HTML retrieval and text extraction, an in-memory research corpus, local and
-cloud text generation adapters, and a frontend connected to the job API.
+cloud model adapters, research planning, and a frontend connected to the job API.
 Research execution, PDF extraction, and evidence workflows are not implemented
 yet.
 
@@ -25,10 +25,12 @@ requires no key; Tavily is optional and requires a Tavily API key.
 │   ├── app/
 │   │   ├── api/
 │   │   │   └── routes/
+│   │   │       ├── model_settings.py
 │   │   │       └── research.py
 │   │   ├── core/
 │   │   │   ├── __init__.py
-│   │   │   └── config.py
+│   │   │   ├── config.py
+│   │   │   └── model_preferences.py
 │   │   ├── llm/
 │   │   │   ├── __init__.py
 │   │   │   ├── base.py
@@ -52,7 +54,8 @@ requires no key; Tavily is optional and requires a Tavily API key.
 │   │   │   └── fetch.py
 │   │   ├── __init__.py
 │   │   ├── corpus.py
-│   │   └── main.py
+│   │   ├── main.py
+│   │   └── planning.py
 │   ├── tests/
 │   │   ├── search/
 │   │   │   ├── test_first_provider.py
@@ -61,7 +64,9 @@ requires no key; Tavily is optional and requires a Tavily API key.
 │   │   ├── test_corpus.py
 │   │   ├── test_health.py
 │   │   ├── test_llm.py
+│   │   ├── test_model_settings_api.py
 │   │   ├── test_models.py
+│   │   ├── test_planning.py
 │   │   ├── test_research_api.py
 │   │   ├── test_research_jobs.py
 │   │   └── test_web_fetch.py
@@ -69,6 +74,7 @@ requires no key; Tavily is optional and requires a Tavily API key.
 ├── frontend/
 │   ├── src/
 │   │   ├── App.tsx
+│   │   ├── ModelSettings.tsx
 │   │   ├── index.css
 │   │   └── main.tsx
 │   ├── index.html
@@ -157,7 +163,7 @@ npm run dev
 ```
 
 Start the backend first, then open <http://localhost:5173> in a browser.
-Vite forwards `/api/health` and `/api/research` requests to the FastAPI
+Vite forwards `/api/health`, `/api/research`, and `/api/settings/model` requests to the FastAPI
 server at `http://127.0.0.1:8000`. Set `RESEARCH_API_TARGET` in the frontend
 server's environment if the backend uses a different address.
 
@@ -185,7 +191,9 @@ npm run preview
 
 Preview uses the same API proxy as development. To serve the built files on
 another host, forward `/api/health` and `/api/research` to the backend and
-strip the `/api` prefix. Keep the UI and API on the same origin.
+strip the `/api` prefix. Keep the UI and API on the same origin. Model settings
+are available on the loopback workspace. Keep that settings route off public
+reverse proxies.
 
 ## Configuration
 
@@ -381,3 +389,38 @@ and token counts when reported. A `length` finish reason means the text may be
 incomplete. Provider failures use sanitized error codes, and a generation call
 makes no automatic retries or fallback calls. This Python interface is available
 independently of the HTTP job runner.
+
+### Edit model preferences in Fieldnote
+
+Open **Settings → Research model** to choose Ollama, an OpenAI-compatible
+provider, or **Disabled**. Enter the model name and request timeout, then
+select **Save model settings**. The backend saves those preferences in the
+ignored `.model-settings.json` file. They override the corresponding values
+from the environment or `.env` the next time Python loads a model provider.
+The model endpoint URLs and cloud key are configured on the backend through
+the environment or `.env`. Fieldnote only receives an indication that the
+cloud endpoint and key have been configured.
+
+### Plan an investigation
+
+The planner uses Chat Completions JSON mode to decompose the question into one to
+six focused tasks. Each task contains one to three search phrases. The planner
+validates the structure, rejects truncated output and direct links, and provides
+a deduplicated query sequence while preserving the original question and each
+task's query associations.
+
+```python
+from app.llm import get_configured_model_provider
+from app.models.research import ResearchRequest
+from app.planning import plan_research
+
+request = ResearchRequest(question="Compare SQLite and PostgreSQL for concurrent writes and backup options.")
+plan = plan_research(request, get_configured_model_provider())
+print(plan.model_dump_json(indent=2))
+print(plan.search_queries)
+```
+
+A malformed plan raises `ResearchPlanningError`. An endpoint failure preserves
+the original `ModelProviderError` category. Planning is available through Python
+and does not execute searches. The browser job route still uses the placeholder
+runner.

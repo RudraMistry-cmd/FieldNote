@@ -78,6 +78,7 @@ def test_cloud_provider_uses_configured_https_base_and_key_and_reports_truncatio
         payload = json.loads(request.content)
         assert payload["model"] == "cloud:test"
         assert payload["max_completion_tokens"] == 32
+        assert payload["response_format"] == {"type": "json_object"}
         assert "max_tokens" not in payload
         assert payload["stream"] is False
         completion = _completion("Partial text", "length")
@@ -89,7 +90,7 @@ def test_cloud_provider_uses_configured_https_base_and_key_and_reports_truncatio
         cloud_model_endpoint="https://example.org/gateway/v1/", cloud_model_api_key="cloud-test-key",
     )
     provider = get_configured_model_provider(settings, transport=httpx2.MockTransport(handler))
-    result = provider.generate(request_data)
+    result = provider.generate(request_data.model_copy(update={"response_format": "json_object"}))
     assert result.text == "Partial text"
     assert result.finish_reason == "length"
     assert result.provider == "openai-compatible"

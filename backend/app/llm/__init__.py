@@ -4,6 +4,7 @@ import httpx2
 from pydantic import HttpUrl, ValidationError
 
 from app.core.config import Settings
+from app.core.model_preferences import load_model_settings
 from app.llm.base import (
     ModelMessage,
     ModelProvider,
@@ -30,8 +31,8 @@ def get_configured_model_provider(
     """Build the selected provider without making a network request."""
     if settings is None:
         try:
-            settings = Settings()
-        except ValidationError:
+            settings = load_model_settings()
+        except (OSError, ValidationError):
             raise ModelProviderError(
                 "configuration", "Could not load application settings. Check the environment and project .env."
             ) from None

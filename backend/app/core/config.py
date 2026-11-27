@@ -6,6 +6,8 @@ from pydantic import AliasChoices, Field, HttpUrl, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
+MODEL_PREFERENCES_FILE = _ENV_FILE.with_name(".model-settings.json")
+ModelProviderName = Literal["ollama", "openai-compatible"]
 
 
 class Environment(str, Enum):
@@ -33,7 +35,7 @@ class Settings(BaseSettings):
     host: str = Field(default="127.0.0.1", min_length=1)
     port: int = Field(default=8000, ge=1, le=65535)
     search_provider: str | None = None
-    model_provider: Literal["ollama", "openai-compatible"] | None = None
+    model_provider: ModelProviderName | None = None
     model_name: str | None = None
     model_timeout_seconds: float = Field(default=60.0, gt=0, allow_inf_nan=False)
     local_model_endpoint: HttpUrl | None = None
