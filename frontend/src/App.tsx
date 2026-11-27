@@ -7,7 +7,7 @@ import {
 import { AnimatePresence, MotionConfig, motion } from "motion/react"
 import { ModelSettings } from "./ModelSettings"
 import { Report } from "./Report"
-import { checkHealth, createJob, readHistory, readJob, saveHistory } from "./research"
+import { checkHealth, createJob, listJobs, readHistory, readJob, saveHistory } from "./research"
 import type { ResearchJob, ResearchSession } from "./research"
 import { Button, Dialog } from "./ui"
 
@@ -156,6 +156,25 @@ function App() {
   }, [activeId, refreshCount])
 
   useEffect(() => saveHistory(history), [history])
+
+  useEffect(() => {
+    let active = true
+    void listJobs().then((jobs) => {
+      if (!active || !jobs.length) return
+      setHistory((items) => {
+        const serverSessions = jobs.map((item) => ({
+          id: item.job_id,
+          question: item.request.question,
+          createdAt: item.created_at,
+        }))
+        const merged = [...serverSessions, ...items.filter((item) => !serverSessions.some((server) => server.id === item.id))]
+        return merged.slice(0, 25)
+      })
+    }).catch(() => {
+      // Local history remains available when the ephemeral job store is offline.
+    })
+    return () => { active = false }
+  }, [])
 
   useLayoutEffect(() => {
     if (!focusNext.current) return

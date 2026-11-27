@@ -84,7 +84,10 @@ interface JobCreated {
 }
 
 export interface ResearchJob extends JobCreated {
+  request: { question: string }
   error: string | null
+  created_at: string
+  updated_at: string
   result: {
     status: ResearchStatus
     answer: string | null
@@ -159,6 +162,12 @@ export async function readJob(id: string, signal: AbortSignal): Promise<Research
     throw new Error("The research API returned an invalid job result.")
   }
   return job
+}
+
+export async function listJobs(limit = 25): Promise<ResearchJob[]> {
+  const jobs = await request<ResearchJob[]>(`/research?limit=${encodeURIComponent(String(limit))}`)
+  if (!Array.isArray(jobs)) throw new Error("The research API returned an invalid job list.")
+  return jobs.filter((job) => typeof job?.job_id === "string" && statuses.has(job.status))
 }
 
 export function isPlaceholder(job: ResearchJob): boolean {

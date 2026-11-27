@@ -498,3 +498,10 @@ request, lifecycle status, timestamps, result, and sanitized error, and
 `GET /research?limit=N` lists the newest jobs for a workspace. Job timestamps
 are updated on queued-to-running and terminal transitions; process-local jobs
 remain intentionally ephemeral until a later persistence phase.
+
+### Frontend research workspace foundation (Phase 15)
+
+The React workspace submits questions to the public job API, restores recent
+server jobs into local history, polls queued/running jobs, and renders the
+answer, evidence, sources, diagnostics, and settings states from real API
+responses. Offline API errors leave the locally saved history available.
