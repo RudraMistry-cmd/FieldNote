@@ -1,7 +1,8 @@
 from enum import Enum
 from pathlib import Path
+from typing import Literal
 
-from pydantic import AliasChoices, Field, HttpUrl, SecretStr
+from pydantic import AliasChoices, Field, HttpUrl, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
@@ -24,6 +25,7 @@ class Settings(BaseSettings):
         extra="ignore",
         case_sensitive=False,
         populate_by_name=True,
+        hide_input_in_errors=True,
     )
 
     app_name: str = Field(default="Web Research Agent", min_length=1)
@@ -31,9 +33,24 @@ class Settings(BaseSettings):
     host: str = Field(default="127.0.0.1", min_length=1)
     port: int = Field(default=8000, ge=1, le=65535)
     search_provider: str | None = None
+    model_provider: Literal["ollama", "openai-compatible"] | None = None
+    model_name: str | None = None
+    model_timeout_seconds: float = Field(default=60.0, gt=0, allow_inf_nan=False)
     local_model_endpoint: HttpUrl | None = None
+    cloud_model_endpoint: HttpUrl | None = None
     cloud_model_api_key: SecretStr | None = None
     tavily_api_key: SecretStr | None = Field(
         default=None,
         validation_alias=AliasChoices("TAVILY_API_KEY", "WRA_TAVILY_API_KEY"),
     )
+
+    @field_validator("local_model_endpoint", "cloud_model_endpoint")
+    @classmethod
+    def validate_model_endpoint(cls, value: HttpUrl | None) -> HttpUrl | None:
+        if value is None:
+            return value
+        if any(part is not None for part in (value.username, value.password, value.query, value.fragment)):
+            raise ValueError("Use an API base URL without credentials, a query, or a fragment.")
+        if (value.path or "").rstrip("/").endswith("/chat/completions"):
+            raise ValueError("Use the API base URL without the /chat/completions path.")
+        return value

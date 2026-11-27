@@ -3,10 +3,10 @@
 Fieldnote is the React workspace for the Web Research Agent. This repository currently contains the
 foundation: a FastAPI backend with validated domain models and settings, a
 provider-independent search layer with DuckDuckGo and Tavily adapters, public
-HTML retrieval and text extraction, an in-memory research corpus, and a frontend
-connected to the job API.
-Research execution, PDF extraction, model providers, and evidence
-workflows are not implemented yet.
+HTML retrieval and text extraction, an in-memory research corpus, local and
+cloud text generation adapters, and a frontend connected to the job API.
+Research execution, PDF extraction, and evidence workflows are not implemented
+yet.
 
 ## Prerequisites
 
@@ -29,6 +29,10 @@ requires no key; Tavily is optional and requires a Tavily API key.
 │   │   ├── core/
 │   │   │   ├── __init__.py
 │   │   │   └── config.py
+│   │   ├── llm/
+│   │   │   ├── __init__.py
+│   │   │   ├── base.py
+│   │   │   └── chat.py
 │   │   ├── models/
 │   │   │   ├── __init__.py
 │   │   │   ├── findings.py
@@ -56,6 +60,7 @@ requires no key; Tavily is optional and requires a Tavily API key.
 │   │   │   └── test_tavily.py
 │   │   ├── test_corpus.py
 │   │   ├── test_health.py
+│   │   ├── test_llm.py
 │   │   ├── test_models.py
 │   │   ├── test_research_api.py
 │   │   ├── test_research_jobs.py
@@ -197,8 +202,12 @@ a populated `.env` file.
 | `WRA_PORT` | `8000` | Backend port, from 1 to 65535. |
 | `WRA_SEARCH_PROVIDER` | `duckduckgo` | Active search provider: `duckduckgo` or `tavily`. |
 | `TAVILY_API_KEY` | unset | Tavily Search API key; required only when Tavily is selected. |
-| `WRA_LOCAL_MODEL_ENDPOINT` | unset | Optional local model HTTP endpoint. |
-| `WRA_CLOUD_MODEL_API_KEY` | unset | Optional cloud model API key; redacted in output. |
+| `WRA_MODEL_PROVIDER` | unset | Select `ollama` or `openai-compatible` to enable text generation. |
+| `WRA_MODEL_NAME` | unset | Model name or tag served by the selected endpoint. |
+| `WRA_MODEL_TIMEOUT_SECONDS` | `60` | Timeout in seconds for HTTP operations against the model endpoint. |
+| `WRA_LOCAL_MODEL_ENDPOINT` | `http://127.0.0.1:11434/v1` when selected | Ollama API base URL. |
+| `WRA_CLOUD_MODEL_ENDPOINT` | unset | HTTPS API base URL for a cloud provider. |
+| `WRA_CLOUD_MODEL_API_KEY` | unset | Bearer token required when the cloud adapter is selected. |
 
 Optional integration values may be left blank. Blank values are ignored, and
 missing optional credentials do not prevent startup. Invalid values (for
@@ -324,3 +333,51 @@ for result in get_configured_provider().search(request):
 The corpus is in memory and is owned by one research coordinator per run.
 It can be used directly from Python. The HTTP job runner currently returns
 placeholder results.
+
+## Generate text with a local or cloud model
+
+For local inference, start Ollama with a locally installed chat model. Use
+`ollama list` to find its tag. Set the following values in the project-root
+`.env`, replacing the example tag with your installed model if needed.
+
+```dotenv
+WRA_MODEL_PROVIDER=ollama
+WRA_MODEL_NAME=qwen2.5-coder:1.5b
+```
+
+The local adapter uses Ollama's Chat Completions endpoint and requires no API
+key. To run Ollama in local-only mode, set `OLLAMA_NO_CLOUD=1` before starting
+it. See the [Ollama documentation](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features).
+
+To use a cloud model, set `WRA_MODEL_PROVIDER=openai-compatible`,
+`WRA_MODEL_NAME`, and your provider's HTTPS base URL in
+`WRA_CLOUD_MODEL_ENDPOINT`. Store the bearer token in the ignored `.env` as
+`WRA_CLOUD_MODEL_API_KEY`. Use the API base URL, including any required version
+path such as `/v1`. The adapter appends `/chat/completions`. The cloud endpoint
+must support text Chat Completions and `max_completion_tokens`. Prompts are sent
+to the selected endpoint, which may charge for requests. See the
+[Chat Completions reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create).
+
+From the `backend` directory with the Python environment active, run the
+same code for either provider.
+
+```python
+from app.llm import ModelMessage, ModelProviderError, ModelRequest, get_configured_model_provider
+
+try:
+    provider = get_configured_model_provider()
+    response = provider.generate(ModelRequest(
+        messages=(ModelMessage(role="user", content="In one sentence, define a research corpus."),),
+        max_output_tokens=128,
+    ))
+    print(response.text)
+    print(response.finish_reason, response.usage)
+except ModelProviderError as error:
+    print(error.code, error.status_code, str(error))
+```
+
+The interface returns one text completion, the provider and model identifiers,
+and token counts when reported. A `length` finish reason means the text may be
+incomplete. Provider failures use sanitized error codes, and a generation call
+makes no automatic retries or fallback calls. This Python interface is available
+independently of the HTTP job runner.
