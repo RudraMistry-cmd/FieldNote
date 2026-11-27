@@ -149,6 +149,7 @@ def collect_research(
 
     attempted: set[str] = set()
     fetch_debug: list[FetchDebug] = []
+    link_context: dict[str, tuple[str, str]] = {}
     def fetch_batches() -> None:
         nonlocal retrieval_failures
         for rank in zip_longest(*batches):
@@ -162,6 +163,7 @@ def collect_research(
                 if known is None or known.source_id is None or known.extracted_text or known.source_id in attempted:
                     continue
                 attempted.add(known.source_id)
+                parent_context = link_context.get(url)
                 if progress:
                     progress("retrieving", f"Retrieving {url}", None, url)
                 try:
@@ -170,7 +172,18 @@ def collect_research(
                     fetch_debug.append(FetchDebug(
                         url=url, status="fetched",
                         extracted_characters=len(source.extracted_text or ""),
+                        parent_url=parent_context[0] if parent_context else None,
+                        reason=parent_context[1] if parent_context else None,
                     ))
+                    if source.discovered_links:
+                        discovered = []
+                        for link in source.discovered_links[:4]:
+                            destination = str(link.url)
+                            if destination not in attempted and destination not in link_context:
+                                link_context[destination] = (url, "Followed from a retrieved page to address an evidence gap.")
+                                discovered.append(destination)
+                        if discovered:
+                            batches.append(discovered)
                     if progress:
                         progress("retrieving", f"Retrieved {url}", None, url)
                 except WebpageFetchError as error:

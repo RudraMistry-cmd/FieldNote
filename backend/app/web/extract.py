@@ -4,7 +4,7 @@ import httpx2
 from bs4 import BeautifulSoup, NavigableString, Tag
 from pydantic import HttpUrl
 
-from app.models.source import Source
+from app.models.source import DiscoveredLink, Source
 
 _EXCLUDED = {
     "aside", "footer", "form", "head", "iframe", "nav", "noscript", "script",
@@ -77,6 +77,26 @@ def extract_html(
                 break
     description = document.find("meta", attrs={"name": "description"})
     snippet = description.get("content") if description is not None else None
+    links: list[DiscoveredLink] = []
+    seen: set[str] = set()
+    for anchor in document.find_all("a", href=True):
+        href = anchor.get("href")
+        if not isinstance(href, str) or not href.strip():
+            continue
+        try:
+            target = url.join(href).copy_with(fragment=None)
+            if target.scheme not in {"http", "https"} or target.userinfo:
+                continue
+            normalized = str(target)
+            if normalized in seen or normalized == str(url):
+                continue
+            title_text = " ".join(anchor.get_text(" ", strip=True).split()) or normalized
+            seen.add(normalized)
+            links.append(DiscoveredLink(url=normalized, title=title_text[:200]))
+            if len(links) >= 32:
+                break
+        except (ValueError, httpx2.InvalidURL):
+            continue
     return Source(
         url=str(url),
         title=title or url.host,
@@ -85,4 +105,5 @@ def extract_html(
         content_type=content_type,
         retrieved_at=retrieved_at,
         canonical_url=_canonical_url(document, url),
+        discovered_links=links,
     )

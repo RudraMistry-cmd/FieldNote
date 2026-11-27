@@ -85,6 +85,11 @@ def _direct_support(candidate: _CandidateFinding, source_map: dict[str, Source])
         source = source_map.get(excerpt.source_id)
         if source is None or not source.extracted_text or excerpt.text not in source.extracted_text:
             continue
+        claim_tokens = _tokens(candidate.claim)
+        excerpt_tokens = _tokens(excerpt.text)
+        overlap = len(claim_tokens & excerpt_tokens)
+        if overlap < min(2, len(claim_tokens)):
+            continue
         if source not in sources:
             sources.append(source)
         excerpts.append(excerpt.text)
@@ -132,7 +137,10 @@ def assess_findings(
         supporting = [source_map.get(str(reference.source_id)) for reference in finding.sources]
         supporting = [source for source in supporting if source is not None]
         excerpts = [finding.excerpt] if finding.excerpt else []
-        direct_sources = [source for source in supporting if excerpts and source.extracted_text and finding.excerpt in source.extracted_text]
+        claim_tokens = _tokens(finding.text)
+        excerpt_tokens = _tokens(finding.excerpt or "")
+        relevant_excerpt = len(claim_tokens & excerpt_tokens) >= min(2, len(claim_tokens))
+        direct_sources = [source for source in supporting if excerpts and relevant_excerpt and source.extracted_text and finding.excerpt in source.extracted_text]
         direct = bool(direct_sources)
         independent = _independent_count(direct_sources) if direct else 0
         status = EvidenceStatus.CORROBORATED if independent >= 2 and direct else (

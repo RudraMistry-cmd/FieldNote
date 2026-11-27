@@ -12,7 +12,7 @@ from app.models.research import (
     ResearchTraceEvent,
     SearchDebug,
 )
-from app.models.source import Source, SourceReference
+from app.models.source import DiscoveredLink, Source, SourcePage, SourceReference
 
 __all__ = [
     "Finding",
@@ -31,5 +31,7 @@ __all__ = [
     "SearchDebug",
     "SourceEvidence",
     "Source",
+    "SourcePage",
+    "DiscoveredLink",
     "SourceReference",
 ]

@@ -1,7 +1,9 @@
 import socket
+from io import BytesIO
 
 import httpx2
 import pytest
+from pypdf import PdfWriter
 
 from app.web import WebpageFetchError, WebpageFetcher
 
@@ -21,6 +23,7 @@ _PAGE = """
       <p><b>More</b> <i>evidence</i>.</p>
       <div hidden>Hidden text</div><script>Untrusted JS</script>
       <p>Second paragraph &amp; details.</p>
+      <a href="/original">Original study</a>
     </main>
     <footer>Footer links</footer>
   </body>
@@ -49,6 +52,14 @@ def _fetcher(handler, **kwargs):
     return WebpageFetcher(transport=httpx2.MockTransport(handler), **kwargs)
 
 
+def _pdf_bytes() -> bytes:
+    writer = PdfWriter()
+    writer.add_blank_page(width=300, height=300)
+    output = BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+
 def test_extracts_body_and_metadata_with_pinned_connection():
     requested = []
 
@@ -74,10 +85,27 @@ def test_extracts_body_and_metadata_with_pinned_connection():
     assert source.snippet == "A primary source"
     assert source.extracted_text == (
         "Evidence\n\nData from one study supports this result.\n\n"
-        "More evidence.\n\nSecond paragraph & details."
+        "More evidence.\n\nSecond paragraph & details.\n\nOriginal study"
     )
     assert source.content_type == "text/html"
     assert source.retrieved_at.utcoffset().total_seconds() == 0
+    assert str(source.discovered_links[0].url) == "https://example.org/original"
+
+
+def test_pdf_fetch_passes_string_url_to_extractor(monkeypatch):
+    from app.models.source import Source
+
+    def extractor(body, url, retrieved_at):
+        assert isinstance(url, httpx2.URL)
+        return Source(url=str(url), title="RFC", extracted_text="PDF text", content_type="application/pdf", retrieved_at=retrieved_at)
+
+    monkeypatch.setattr("app.web.fetch.extract_pdf", extractor)
+
+    def handler(request):
+        return _response(404) if request.url.path == "/robots.txt" else _response(text="%PDF-1.7", media_type="application/pdf")
+
+    source = _fetcher(handler).fetch("https://example.org/rfc.pdf")
+    assert source.extracted_text == "PDF text"
 
 
 def test_honors_robots_groups_and_wildcard_before_fetching_page():

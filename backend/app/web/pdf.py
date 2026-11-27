@@ -8,13 +8,13 @@ from app.models.source import Source
 
 def extract_pdf(body: bytes, url, retrieved_at: datetime) -> Source | None:
     reader = PdfReader(BytesIO(body), strict=False)
-    pages: list[str] = []
-    for page in reader.pages:
+    page_models = []
+    for number, page in enumerate(reader.pages, start=1):
         text = (page.extract_text() or "").strip()
         if text:
-            pages.append(text)
-    if not pages:
+            page_models.append({"page_number": number, "text": text})
+    if not page_models:
         return None
     title = (reader.metadata.title if reader.metadata else None) or str(url)
-    return Source(url=url, title=title, extracted_text="\n\n".join(pages), content_type="application/pdf", retrieved_at=retrieved_at)
+    return Source(url=str(url), title=title, extracted_text="\n\n".join(item["text"] for item in page_models), content_type="application/pdf", retrieved_at=retrieved_at, pages=page_models)
 

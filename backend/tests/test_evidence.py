@@ -37,6 +37,19 @@ def test_direct_excerpt_is_verified():
     assert report.source_assessments[0].relevance == "relevant"
 
 
+def test_real_but_irrelevant_excerpt_is_not_verified():
+    source = _source("https://primary.example/spec", "Support hours are weekdays only.")
+    finding = Finding(
+        text="The system performs nightly backups.",
+        sources=[{"url": source.url, "source_id": source.source_id}],
+        excerpt="Support hours are weekdays only.",
+    )
+    report = assess_findings(finding, [source], request=ResearchRequest(question="nightly backups"))
+    assert report.assessments[0].status is EvidenceStatus.WEAKLY_SUPPORTED
+    assert report.assessments[0].direct_support is False
+    assert report.unresolved == ["The system performs nightly backups."]
+
+
 def test_independent_sources_are_corroborated_but_syndicated_copy_is_not():
     first = _source("https://one.example/report", "The service supports signed requests.")
     second = _source("https://two.example/report", "The service supports signed requests. Rotation is supported.")
