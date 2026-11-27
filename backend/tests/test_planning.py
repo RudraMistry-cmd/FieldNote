@@ -50,8 +50,10 @@ def test_planning_preserves_question_and_deduplicates_query_order():
     json.dumps({"tasks": [{"question": "Why?", "queries": ["why"]}], "answer": "Made up"}),
 ])
 def test_invalid_plans_are_explicit_failures(payload):
-    with pytest.raises(ResearchPlanningError, match="invalid format"):
+    with pytest.raises(ResearchPlanningError, match="invalid format") as error:
         plan_research(ResearchRequest(question="Why?"), StubModel(payload))
+    assert error.value.response is not None
+    assert error.value.response.text == payload
 
 
 def test_repeated_tasks_and_truncated_plans_are_rejected():

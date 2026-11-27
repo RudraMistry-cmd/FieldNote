@@ -10,7 +10,7 @@ from pydantic import HttpUrl, ValidationError
 from app.core.model_preferences import load_model_settings
 from app.corpus import ResearchCorpus
 from app.llm import ModelProvider, ModelProviderError, get_configured_model_provider
-from app.models.research import ResearchRequest, ResearchResult, ResearchStatus
+from app.models.research import ModelResponseDebug, ResearchRequest, ResearchResult, ResearchStatus
 from app.models.source import Source
 from app.planning import ResearchPlan, ResearchPlanningError, plan_research
 from app.search.base import SearchProvider, SearchProviderError, SearchRequest
@@ -88,8 +88,22 @@ def collect_research(
     return ResearchCollection(plan, corpus, queries, search_failures, invalid_results, retrieval_failures)
 
 
-def _failed(message: str) -> ResearchResult:
-    return ResearchResult(status=ResearchStatus.FAILED, error=message, completed_at=datetime.now(UTC))
+def _debug_response(response) -> ModelResponseDebug:
+    return ModelResponseDebug(
+        provider=response.provider,
+        model=response.model,
+        finish_reason=response.finish_reason,
+        text=response.text,
+    )
+
+
+def _failed(message: str, *, model_response: ModelResponseDebug | None = None) -> ResearchResult:
+    return ResearchResult(
+        status=ResearchStatus.FAILED,
+        error=message,
+        model_response=model_response,
+        completed_at=datetime.now(UTC),
+    )
 
 
 class ConfiguredResearchRunner:
@@ -112,8 +126,13 @@ class ConfiguredResearchRunner:
 
         try:
             collection = collect_research(request, model, search, WebpageFetcher().fetch)
-        except (ModelProviderError, ResearchPlanningError) as error:
+        except ModelProviderError as error:
             return _failed(str(error))
+        except ResearchPlanningError as error:
+            return _failed(
+                str(error),
+                model_response=_debug_response(error.response) if error.response else None,
+            )
 
         sources = [source for source in collection.corpus.sources() if source.extracted_text]
         details = []
@@ -124,10 +143,14 @@ class ConfiguredResearchRunner:
         if collection.retrieval_failures:
             details.append(f"Page retrievals failed: {collection.retrieval_failures}.")
         if not sources:
-            return _failed(" ".join(["No accessible webpage text was collected.", *details]))
+            return _failed(
+                " ".join(["No accessible webpage text was collected.", *details]),
+                model_response=_debug_response(collection.plan.model_response),
+            )
         return ResearchResult(
             status=ResearchStatus.PARTIAL,
             sources=sources,
+            model_response=_debug_response(collection.plan.model_response),
             error=" ".join(["Source text is available. Answer synthesis is not implemented yet.", *details]),
             completed_at=datetime.now(UTC),
         )

@@ -7,7 +7,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator
 
-from app.llm import ModelMessage, ModelProvider, ModelRequest
+from app.llm import ModelMessage, ModelProvider, ModelRequest, ModelResponse
 from app.models.research import ResearchRequest
 
 _PROMPT = """Read the question in the user message and create a web research plan about its subject.
@@ -51,6 +51,7 @@ class _PlanTasks(BaseModel):
 
 class ResearchPlan(_PlanTasks):
     question: str
+    model_response: ModelResponse
 
     @property
     def search_queries(self) -> tuple[str, ...]:
@@ -60,6 +61,10 @@ class ResearchPlan(_PlanTasks):
 
 class ResearchPlanningError(RuntimeError):
     """The model response could not be used as a research plan."""
+
+    def __init__(self, message: str, *, response: ModelResponse | None = None) -> None:
+        self.response = response
+        super().__init__(message)
 
 
 def _key(value: str) -> str:
@@ -84,7 +89,9 @@ def plan_research(request: ResearchRequest, provider: ModelProvider) -> Research
         response_format="json_object",
     ))
     if response.finish_reason == "length":
-        raise ResearchPlanningError("The model stopped before completing the research plan.")
+        raise ResearchPlanningError(
+            "The model stopped before completing the research plan.", response=response,
+        )
 
     payload = response.text.strip()
     fenced = _FENCE.fullmatch(payload)
@@ -93,15 +100,19 @@ def plan_research(request: ResearchRequest, provider: ModelProvider) -> Research
     try:
         generated = _PlanTasks.model_validate_json(payload)
     except ValidationError:
-        raise ResearchPlanningError("The model returned a research plan with an invalid format.") from None
+        raise ResearchPlanningError(
+            "The model returned a research plan with an invalid format.", response=response,
+        ) from None
 
     tasks: list[ResearchTask] = []
     seen: set[str] = set()
     for task in generated.tasks:
         key = _key(task.question)
         if key in seen:
-            raise ResearchPlanningError("The model returned repeated research subquestions.")
+            raise ResearchPlanningError(
+                "The model returned repeated research subquestions.", response=response,
+            )
         seen.add(key)
         tasks.append(ResearchTask(question=task.question, queries=_distinct(task.queries)))
 
-    return ResearchPlan(question=request.question, tasks=tuple(tasks))
+    return ResearchPlan(question=request.question, tasks=tuple(tasks), model_response=response)

@@ -149,6 +149,14 @@ kbd { display: inline-grid; place-items: center; min-width: 23px; min-height: 23
 .source-row small { display: block; color: var(--subtle); margin-top: 2px; }
 .source-number { color: var(--accent); background: var(--accent-bg); border-radius: 5px; font-size: 0.73rem; padding: 4px 7px; }
 .no-result { color: var(--muted); }
+.model-debug { border-block-start: 1px solid var(--line); padding-block-start: 24px; }
+.model-debug details { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.model-debug summary { cursor: pointer; padding: 12px 14px; font-weight: 650; }
+.model-debug-meta { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 0 14px 12px; color: var(--muted); font-size: 0.82rem; }
+.model-debug-meta div { display: inline-flex; gap: 6px; }
+.model-debug-meta dt { font-weight: 650; color: var(--text); }
+.model-debug-meta dd { margin: 0; }
+.model-debug-output { max-height: 28rem; overflow: auto; margin: 0; padding: 14px; border-block-start: 1px solid var(--line); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; font: 0.82rem/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; }
 
 .dialog { padding: 0; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 16px; width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - 32px); box-shadow: var(--shadow); overscroll-behavior: contain; }
 .dialog::backdrop { background: #080910af; }

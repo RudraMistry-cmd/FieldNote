@@ -32,6 +32,15 @@ class ResearchRequest(BaseModel):
         return value
 
 
+class ModelResponseDebug(BaseModel):
+    """Safe, display-only details from the model completion used for research."""
+
+    provider: str = Field(min_length=1)
+    model: str = Field(min_length=1)
+    finish_reason: str = Field(min_length=1)
+    text: str = Field(min_length=1, max_length=20_000)
+
+
 class ResearchResult(BaseModel):
     """The outcome of a research run."""
 
@@ -42,6 +51,7 @@ class ResearchResult(BaseModel):
     sources: list[Source] = Field(default_factory=list)
     findings: list[Finding] = Field(default_factory=list)
     error: str | None = None
+    model_response: ModelResponseDebug | None = None
     completed_at: datetime | None = None
 
 

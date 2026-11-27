@@ -205,6 +205,20 @@ export function Report({ session, job, error, refresh }: {
               </section>
             ) : null}
             {!result.answer && !result.findings.length && !sources.length ? <p className="no-result">No report or evidence is available yet.</p> : null}
+            {result.model_response ? (
+              <section className="report-section model-debug" aria-labelledby="model-response-heading">
+                <h2 id="model-response-heading">Model response</h2>
+                <details open={job?.status === "failed"}>
+                  <summary>Show raw completion</summary>
+                  <dl className="model-debug-meta">
+                    <div><dt>Provider</dt><dd>{result.model_response.provider}</dd></div>
+                    <div><dt>Model</dt><dd>{result.model_response.model}</dd></div>
+                    <div><dt>Finish reason</dt><dd>{result.model_response.finish_reason}</dd></div>
+                  </dl>
+                  <pre className="model-debug-output" role="region" aria-label="Raw model completion" tabIndex={0}><code>{result.model_response.text}</code></pre>
+                </details>
+              </section>
+            ) : null}
           </div>
           {sources.length ? (
             <aside className="sources" aria-labelledby="sources-heading">

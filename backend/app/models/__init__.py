@@ -1,5 +1,6 @@
 from app.models.findings import Finding
 from app.models.research import (
+    ModelResponseDebug,
     ResearchJob,
     ResearchRequest,
     ResearchResult,
@@ -9,6 +10,7 @@ from app.models.source import Source, SourceReference
 
 __all__ = [
     "Finding",
+    "ModelResponseDebug",
     "ResearchJob",
     "ResearchRequest",
     "ResearchResult",

@@ -117,10 +117,15 @@ def test_runner_returns_sources_only_when_real_page_text_is_available(monkeypatc
     assert partial.answer is None
     assert len(partial.sources) == 1
     assert partial.sources[0].extracted_text == "A documented timeline."
+    assert partial.model_response is not None
+    assert partial.model_response.provider == "test"
+    assert json.loads(partial.model_response.text)["tasks"][0]["question"] == "What happened?"
     assert "Page retrievals failed: 1." in partial.error
 
     search.results["official timeline"] = ["https://example.org/denied"]
     failed = ConfiguredResearchRunner().run(request)
     assert failed.status is ResearchStatus.FAILED
     assert failed.sources == []
+    assert failed.model_response is not None
+    assert failed.model_response.model == "test"
     assert "No accessible webpage text" in failed.error

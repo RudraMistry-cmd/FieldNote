@@ -27,6 +27,13 @@ interface Finding {
   confidence: number | null
 }
 
+export interface ModelResponseDebug {
+  provider: string
+  model: string
+  finish_reason: string
+  text: string
+}
+
 interface JobCreated {
   job_id: string
   status: ResearchStatus
@@ -40,6 +47,7 @@ export interface ResearchJob extends JobCreated {
     sources: Source[]
     findings: Finding[]
     error: string | null
+    model_response: ModelResponseDebug | null
     completed_at: string | null
   } | null
 }
