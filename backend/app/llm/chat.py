@@ -14,7 +14,11 @@ class _AssistantMessage(BaseModel):
 
 class _Choice(BaseModel):
     message: _AssistantMessage
-    finish_reason: Literal["stop", "length", "tool_calls", "function_call", "content_filter"]
+    # Ollama can return a completed assistant message with a JSON ``null``
+    # finish reason.  Keep the field required (so malformed responses still
+    # fail validation), but accept that provider-specific value here and
+    # normalize it to the provider-independent ``stop`` reason below.
+    finish_reason: Literal["stop", "length", "tool_calls", "function_call", "content_filter"] | None
 
 
 class _Usage(BaseModel):
@@ -91,7 +95,7 @@ class ChatCompletionProvider:
         choice = completion.choices[0]
         if choice.finish_reason == "content_filter" or choice.message.refusal:
             raise ModelProviderError("refused", "The model declined to return text for this request.")
-        if choice.finish_reason not in ("stop", "length"):
+        if choice.finish_reason not in (None, "stop", "length"):
             raise ModelProviderError(
                 "unsupported_response", "The model returned a tool call instead of a text completion."
             )
@@ -107,7 +111,10 @@ class ChatCompletionProvider:
             text=text,
             provider=self._provider,
             model=completion.model,
-            finish_reason=choice.finish_reason,
+            # Some local OpenAI-compatible servers (notably Ollama) leave
+            # finish_reason null for a normal text completion.  Once content
+            # has been validated, that is equivalent to a normal stop.
+            finish_reason=choice.finish_reason or "stop",
             usage=ModelUsage(
                 input_tokens=usage.prompt_tokens, output_tokens=usage.completion_tokens,
             ) if usage is not None else None,

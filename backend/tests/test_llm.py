@@ -116,6 +116,21 @@ def test_ollama_json_generation_requests_reasoning_off(request_data):
     assert response.text == '{"tasks": []}'
 
 
+def test_ollama_accepts_null_finish_reason_for_valid_text(request_data):
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        completion = _completion('{"tasks": []}')
+        completion["choices"][0]["finish_reason"] = None
+        return httpx2.Response(200, json=completion)
+
+    provider = get_configured_model_provider(
+        Settings(_env_file=None, model_provider="ollama", model_name="local:test"),
+        transport=httpx2.MockTransport(handler),
+    )
+    response = provider.generate(request_data.model_copy(update={"response_format": "json_object"}))
+    assert response.text == '{"tasks": []}'
+    assert response.finish_reason == "stop"
+
+
 @pytest.mark.parametrize(
     "options, expected_setting",
     [
