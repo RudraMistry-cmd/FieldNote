@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from typing import Annotated
 
 from app.llm import ModelProvider, ModelProviderError, ModelMessage, ModelRequest
-from app.models.evidence import EvidenceReport
+from app.models.evidence import EvidenceReport, EvidenceStatus
 from app.models.research import ResearchRequest
 from app.models.source import Source
 from app.planning import strip_json_fence
@@ -25,7 +25,7 @@ State uncertainty, conflicts, and unresolved gaps explicitly. Do not treat weakl
 The current date is supplied in the research context. Resolve time-sensitive claims against it: a source saying an event is "scheduled" or "upcoming" must not be presented as current after that date, and newer direct evidence should take priority over older previews or forecasts.
 """
 
-CitationMarker = Annotated[str, StringConstraints(pattern=r"C[0-9]+")]
+CitationMarker = Annotated[str, StringConstraints(pattern=r"[Cc][0-9]+")]
 
 
 class _Citation(BaseModel):
@@ -46,17 +46,25 @@ class SynthesisError(RuntimeError):
 
 
 def fallback_answer(request: ResearchRequest, sources: Sequence[Source], evidence: EvidenceReport) -> str | None:
-    """Build a conservative answer when the model's JSON cannot be validated."""
+    """Build a conservative answer from directly verified evidence only."""
     source_map = {source.source_id: source for source in sources if source.source_id}
-    lines = [f"## Answer\n\nThe retrieved evidence supports the following findings about **{request.question}**:"]
+    lines = [
+        "## Conservative evidence summary",
+        "\nModel synthesis was unavailable; this summary contains only directly verified evidence.",
+        f"\nThe retrieved evidence supports the following findings about **{request.question}**:",
+    ]
     cited = 0
     for assessment in evidence.assessments:
-        if assessment.status == "unknown" or not assessment.excerpts:
+        if assessment.status not in {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED}:
+            continue
+        if not assessment.direct_support or not assessment.excerpts:
             continue
         reference = next((source_map.get(item.source_id) for item in assessment.sources if source_map.get(item.source_id)), None)
         if reference is None:
             continue
         excerpt = assessment.excerpts[0]
+        if not reference.extracted_text or excerpt not in reference.extracted_text:
+            continue
         page_note = ""
         if reference.pages:
             wanted = ("table 2", "transformer (big)", "bleu")
@@ -71,29 +79,11 @@ def fallback_answer(request: ResearchRequest, sources: Sequence[Source], evidenc
         cited += 1
         lines.append(f"\n- {assessment.claim}{page_note} [{cited}]({reference.url})\n  > {excerpt}")
     if not cited:
-        for source in sources:
-            text = (source.extracted_text or source.snippet or "").strip()
-            if not text or not source.source_id:
-                continue
-            candidates = source.pages or []
-            if candidates:
-                wanted = ["table 2", "transformer (big)", "bleu", "page"]
-                page = next((item for item in candidates if any(term in item.text.casefold() for term in wanted)), candidates[0])
-                excerpt = " ".join(page.text.split())[:700]
-                page_note = f" (page {page.page_number})"
-            else:
-                compact = " ".join(text.split())
-                lowered = compact.casefold()
-                offsets = [lowered.find(term) for term in ("table 2", "transformer (big)", "bleu") if lowered.find(term) >= 0]
-                start = max(0, min(offsets) - 120) if offsets else 0
-                excerpt = compact[start:start + 700]
-                page_note = ""
-            cited += 1
-            lines.append(f"\n- Retrieved source summary{page_note}: {excerpt} [{cited}]({source.url})")
-            if cited >= 3:
-                break
-    if not cited:
-        return None
+        return (
+            "## Evidence limitation\n\n"
+            "Model synthesis was unavailable, and no directly verified claim was available "
+            "for a safe fallback answer. Retrieved source text is retained for review."
+        )
     if evidence.unresolved:
         lines.append("\n\n**Unresolved:** " + " ".join(evidence.unresolved))
     return "".join(lines)

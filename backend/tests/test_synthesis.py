@@ -16,8 +16,9 @@ class SynthesisModel:
 
     def generate(self, request: ModelRequest) -> ModelResponse:
         assert request.response_format == "json_object"
+        text = self.payload["_raw"] if "_raw" in self.payload else json.dumps(self.payload)
         return ModelResponse(
-            text=json.dumps(self.payload), provider="test", model="test", finish_reason=self.finish_reason,
+            text=text, provider="test", model="test", finish_reason=self.finish_reason,
         )
 
 
@@ -66,6 +67,20 @@ def test_synthesis_accepts_excerpt_with_whitespace_or_case_normalization():
     assert "[Source 1](https://example.org/spec)" in answer
 
 
+def test_synthesis_accepts_lowercase_citation_markers():
+    answer = synthesize_answer(
+        ResearchRequest(question="Does it support signed requests?"),
+        [_source()], EvidenceReport(), SynthesisModel({
+            "answer": "The service supports signed requests. [c1]",
+            "citations": [{
+                "marker": "c1", "source_id": "src-spec",
+                "excerpt": "The service supports signed requests.",
+            }],
+        }),
+    )
+    assert "[Source 1](https://example.org/spec)" in answer
+
+
 def test_synthesis_deduplicates_repeated_identical_citations():
     source = _source()
     model = SynthesisModel({
@@ -84,6 +99,26 @@ def test_synthesis_deduplicates_repeated_identical_citations():
     assert answer.endswith("[Source 1](https://example.org/spec)")
 
 
+def test_synthesis_rejects_conflicting_duplicate_citations():
+    other = Source(
+        url="https://example.org/other",
+        source_id="src-other",
+        title="Other specification",
+        extracted_text="The service rejects unsigned requests.",
+    )
+    with pytest.raises(SynthesisError, match="duplicate"):
+        synthesize_answer(
+            ResearchRequest(question="Does it support signed requests?"),
+            [_source(), other], EvidenceReport(), SynthesisModel({
+                "answer": "The service supports signed requests. [C1]",
+                "citations": [
+                    {"marker": "C1", "source_id": "src-spec", "excerpt": "The service supports signed requests."},
+                    {"marker": "c1", "source_id": "src-other", "excerpt": "The service rejects unsigned requests."},
+                ],
+            }),
+        )
+
+
 @pytest.mark.parametrize("payload", [
     {
         "answer": "Unsupported claim [C1]",
@@ -93,8 +128,15 @@ def test_synthesis_deduplicates_repeated_identical_citations():
         "answer": "Uncited claim [C2]",
         "citations": [{"marker": "C1", "source_id": "src-spec", "excerpt": "The service supports signed requests."}],
     },
+    {
+        "answer": "Prose before JSON [C1]",
+        "citations": [{"marker": "C1", "source_id": "src-spec", "excerpt": "The service supports signed requests."}],
+        "_prose_prefix": True,
+    },
 ])
 def test_synthesis_rejects_unverified_or_unattached_citations(payload):
+    if payload.pop("_prose_prefix", False):
+        payload = {"_raw": "Here is an answer first. " + json.dumps(payload)}
     with pytest.raises(SynthesisError):
         synthesize_answer(
             ResearchRequest(question="Does it support signed requests?"),
@@ -117,7 +159,7 @@ def test_fallback_answer_preserves_pdf_page_for_table_evidence():
         url="https://example.org/paper.pdf",
         source_id="src-pdf",
         title="Paper",
-        extracted_text="Table 2 Transformer (big) 28.4",
+        extracted_text="Table 2 Transformer (big) 28.4 BLEU. Transformer (big) reports 28.4 BLEU.",
         pages=[SourcePage(page_number=8, text="Table 2 Transformer (big) 28.4 BLEU")],
     )
     evidence = EvidenceReport(assessments=[EvidenceAssessment(
