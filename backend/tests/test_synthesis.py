@@ -48,6 +48,24 @@ def test_synthesis_replaces_valid_markers_with_clickable_source_links():
     assert answer == "The service supports signed requests. [Source 1](https://example.org/spec)"
 
 
+def test_synthesis_accepts_excerpt_with_whitespace_or_case_normalization():
+    source = _source()
+    model = SynthesisModel({
+        "answer": "The service supports signed requests. [C1]",
+        "citations": [{
+            "marker": "C1", "source_id": "src-spec",
+            "excerpt": "the service supports\nSIGNED requests.",
+        }],
+    })
+
+    answer = synthesize_answer(
+        ResearchRequest(question="Does it support signed requests?"),
+        [source], EvidenceReport(), model,
+    )
+
+    assert "[Source 1](https://example.org/spec)" in answer
+
+
 @pytest.mark.parametrize("payload", [
     {
         "answer": "Unsupported claim [C1]",

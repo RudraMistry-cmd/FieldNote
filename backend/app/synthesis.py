@@ -3,6 +3,7 @@
 import json
 import re
 from collections.abc import Sequence
+from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from typing import Annotated
@@ -21,6 +22,7 @@ The answer must be Markdown prose. Attach a citation marker like [C1] to every f
 Each citation entry must have a marker, a source_id from the supplied sources, and an exact contiguous excerpt copied from that source.
 Use only markers defined in the citations array. Do not include URLs, invented citations, or unsupported facts.
 State uncertainty, conflicts, and unresolved gaps explicitly. Do not treat weakly supported or unknown claims as verified.
+The current date is supplied in the research context. Resolve time-sensitive claims against it: a source saying an event is "scheduled" or "upcoming" must not be presented as current after that date, and newer direct evidence should take priority over older previews or forecasts.
 """
 
 CitationMarker = Annotated[str, StringConstraints(pattern=r"C[0-9]+")]
@@ -100,6 +102,7 @@ def fallback_answer(request: ResearchRequest, sources: Sequence[Source], evidenc
 def _context(request: ResearchRequest, sources: Sequence[Source], evidence: EvidenceReport) -> str:
     return json.dumps({
         "question": request.question,
+        "current_date": datetime.now(UTC).date().isoformat(),
         "evidence": evidence.model_dump(mode="json"),
         "sources": [{
             "source_id": source.source_id,
@@ -108,6 +111,11 @@ def _context(request: ResearchRequest, sources: Sequence[Source], evidence: Evid
             "text": (source.extracted_text or "")[:8000],
         } for source in sources],
     }, ensure_ascii=False)
+
+
+def _normalized_excerpt(value: str) -> str:
+    """Normalize presentation-only differences without accepting paraphrases."""
+    return " ".join(value.split()).casefold()
 
 
 def synthesize_answer(
@@ -142,7 +150,11 @@ def synthesize_answer(
         if citation.marker in citations or not _CITATION_MARKER.fullmatch(citation.marker):
             raise SynthesisError("The synthesized answer contained duplicate or invalid citation markers.")
         source = source_map.get(citation.source_id)
-        if source is None or not source.extracted_text or citation.excerpt not in source.extracted_text:
+        if (
+            source is None
+            or not source.extracted_text
+            or _normalized_excerpt(citation.excerpt) not in _normalized_excerpt(source.extracted_text)
+        ):
             raise SynthesisError("The synthesized answer cited an unavailable source or unsupported excerpt.")
         citations[citation.marker] = (source, index)
 
