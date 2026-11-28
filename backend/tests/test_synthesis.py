@@ -81,6 +81,27 @@ def test_synthesis_accepts_lowercase_citation_markers():
     assert "[Source 1](https://example.org/spec)" in answer
 
 
+def test_synthesis_rejects_ollama_bracketed_marker_field_without_weakening_validation():
+    """Some local Ollama runs put the answer marker brackets in ``marker`` too.
+
+    The answer marker syntax is ``[C1]``, but the structured citation field is
+    deliberately strict and accepts only ``C1``.  Keeping this rejection
+    explicit prevents a malformed local response from bypassing grounding.
+    """
+    with pytest.raises(SynthesisError, match="duplicate or invalid citation markers") as error:
+        synthesize_answer(
+            ResearchRequest(question="Does it support signed requests?"),
+            [_source()], EvidenceReport(), SynthesisModel({
+                "answer": "The service supports signed requests. [C1]",
+                "citations": [{
+                    "marker": "[C1]", "source_id": "src-spec",
+                    "excerpt": "The service supports signed requests.",
+                }],
+            }),
+        )
+    assert error.value.code == "invalid_marker"
+
+
 def test_synthesis_accepts_gemini_style_fenced_json():
     class FencedModel(SynthesisModel):
         def generate(self, request: ModelRequest) -> ModelResponse:
