@@ -163,7 +163,10 @@ function Sidebar({ history, active, busy, newResearch, open, settings, rename, a
   const archivedGroups = new Map<string, ResearchSession[]>()
   useEffect(() => {
     if (!openMenu) return
-    const close = () => setOpenMenu(null)
+    const close = (event?: Event) => {
+      if (event?.target instanceof Element && event.target.closest(".history-actions")) return
+      setOpenMenu(null)
+    }
     const escape = (event: globalThis.KeyboardEvent) => { if (event.key === "Escape") close() }
     document.addEventListener("pointerdown", close)
     document.addEventListener("keydown", escape)
@@ -201,7 +204,7 @@ function Sidebar({ history, active, busy, newResearch, open, settings, rename, a
                         aria-current={active === session.id ? "page" : undefined} title={session.taskName}>
                         <FileText aria-hidden="true" size={15} /> <span>{session.taskName}</span>
                       </Button>
-                      <div className="history-actions">
+                      <div className="history-actions" onPointerDown={(event) => event.stopPropagation()}>
                         <Button variant="icon" aria-label={`Actions for ${session.taskName}`} aria-expanded={openMenu === session.id} title="Task actions" disabled={busy} onClick={() => setOpenMenu((current) => current === session.id ? null : session.id)}><MoreHorizontal aria-hidden="true" size={17} /></Button>
                         {openMenu === session.id ? <div className="history-action-menu" onClick={(event) => event.stopPropagation()}>
                           <Button variant="quiet" onClick={() => rename(session)}><Pencil aria-hidden="true" size={14} /> Rename</Button>
