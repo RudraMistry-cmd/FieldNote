@@ -146,8 +146,8 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 .archive-section h2 { margin-block-end: var(--s2); }
 .history ul, .sources ol, .example-list, .recent-log ul { list-style: none; padding: 0; margin: 0; }
 .history-empty { color: var(--rail-muted); font-size: .8rem; margin: 0 var(--s2); }
-.history-search { display: flex; align-items: center; gap: var(--s2); min-block-size: 40px; padding-inline: var(--s2); border: 0; border-radius: var(--radius-sm); color: var(--rail-muted); }
-.history-search:focus-within { background: var(--rail-hover); outline: 2px solid var(--focus); outline-offset: 2px; }
+.history-search { display: flex; align-items: center; gap: var(--s2); min-block-size: 40px; padding-inline: var(--s2); border: 0; border-block-end: 1px solid transparent; border-radius: var(--radius-sm); color: var(--rail-muted); }
+.history-search:focus-within { background: transparent; outline: none; border-block-end-color: var(--focus); }
 .history-search input { min-width: 0; width: 100%; padding-block: var(--s2); background: transparent; color: var(--rail-ink); border: 0; outline: none; font-size: .82rem; }
 .history-search input::placeholder { color: var(--rail-muted); opacity: 1; }
 :root:has(> head > meta[name="color-scheme"][content="dark"]) .history-search { border-block-end: 1px solid var(--rail-line); border-radius: 0; }
