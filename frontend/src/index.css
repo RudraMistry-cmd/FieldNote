@@ -100,7 +100,7 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 .button--primary:disabled { background: var(--surface); border-color: var(--line); }
 
 .app-shell { display: flex; min-height: 100dvh; }
-.desktop-sidebar { --sidebar-width: 256px; position: relative; flex: 0 0 auto; inline-size: 256px; width: 256px; min-inline-size: 0; min-width: 0; max-inline-size: max(280px, min(380px, 32vw)); max-width: max(280px, min(380px, 32vw)); overflow: hidden; will-change: width, opacity; }
+.desktop-sidebar { --sidebar-width: 256px; position: relative; flex: 0 0 auto; inline-size: 256px; width: 256px; min-inline-size: 0; min-width: 0; max-inline-size: max(280px, min(380px, 32vw)); max-width: max(280px, min(380px, 32vw)); overflow: hidden; border-inline-end: 1px solid color-mix(in srgb, var(--rail-line) 42%, transparent); will-change: width, opacity; }
 .desktop-sidebar--collapsed { overflow: visible; }
 .desktop-sidebar, .dialog--left { background: var(--rail); border-color: var(--rail-line); color: var(--rail-ink); --focus: #d4e5c9; }
 .sidebar-inner { display: flex; flex-direction: column; position: sticky; inset-block-start: 0; block-size: 100dvh; min-block-size: 16rem; }
