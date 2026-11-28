@@ -7,7 +7,8 @@ import httpx2
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, SecretStr, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from app.core.config import MODEL_PREFERENCES_FILE, ModelProviderName, Settings
+from app.core.config import ModelProviderName, Settings
+from app.core import model_preferences
 from app.core.model_preferences import ModelPreferences, load_model_settings, save_model_preferences
 from app.llm import ModelProviderError, get_configured_model_provider
 
@@ -158,11 +159,11 @@ async def update_model_settings(request: Request, response: Response) -> ModelSe
     except ValidationError:
         raise HTTPException(422, "Choose a provider, provide a model name if enabled, and set a positive timeout.") from None
     try:
-        if preferences.cloud_model_api_key is None and MODEL_PREFERENCES_FILE.exists():
-            stored = json.loads(MODEL_PREFERENCES_FILE.read_text(encoding="utf-8"))
+        if preferences.cloud_model_api_key is None and model_preferences.MODEL_PREFERENCES_FILE.exists():
+            stored = json.loads(model_preferences.MODEL_PREFERENCES_FILE.read_text(encoding="utf-8"))
             stored_key = stored.get("cloud_model_api_key") if isinstance(stored, dict) else None
             if isinstance(stored_key, str) and stored_key:
-                preferences = preferences.model_copy(update={"cloud_model_api_key": stored_key})
+                preferences = preferences.model_copy(update={"cloud_model_api_key": SecretStr(stored_key)})
         settings = Settings(**preferences.model_dump())
     except ValidationError:
         raise HTTPException(503, "Could not load model settings. Check the backend configuration.") from None

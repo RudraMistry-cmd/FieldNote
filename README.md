@@ -6,7 +6,8 @@ provider-independent search layer with DuckDuckGo and Tavily adapters, public
 HTML retrieval and text extraction, an in-memory research corpus, local and
 cloud model adapters, research planning, bounded adaptive follow-up searches,
 and a frontend connected to the research execution API. Evidence evaluation,
-answer synthesis, and PDF extraction are upcoming phases.
+grounded answer synthesis, and PDF extraction are included in the current
+foundation.
 
 ## Prerequisites
 
@@ -213,7 +214,7 @@ a populated `.env` file.
 | `WRA_PORT` | `8000` | Backend port, from 1 to 65535. |
 | `WRA_SEARCH_PROVIDER` | `duckduckgo` | Active search provider: `duckduckgo` or `tavily`. |
 | `TAVILY_API_KEY` | unset | Tavily Search API key; required only when Tavily is selected. |
-| `WRA_MODEL_PROVIDER` | unset | Select `ollama` or `openai-compatible` to enable text generation. |
+| `WRA_MODEL_PROVIDER` | unset | Select `ollama`, `openai`, `anthropic`, `google`, or `openai-compatible` to enable text generation. |
 | `WRA_MODEL_NAME` | unset | Model name or tag served by the selected endpoint. |
 | `WRA_MODEL_TIMEOUT_SECONDS` | `60` | Timeout in seconds for HTTP operations against the model endpoint. |
 | `WRA_LOCAL_MODEL_ENDPOINT` | `http://127.0.0.1:11434/v1` when selected | Ollama API base URL. |
@@ -359,14 +360,13 @@ The local adapter uses Ollama's Chat Completions endpoint and requires no API
 key. To run Ollama in local-only mode, set `OLLAMA_NO_CLOUD=1` before starting
 it. See the [Ollama documentation](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features).
 
-To use a cloud model, set `WRA_MODEL_PROVIDER=openai-compatible`,
-`WRA_MODEL_NAME`, and your provider's HTTPS base URL in
-`WRA_CLOUD_MODEL_ENDPOINT`. Store the bearer token in the ignored `.env` as
-`WRA_CLOUD_MODEL_API_KEY`. Use the API base URL, including any required version
-path such as `/v1`. The adapter appends `/chat/completions`. The cloud endpoint
-must support text Chat Completions and `max_completion_tokens`. Prompts are sent
-to the selected endpoint, which may charge for requests. See the
-[Chat Completions reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create).
+For a cloud model, select one of the supported native providers (`openai`,
+`anthropic`, or `google`) or `openai-compatible`. Set `WRA_MODEL_NAME`, store
+the bearer/API token in the ignored `.env` as `WRA_CLOUD_MODEL_API_KEY`, and
+provide an HTTPS base URL in `WRA_CLOUD_MODEL_ENDPOINT` when the provider does
+not have a built-in default. OpenAI-compatible endpoints should include any
+required version path such as `/v1`; the adapter appends `/chat/completions`.
+Prompts are sent to the selected endpoint, which may charge for requests.
 
 From the `backend` directory with the Python environment active, run the
 same code for either provider.

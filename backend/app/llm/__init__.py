@@ -39,7 +39,7 @@ def get_configured_model_provider(
     provider = settings.model_provider
     if provider is None:
         raise ModelProviderError(
-            "configuration", "Set WRA_MODEL_PROVIDER to ollama or openai-compatible."
+            "configuration", "Set WRA_MODEL_PROVIDER to a supported provider (ollama, openai, anthropic, google, or openai-compatible)."
         )
     model = (settings.model_name or "").strip()
     if not model:
