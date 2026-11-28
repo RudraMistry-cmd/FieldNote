@@ -145,9 +145,10 @@ def synthesize_answer(
     except (ModelProviderError, ValidationError, ValueError):
         raise SynthesisError("The model returned an invalid synthesized answer.") from None
 
-    citations: dict[str, tuple[Source, int]] = {}
+    citations: dict[str, tuple[Source, int, str]] = {}
     for index, citation in enumerate(payload.citations, start=1):
-        if citation.marker in citations or not _CITATION_MARKER.fullmatch(citation.marker):
+        marker = citation.marker.upper()
+        if not _CITATION_MARKER.fullmatch(marker):
             raise SynthesisError("The synthesized answer contained duplicate or invalid citation markers.")
         source = source_map.get(citation.source_id)
         if (
@@ -156,12 +157,18 @@ def synthesize_answer(
             or _normalized_excerpt(citation.excerpt) not in _normalized_excerpt(source.extracted_text)
         ):
             raise SynthesisError("The synthesized answer cited an unavailable source or unsupported excerpt.")
-        citations[citation.marker] = (source, index)
+        normalized_excerpt = _normalized_excerpt(citation.excerpt)
+        previous = citations.get(marker)
+        if previous is not None:
+            if previous[0].source_id != source.source_id or previous[2] != normalized_excerpt:
+                raise SynthesisError("The synthesized answer contained duplicate or invalid citation markers.")
+            continue
+        citations[marker] = (source, index, normalized_excerpt)
 
     markers = _MARKER.findall(payload.answer)
-    if not markers or any(marker not in citations for marker in markers):
+    if not markers or any(marker.upper() not in citations for marker in markers):
         raise SynthesisError("The synthesized answer contained an unverified citation marker.")
     return _MARKER.sub(
-        lambda match: f"[Source {citations[match.group(1)][1]}]({citations[match.group(1)][0].url})",
+        lambda match: f"[Source {citations[match.group(1).upper()][1]}]({citations[match.group(1).upper()][0].url})",
         payload.answer,
     )

@@ -66,6 +66,24 @@ def test_synthesis_accepts_excerpt_with_whitespace_or_case_normalization():
     assert "[Source 1](https://example.org/spec)" in answer
 
 
+def test_synthesis_deduplicates_repeated_identical_citations():
+    source = _source()
+    model = SynthesisModel({
+        "answer": "The service supports signed requests. [C1]",
+        "citations": [
+            {"marker": "C1", "source_id": "src-spec", "excerpt": "The service supports signed requests."},
+            {"marker": "C1", "source_id": "src-spec", "excerpt": "The service supports signed requests."},
+        ],
+    })
+
+    answer = synthesize_answer(
+        ResearchRequest(question="Does it support signed requests?"),
+        [source], EvidenceReport(), model,
+    )
+
+    assert answer.endswith("[Source 1](https://example.org/spec)")
+
+
 @pytest.mark.parametrize("payload", [
     {
         "answer": "Unsupported claim [C1]",
