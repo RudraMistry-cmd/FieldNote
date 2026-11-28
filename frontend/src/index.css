@@ -53,6 +53,35 @@
 
 :root:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
 :root:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  --page: #0d1510;
+  --paper: #141f17;
+  --surface: #17251b;
+  --hover: #1d2c22;
+  --line: #2a3c30;
+  --line-strong: #405b48;
+  --ink: #e4eee3;
+  --muted: #a8bdab;
+  --subtle: #91a693;
+  --accent: #b8d3b8;
+  --accent-soft: #23382a;
+  --button: #b9d4b9;
+  --button-hover: #c9dec8;
+  --on-button: #17261c;
+  --focus: #c3ddc2;
+  --success: #afd8b4;
+  --warning: #e5c184;
+  --error: #f0a6a2;
+  --info: #a8cbca;
+  --rail: #101912;
+  --rail-line: #2b4032;
+  --rail-ink: #e8f0e7;
+  --rail-muted: #a8bda9;
+  --rail-hover: #19291f;
+  --scroll-thumb: #718b77;
+  --rail-active: #1d3023;
+  --shadow: 0 18px 48px #0009;
+}
 :root { scrollbar-gutter: stable; }
 :root:has(dialog[open]) { overflow: hidden; }
 :where(:root, .history, .dialog, .settings-sections, .sources, .markdown pre, .model-debug-output) {
