@@ -4,6 +4,11 @@
 
 FastAPI exposes GET /health, POST /research (201), GET /research/{job_id}, GET /research?limit=N and loopback settings routes. The legacy request contains a question. States are queued, running, completed, partial, failed, paused and cancelled. Progress and bounded events are persisted in the local SQLite job repository. A single local coordinator drains queued jobs at API startup while POST retains its background-dispatch compatibility path; revision checks prevent duplicate execution. The frontend uses its /api proxy. Python app.toolkit.research runs synchronously through the same job service. Preserve these clients during migration and update the meaning of evidence statuses in a versioned report or explicit contract change.
 
+## Phase 4 conversation API
+
+The local conversation API is available at `/v1/conversations`. See the
+[conversation specification](CONVERSATIONS.md) for routes and behavior.
+
 ## Proposed v1 contracts
 
 The local API uses JSON and ISO 8601 timestamps. Version URLs and schema documents. Mutating operations require origin/auth controls and scoped identity. Suggested authenticated shared API is future work. Resource IDs are opaque. Standard failures use a safe code, title, status, request_id and retryability with optional allowlisted field details. Map bad input to 422, conflict to 409, denied to 403 or opaque 404 for resources outside scope, rate limiting to 429, and dependency unavailability to 503. Successful partial research is a job outcome.

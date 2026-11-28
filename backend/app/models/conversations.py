@@ -1,0 +1,60 @@
+from datetime import datetime
+from enum import StrEnum
+from typing import Annotated
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from app.models.research import ResearchStatus
+from app.models.source import SourceReference
+
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+MessageText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class MessageRole(StrEnum):
+    USER = "user"
+    ASSISTANT = "assistant"
+
+
+class ConversationTitle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: Title
+
+
+class CreateConversation(ConversationTitle):
+    title: Title = "New conversation"
+
+
+class SendMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: MessageText
+    reuse_verified: bool = False
+
+
+class Conversation(BaseModel):
+    id: UUID
+    title: Title
+    created_at: datetime
+    updated_at: datetime
+    archived: bool
+    deleted: bool
+    revision: int
+
+
+class ConversationMessage(BaseModel):
+    id: UUID
+    role: MessageRole
+    text: str | None
+    created_at: datetime
+    revision: int
+    reply_to: UUID | None
+    research_run_id: UUID | None
+    status: ResearchStatus
+    progress: str | None = None
+    sources: list[SourceReference] = Field(default_factory=list)
+    reused: bool = False
+
+
+class ConversationDetail(Conversation):
+    messages: list[ConversationMessage]

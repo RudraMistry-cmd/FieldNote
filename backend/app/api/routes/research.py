@@ -4,6 +4,10 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.api.routes.conversations import conversation_router
+from app.services.conversations import ConversationService
+from app.storage.conversations import ConversationStore
+
 from app.models.research import ResearchProgress, ResearchRequest, ResearchResult, ResearchStatus
 from app.services.research_jobs import (
     ResearchJobNotFoundError,
@@ -14,7 +18,8 @@ from app.services.research_jobs import (
 
 router = APIRouter(prefix="/research", tags=["research"])
 
-_research_job_service = ResearchJobService(store=PersistentResearchJobStore())
+_research_store = PersistentResearchJobStore()
+_research_job_service = ResearchJobService(store=_research_store)
 _research_worker = ResearchJobWorker(_research_job_service)
 
 
@@ -154,4 +159,10 @@ def delete_research_job(
         service.delete_job(job_id)
     except ResearchJobNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Research job not found") from None
+
+
+research_router = router
+router = APIRouter()
+router.include_router(research_router)
+router.include_router(conversation_router(ConversationService(ConversationStore(_research_store))))
 

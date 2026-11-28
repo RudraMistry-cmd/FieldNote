@@ -2,6 +2,12 @@
 
 This roadmap maps existing work to the original authorization order and proposes later phases. Completion is assessed using owning code, tests and end-user behavior. “Present” indicates an implementation exists, with additional verification or repairs listed. User phase authorization and review remain required. Preserve working interfaces and implement one coherent, runnable increment per authorized phase. See [audit](REPOSITORY_AUDIT.md), [catalogue](FEATURE_CATALOG.md) and [acceptance](ACCEPTANCE_CRITERIA.md).
 
+## Current delivery plan
+
+The approved delivery plan groups the original capability milestones below.
+Delivery Phase 4 is the [global conversational assistant](CONVERSATIONS.md).
+The numbers in the original capability table are preserved for cross-references.
+
 ## Original phases
 
 | Phase and objective | Scope and likely owner | Prerequisites | Test and exit criteria | Risk or status |

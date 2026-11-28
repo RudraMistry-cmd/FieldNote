@@ -1,8 +1,9 @@
 from datetime import UTC, datetime
 from enum import Enum
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from app.models.findings import Finding
 from app.models.evidence import EvidenceReport
@@ -25,6 +26,9 @@ class ResearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(min_length=1)
+    prior_user_questions: tuple[
+        Annotated[str, StringConstraints(min_length=1, max_length=500)], ...
+    ] = Field(default=(), max_length=4)
 
     @field_validator("question")
     @classmethod

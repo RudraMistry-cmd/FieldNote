@@ -10,6 +10,7 @@ The implementation uses Newsreader and Manrope. Retain this editorial pairing as
 
 | Surface | Required interaction |
 | --- | --- |
+| Conversations | Default entry point with a searchable conversation list, ordered question and reply history, research stage, citations, follow-up composer, and archive controls. Collapse the layout into one column on narrow viewports. |
 | Home and start | Autosize question field, ensure visible submit control, select or accept recommended depth, view overrides and permitted providers, see recent jobs and projects. Suggested questions set meaningful expectations. |
 | Active run | Pin original intent, objectives, gaps and current activity. Provide timeline, nested objective tree and source/claim counts. Show policy and limits, supported pause/cancel, blocked access and latest committed activity. |
 | Results | Open a summary and scrollable detailed report with local citations. Source explorer filters by read/discovered/unavailable, type, date and lineage. Citation opens excerpt, page, source URL and verification state. Show contradictions and unresolved objectives. |

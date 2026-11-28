@@ -1,0 +1,86 @@
+from collections.abc import Callable
+from typing import Annotated, TypeVar
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
+
+from app.models.conversations import Conversation, ConversationDetail, ConversationTitle, CreateConversation, SendMessage
+from app.services.conversations import ConversationArchived, ConversationNotFound, ConversationService
+
+T = TypeVar("T")
+
+
+class ConversationRoute(APIRoute):
+    def get_route_handler(self) -> Callable:
+        handler = super().get_route_handler()
+
+        async def guard(request: Request) -> Response:
+            try:
+                return await handler(request)
+            except RequestValidationError:
+                raise HTTPException(422, "Invalid conversation request.") from None
+
+        return guard
+
+
+def conversation_router(default_service: ConversationService) -> APIRouter:
+    router = APIRouter(prefix="/v1/conversations", tags=["conversations"], route_class=ConversationRoute)
+
+    def get_service() -> ConversationService:
+        return default_service
+
+    # Keep the service factory local so tests can mount the real routes on an isolated database.
+    service_dependency = Depends(get_service)
+
+    def existing(operation: Callable[[], T]) -> T:
+        try:
+            return operation()
+        except ConversationNotFound:
+            raise HTTPException(404, "Conversation not found.") from None
+        except ConversationArchived:
+            raise HTTPException(409, "Restore this conversation before sending a message.") from None
+
+    @router.post("", status_code=201)
+    def create(body: CreateConversation, service: ConversationService = service_dependency) -> Conversation:
+        return service.create(body.title)
+
+    @router.get("")
+    def list_conversations(
+        q: Annotated[str, Query(max_length=200)] = "",
+        archived: bool = False,
+        limit: Annotated[int, Query(ge=1, le=100)] = 50,
+        service: ConversationService = service_dependency,
+    ) -> list[Conversation]:
+        return service.list(q.strip(), archived, limit)
+
+    @router.get("/{conversation_id}")
+    def get(conversation_id: UUID, service: ConversationService = service_dependency) -> ConversationDetail:
+        return existing(lambda: service.get(conversation_id))
+
+    @router.patch("/{conversation_id}")
+    def rename(
+        conversation_id: UUID, body: ConversationTitle, service: ConversationService = service_dependency,
+    ) -> Conversation:
+        return existing(lambda: service.update(conversation_id, title=body.title))
+
+    @router.post("/{conversation_id}/messages", status_code=201)
+    def send(
+        conversation_id: UUID, body: SendMessage, service: ConversationService = service_dependency,
+    ) -> ConversationDetail:
+        return existing(lambda: service.send(conversation_id, body))
+
+    @router.post("/{conversation_id}/archive")
+    def archive(conversation_id: UUID, service: ConversationService = service_dependency) -> Conversation:
+        return existing(lambda: service.update(conversation_id, archived=True))
+
+    @router.post("/{conversation_id}/restore")
+    def restore(conversation_id: UUID, service: ConversationService = service_dependency) -> Conversation:
+        return existing(lambda: service.update(conversation_id, archived=False))
+
+    @router.delete("/{conversation_id}", status_code=204)
+    def delete(conversation_id: UUID, service: ConversationService = service_dependency) -> None:
+        existing(lambda: service.update(conversation_id, deleted=True))
+
+    return router

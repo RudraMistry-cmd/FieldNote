@@ -42,6 +42,13 @@ flowchart LR
 | Evidence and artifact | evidence.py, synthesis.py, models/ → evidence graph, report validation and independent export workers. |
 | Expansion | Future packages workspace/, audit/, scholarly/, investigations/, analytics/, knowledge/, monitors/. All use the same typed evidence, policy and events. |
 
+## Conversational entry point
+
+The conversation service commits a message pair and queued research job in the
+same local SQLite transaction. The existing worker and executor own all research
+transitions. The versioned conversation API projects job state and source
+references into the thread, and the frontend polls it while a run is active.
+
 ## Persistence and recovery
 
 Use SQLite WAL on a local disk with transactional migrations, foreign keys, busy handling and backoff. Phase 2 implements the job repository with a schema migration marker, short `BEGIN IMMEDIATE` write transactions, bounded progress-event rows and monotonic revision compare-and-set updates. Phase 3 starts one local coordinator on API startup to drain durable queued jobs; the service remains the single owner of lifecycle transitions and the revision fence prevents duplicate dispatch. Run bounded independent I/O workers only within the run budget. Keep write transactions short. Atomically commit output, evidence edges, task completion, charged work and event append using a fence token. External calls are at-least-once around a crash. Record reservation and stable effect identity before issuing them, reconcile safely on resume and conservatively account for an uncertain paid call. Reuse completed representations only across authorized scopes. Stage content-addressed blobs in a private temp directory and atomically move them before DB commit. Sweep unreferenced blobs after recovery under a grace period. Document WAL-aware backups and restore checks.

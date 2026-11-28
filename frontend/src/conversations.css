@@ -1,0 +1,35 @@
+.conversation-workspace {
+  display: grid;
+  grid-template-columns: minmax(12rem, 16rem) minmax(0, 48rem);
+  align-items: start;
+  gap: clamp(1rem, 4vw, 3.5rem);
+  max-width: 76rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 4vw, 3rem);
+}
+.conversation-index, .conversation-thread { min-width: 0; }
+.conversation-index { display: grid; gap: .65rem; }
+.conversation-index ul, .conversation-messages { list-style: none; margin: 0; padding: 0; }
+.conversation-index li .button { width: 100%; text-align: start; justify-content: start; overflow-wrap: anywhere; }
+.conversation-index [aria-current] { background: var(--accent-soft); }
+.conversation-heading { margin-block-end: 1.25rem; }
+.conversation-heading h1 { font-size: clamp(1.8rem, 4vw, 3.2rem); overflow-wrap: anywhere; }
+.conversation-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.conversation-message { border-block-start: 1px solid var(--line); padding-block: 1rem; overflow-wrap: anywhere; }
+.conversation-message h2 { font: inherit; font-weight: 750; margin: 0 0 .5rem; }
+.conversation-message--user p { white-space: pre-wrap; }
+.conversation-stage { color: var(--muted); font-size: .875rem; text-transform: capitalize; }
+.conversation-message details { margin-block: .75rem; }
+.conversation-message a { color: var(--accent); text-decoration: underline; }
+.conversation-composer { display: grid; gap: .65rem; margin-block-start: 1.5rem; }
+.conversation-index label, .conversation-composer label { display: grid; gap: .35rem; }
+:is(.conversation-index, .conversation-composer) :is(input, textarea) {
+  width: 100%; border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+  padding: .65rem; color: var(--ink); background: var(--paper); font: inherit;
+}
+.conversation-composer textarea { resize: vertical; }
+.conversation-composer textarea[aria-invalid="true"] { border-color: var(--error); }
+@media (max-width: 1050px) {
+  .conversation-workspace { grid-template-columns: minmax(0, 1fr); }
+  .conversation-index ul { max-height: 11rem; overflow-y: auto; }
+}

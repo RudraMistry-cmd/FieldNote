@@ -6,6 +6,7 @@ import {
 } from "lucide-react"
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react"
 import { ModelSettings } from "./ModelSettings"
+import { ConversationWorkspace } from "./ConversationWorkspace"
 import { Report } from "./Report"
 import { archiveJob, checkHealth, createJob, deleteJob, listJobs, readHistory, readJob, renameJob, restoreJob, saveHistory } from "./research"
 import type { ResearchJob, ResearchSession } from "./research"
@@ -263,6 +264,7 @@ function CollapsedRail({ busy, health, newResearch, openSearch, openArchives, se
 }
 
 function App() {
+  const [workspaceMode, setWorkspaceMode] = useState<"conversation" | "research">("conversation")
   const reduceMotion = useReducedMotion()
   const [theme, setTheme] = useState(currentTheme)
   const [history, setHistory] = useState(readHistory)
@@ -398,6 +400,7 @@ function App() {
   }
 
   function openSession(session: ResearchSession) {
+    setWorkspaceMode("research")
     setDialog(null)
     if (activeId === session.id) return
     focusNext.current = true
@@ -409,6 +412,7 @@ function App() {
   }
 
   function openComposer(draft = "", level: ReadingLevel = "as-written") {
+    setWorkspaceMode("research")
     setDialog(null)
     setSubmissionError(null)
     setStatusError(null)
@@ -520,12 +524,15 @@ function App() {
             <div className="topbar-context">
               <Button variant="icon" className="mobile-menu" aria-label="Open research navigation"
                 aria-haspopup="dialog" onClick={() => setDialog("navigation")}><Menu aria-hidden="true" size={20} /></Button>
-              {active ? <span className="workspace-label">Investigation</span> : null}
+              <Button aria-pressed={workspaceMode === "conversation"} onClick={() => setWorkspaceMode("conversation")}>Conversations</Button>
+              <Button aria-pressed={workspaceMode === "research"} onClick={() => setWorkspaceMode("research")}>Investigations</Button>
             </div>
           </header>
           <main ref={main} id="workspace" tabIndex={-1}>
             <AnimatePresence mode="wait" initial={false}>
-            {active ? (
+            {workspaceMode === "conversation" ? (
+              <ConversationWorkspace key="conversations" openSettings={() => setDialog("model-settings")} />
+            ) : active ? (
               <motion.div key={active.id} className="report-view" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
                 <Report session={active} job={job?.job_id === active.id ? job : null} error={statusError} refresh={() => {
                   setStatusError(null)

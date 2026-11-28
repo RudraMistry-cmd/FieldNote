@@ -18,6 +18,14 @@ Use opaque IDs, UTC observation timestamps, typed effective dates where availabl
 | DatasetRevision, AnalysisRecipe, Visualization | Preserve units, qualifiers, transform versions, input checksum, rows and cells linked to evidence. Visualization points to dataset/report and static equivalent. |
 | Schedule, Occurrence, Diff, Alert, Briefing | Store criteria, timezone, fixed occurrence identity, source version pairs, impact, delivery, declutter fingerprint and follow-up authorization. |
 
+## Local conversations
+
+SQLite migration 3 records conversations and ordered messages. Assistant messages
+reference an existing research job, whose lifecycle status and result are projected
+into the thread on read. The original question, message relationship, and
+bounded prior-question context are stored separately from collected evidence.
+See [conversation persistence](CONVERSATIONS.md#data-and-research-behavior).
+
 ## Locators and versioning
 
 HTML locators use snapshot passage IDs with heading path, anchor when available, normalized offset and quote fingerprints. PDF locators include physical page and optional printed label, block bbox where available, and version hash. DOCX uses heading/paragraph or table coordinate. XLSX has worksheet, cell and formula/value metadata. PPTX has slide, element and notes metadata. Media can use timecodes or regions and license attribution. A citation resolver checks exact offsets and ownership and opens the pinned excerpt and eligible original URL or safe fallback. Source revision changes never rewrite existing citations.

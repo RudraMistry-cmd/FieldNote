@@ -1,0 +1,175 @@
+"""Manage research conversations and project linked job results into their histories."""
+
+from datetime import UTC, datetime
+from sqlite3 import Connection, Row
+from uuid import UUID, uuid4
+
+from app.evidence import _is_instruction_like
+from app.models.conversations import Conversation, ConversationDetail, ConversationMessage, SendMessage
+from app.models.evidence import EvidenceReport, EvidenceStatus
+from app.models.research import ResearchJob, ResearchRequest, ResearchStatus
+from app.models.source import SourceReference
+from app.storage.conversations import ConversationStore
+from app.synthesis import fallback_answer
+
+
+class ConversationNotFound(LookupError):
+    pass
+
+
+class ConversationArchived(ValueError):
+    pass
+
+
+class ConversationService:
+    def __init__(self, store: ConversationStore) -> None:
+        self.store = store
+
+    @staticmethod
+    def _find(connection: Connection, conversation_id: UUID) -> Row:
+        row = connection.execute(
+            "SELECT * FROM conversations WHERE id = ? AND deleted = 0", (str(conversation_id),),
+        ).fetchone()
+        if row is None:
+            raise ConversationNotFound
+        return row
+
+    def create(self, title: str) -> Conversation:
+        conversation_id, now = uuid4(), datetime.now(UTC).isoformat()
+        with self.store.connection(write=True) as connection:
+            connection.execute(
+                "INSERT INTO conversations(id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                (str(conversation_id), title, now, now),
+            )
+            return Conversation.model_validate(dict(self._find(connection, conversation_id)))
+
+    def list(self, query: str, archived: bool, limit: int) -> list[Conversation]:
+        with self.store.connection() as connection:
+            rows = connection.execute(
+                """SELECT c.* FROM conversations c WHERE c.deleted = 0 AND c.archived = ?
+                AND (instr(lower(c.title), lower(?)) > 0 OR ? = '' OR EXISTS (
+                    SELECT 1 FROM conversation_messages m WHERE m.conversation_id = c.id
+                    AND instr(lower(m.text), lower(?)) > 0))
+                ORDER BY c.updated_at DESC, c.id DESC LIMIT ?""",
+                (archived, query, query, query, limit),
+            )
+            return [Conversation.model_validate(dict(row)) for row in rows]
+
+    def get(self, conversation_id: UUID) -> ConversationDetail:
+        with self.store.connection() as connection:
+            conversation = dict(self._find(connection, conversation_id))
+            rows = connection.execute(
+                "SELECT * FROM conversation_messages WHERE conversation_id = ? ORDER BY sequence",
+                (str(conversation_id),),
+            ).fetchall()
+            return ConversationDetail(**conversation, messages=[self._message(connection, row) for row in rows])
+
+    def _message(self, connection: Connection, row: Row) -> ConversationMessage:
+        values = dict(row)
+        job_id = row["research_run_id"]
+        if job_id is None:
+            return ConversationMessage(**values, status=ResearchStatus.COMPLETED)
+        job = self.store.get_job(connection, job_id)
+        if job is None:
+            return ConversationMessage(**values, status=ResearchStatus.FAILED, progress="Research run is unavailable.")
+        result = job.result
+        if not row["reused"]:
+            values["text"] = result.answer if result else None
+        values["revision"] = job.revision
+        return ConversationMessage(
+            **values, status=job.status, progress=job.progress.message,
+            sources=[SourceReference(url=source.url, source_id=source.source_id)
+                     for source in result.sources] if result else [],
+        )
+
+    def update(
+        self, conversation_id: UUID, *, title: str | None = None,
+        archived: bool | None = None, deleted: bool = False,
+    ) -> Conversation:
+        with self.store.connection(write=True) as connection:
+            row = self._find(connection, conversation_id)
+            connection.execute(
+                """UPDATE conversations SET title = ?, archived = ?, deleted = ?,
+                revision = revision + 1, updated_at = ? WHERE id = ?""",
+                (title if title is not None else row["title"],
+                 archived if archived is not None else row["archived"],
+                 deleted, datetime.now(UTC).isoformat(), str(conversation_id)),
+            )
+            if deleted:
+                connection.execute("DELETE FROM conversation_messages WHERE conversation_id = ?", (str(conversation_id),))
+            updated = connection.execute(
+                "SELECT * FROM conversations WHERE id = ?", (str(conversation_id),),
+            ).fetchone()
+            return Conversation.model_validate(dict(updated))
+
+    def send(self, conversation_id: UUID, message: SendMessage) -> ConversationDetail:
+        key, now = str(conversation_id), datetime.now(UTC).isoformat()
+        user_id, assistant_id = str(uuid4()), str(uuid4())
+        with self.store.connection(write=True) as connection:
+            conversation = self._find(connection, conversation_id)
+            if conversation["archived"]:
+                raise ConversationArchived
+            prior = connection.execute(
+                """SELECT u.id, u.text, a.research_run_id FROM conversation_messages u
+                JOIN conversation_messages a ON a.reply_to = u.id AND a.role = 'assistant'
+                WHERE u.conversation_id = ? AND u.role = 'user'
+                ORDER BY u.sequence DESC LIMIT 4""", (key,),
+            ).fetchall()
+            request = ResearchRequest(
+                question=message.text,
+                prior_user_questions=tuple(row["text"][:500] for row in reversed(prior)),
+            )
+            previous_id = prior[0]["research_run_id"] if prior else None
+            previous = self.store.get_job(connection, previous_id) if previous_id else None
+            reused = (
+                self._verified_summary(previous, request)
+                if message.reuse_verified and prior and prior[0]["text"] == message.text else None
+            )
+            if reused:
+                run_id = previous_id
+            else:
+                job = ResearchJob(
+                    job_id=uuid4(), request=request, parent_job_id=previous.job_id if previous else None,
+                )
+                self.store.enqueue(connection, job)
+                run_id = str(job.job_id)
+            connection.executemany(
+                """INSERT INTO conversation_messages
+                (id, conversation_id, role, text, created_at, reply_to, research_run_id, reused)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                [
+                    (user_id, key, "user", message.text, now, prior[0]["id"] if prior else None, None, False),
+                    (assistant_id, key, "assistant", reused, now, user_id, run_id, bool(reused)),
+                ],
+            )
+            title = conversation["title"]
+            if not prior and title == "New conversation":
+                title = " ".join(message.text.split())[:100]
+            connection.execute(
+                "UPDATE conversations SET title = ?, updated_at = ?, revision = revision + 1 WHERE id = ?",
+                (title, now, key),
+            )
+        return self.get(conversation_id)
+
+    @staticmethod
+    def _verified_summary(job: ResearchJob | None, request: ResearchRequest) -> str | None:
+        if job is None or job.status not in {ResearchStatus.COMPLETED, ResearchStatus.PARTIAL}:
+            return None
+        result = job.result
+        if result is None or result.evidence is None:
+            return None
+        # Explicit replay of the same question. It preserves the original evidence date.
+        verified = [
+            finding for finding in result.evidence.assessments
+            if finding.status in {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED}
+            and not _is_instruction_like(finding.claim)
+            and not any(_is_instruction_like(excerpt) for excerpt in finding.excerpts)
+        ]
+        summary = fallback_answer(request, result.sources, EvidenceReport(assessments=verified))
+        if not summary or not summary.startswith("## Conservative evidence summary"):
+            return None
+        return summary.replace(
+            "Model synthesis was unavailable; this summary contains only directly verified evidence.",
+            f"Reused directly verified evidence from {job.updated_at.date().isoformat()}. No fresh search was run.",
+            1,
+        )
