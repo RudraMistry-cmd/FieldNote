@@ -104,7 +104,7 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 .desktop-sidebar--collapsed { overflow: visible; }
 .desktop-sidebar, .dialog--left { background: var(--rail); border-color: var(--rail-line); color: var(--rail-ink); --focus: #d4e5c9; }
 .sidebar-inner { display: flex; flex-direction: column; position: sticky; inset-block-start: 0; block-size: 100dvh; min-block-size: 16rem; }
-.collapsed-rail { display: flex; flex-direction: column; align-items: center; gap: var(--s2); padding-block: var(--s3); }
+.collapsed-rail { display: flex; flex-direction: column; align-items: center; gap: var(--s2); min-block-size: 100%; padding-block: var(--s3); }
 .collapsed-brand { position: relative; display: grid; place-items: center; inline-size: 44px; block-size: 44px; margin-block-end: var(--s2); }
 .collapsed-brand img { inline-size: 34px; block-size: 34px; border-radius: 8px; outline: 1px solid var(--rail-line); transition: opacity 160ms ease; }
 .collapsed-expand { position: absolute; inset: 0; opacity: 0; background: var(--rail-hover); color: var(--rail-ink); transition: opacity 160ms ease; }
@@ -113,8 +113,8 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 .collapsed-rail > .button--icon { color: var(--rail-muted); }
 .collapsed-rail > .button--icon:hover { background: var(--rail-hover); color: var(--rail-ink); }
 .collapsed-rail-footer { display: grid; justify-items: center; gap: var(--s2); margin-block-start: auto; padding-block-start: var(--s4); }
-.collapsed-health { display: flex; justify-content: center; color: var(--rail-muted); }
-.collapsed-health > span { inline-size: 7px; block-size: 7px; border-radius: 50%; background: currentColor; }
+.collapsed-health { display: grid; place-items: center; inline-size: 34px; block-size: 28px; border: 1px solid var(--rail-line); border-radius: var(--radius-sm); color: var(--rail-muted); background: color-mix(in srgb, var(--rail-hover) 55%, transparent); }
+.collapsed-health > span { inline-size: 8px; block-size: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent); }
 .collapsed-health.health--online { color: var(--success); }
 .collapsed-health.health--offline { color: var(--warning); }
 .sidebar-resize-handle { position: absolute; z-index: 2; inset-block: 0; inset-inline-end: 0; inline-size: 6px; cursor: col-resize; background: transparent; }
