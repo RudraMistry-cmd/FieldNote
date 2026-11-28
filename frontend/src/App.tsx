@@ -486,7 +486,10 @@ function App() {
             {sidebar ? <>
               <div className="rail-top">
                 <Brand />
-                <Button variant="icon" aria-label="Collapse sidebar" aria-controls="desktop-sidebar" aria-expanded={true} onClick={() => setSidebar(false)}><PanelLeft aria-hidden="true" size={17} /></Button>
+                <div className="rail-top-actions">
+                  <Button variant="icon" aria-label="Search research history" title="Search research history" onClick={focusResearchSearch}><Search aria-hidden="true" size={18} /></Button>
+                  <Button variant="icon" aria-label="Collapse sidebar" aria-controls="desktop-sidebar" aria-expanded={true} onClick={() => setSidebar(false)}><PanelLeft aria-hidden="true" size={17} /></Button>
+                </div>
               </div>
               <Sidebar {...navigation} />
               <div className="sidebar-resize-handle" role="separator" aria-label="Resize sidebar" aria-orientation="vertical"
