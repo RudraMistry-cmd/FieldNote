@@ -100,7 +100,7 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 .button--primary:disabled { background: var(--surface); border-color: var(--line); }
 
 .app-shell { display: flex; min-height: 100dvh; }
-.desktop-sidebar { flex: none; inline-size: 256px; }
+.desktop-sidebar { --sidebar-width: 256px; flex: none; inline-size: 256px; overflow: hidden; will-change: inline-size, opacity; }
 .desktop-sidebar, .dialog--left { background: var(--rail); border-color: var(--rail-line); color: var(--rail-ink); --focus: #d4e5c9; }
 .sidebar-inner { display: flex; flex-direction: column; position: sticky; inset-block-start: 0; block-size: 100dvh; min-block-size: 16rem; }
 .rail-top { display: flex; align-items: center; justify-content: space-between; padding: var(--s3) var(--s4) var(--s3) var(--s5); min-block-size: 76px; gap: var(--s2); }
@@ -175,8 +175,12 @@ kbd { padding: 2px var(--s1); border: 1px solid var(--line); border-radius: var(
 .research-options summary span { margin-inline-start: auto; color: var(--subtle); font-weight: 650; }
 .research-options summary::-webkit-details-marker, .report-disclosure summary::-webkit-details-marker { display: none; }
 .research-options summary:hover, .report-disclosure summary:hover { background: var(--hover); }
+.research-options summary svg:last-child { transition: rotate 180ms ease-out; }
 .research-options summary:focus-visible, .report-disclosure summary:focus-visible { outline-offset: -3px; }
 .research-options[open] summary svg:last-child, .report-disclosure[open] > summary svg { rotate: 180deg; }
+.options-reveal { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 220ms ease-out; }
+.research-options[open] .options-reveal { grid-template-rows: 1fr; }
+.options-reveal > .options-body { min-block-size: 0; overflow: hidden; }
 .options-body { padding: 0 var(--s5) var(--s4); }
 .options-body select { max-width: 14rem; margin-block-start: var(--s1); }
 .options-body p { margin: var(--s2) 0; color: var(--muted); font-size: .8rem; }
@@ -371,9 +375,12 @@ kbd { padding: 2px var(--s1); border: 1px solid var(--line); border-radius: var(
   .sources { position: sticky; inset-block-start: var(--s4); max-height: calc(100dvh - 32px); overflow: auto; }
 }
 @media (max-width: 1020px) {
-  .desktop-sidebar { inline-size: 224px; }
+  .desktop-sidebar { --sidebar-width: 224px; inline-size: 224px; }
   .rail-top .brand { font-size: 1.55rem; }
   .rail-top .brand img { inline-size: 30px; block-size: 30px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .options-reveal, .research-options summary svg:last-child { transition-duration: 0ms; }
 }
 @media (max-width: 760px) {
   .desktop-sidebar, .expand-sidebar, .compact-settings, .workspace-label { display: none; }

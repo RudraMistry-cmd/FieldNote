@@ -4,7 +4,7 @@ import {
   Archive, ArrowRight, ArrowUpRight, Braces, ChevronDown, Clock3, FileText, Layers3, Menu, MoreHorizontal, Pencil, RotateCcw, Search, SlidersHorizontal,
   Monitor, Moon, PanelLeft, Plus, Settings2, Sun, Trash2,
 } from "lucide-react"
-import { MotionConfig, motion, useReducedMotion } from "motion/react"
+import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react"
 import { ModelSettings } from "./ModelSettings"
 import { Report } from "./Report"
 import { archiveJob, checkHealth, createJob, deleteJob, listJobs, readHistory, readJob, renameJob, restoreJob, saveHistory } from "./research"
@@ -113,23 +113,30 @@ function WorkspaceSettings({ initialTab, theme, changeTheme }: {
         ))}
       </div>
       <div className="settings-sections" ref={settingsContent}>
-        <div role="tabpanel" aria-labelledby={id + "-appearance"} hidden={selected !== "appearance"}>
-          <fieldset className="appearance">
-            <legend>Appearance</legend>
-            <p className="settings-hint">Choose how Fieldnote looks on this device.</p>
-            <div className="theme-options">
-              {themes.map(({ value, label, Icon }) => (
-                <label key={value} className="theme-option">
-                  <input type="radio" name="theme" checked={theme === value} onChange={() => changeTheme(value)} />
-                  <span><Icon aria-hidden="true" size={18} />{label}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        </div>
-        <div role="tabpanel" aria-labelledby={id + "-model"} hidden={selected !== "model"}>
-          <ModelSettings />
-        </div>
+        <AnimatePresence mode="wait" initial={false}>
+          {selected === "appearance" ? (
+            <motion.div key="appearance" role="tabpanel" aria-labelledby={id + "-appearance"}
+              initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -8 }}>
+              <fieldset className="appearance">
+                <legend>Appearance</legend>
+                <p className="settings-hint">Choose how Fieldnote looks on this device.</p>
+                <div className="theme-options">
+                  {themes.map(({ value, label, Icon }) => (
+                    <label key={value} className="theme-option">
+                      <input type="radio" name="theme" checked={theme === value} onChange={() => changeTheme(value)} />
+                      <span><Icon aria-hidden="true" size={18} />{label}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            </motion.div>
+          ) : (
+            <motion.div key="model" role="tabpanel" aria-labelledby={id + "-model"}
+              initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -8 }}>
+              <ModelSettings />
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   )
@@ -430,7 +437,8 @@ function App() {
     <MotionConfig reducedMotion="user" transition={{ duration: reduceMotion ? 0 : 0.22, ease: [0.2, 0.65, 0.3, 1] }}>
       <a className="skip-link" href="#workspace">Skip to workspace</a>
       <div className="app-shell">
-        <aside className="desktop-sidebar" aria-label="Research sidebar" id="desktop-sidebar" hidden={!sidebar}>
+        <motion.aside className="desktop-sidebar" aria-label="Research sidebar" id="desktop-sidebar" aria-hidden={!sidebar}
+          inert={!sidebar} animate={{ inlineSize: sidebar ? "var(--sidebar-width)" : 0, opacity: sidebar ? 1 : 0 }} initial={false}>
           <div className="sidebar-inner">
             <div className="rail-top">
               <Brand />
@@ -441,7 +449,7 @@ function App() {
             </div>
             <Sidebar {...navigation} />
           </div>
-        </aside>
+        </motion.aside>
         <div className="workspace-shell">
           <header className="topbar">
             <div className="topbar-context">
@@ -466,8 +474,9 @@ function App() {
             </div>
           </header>
           <main ref={main} id="workspace" tabIndex={-1}>
+            <AnimatePresence mode="wait" initial={false}>
             {active ? (
-              <motion.div key={active.id} className="report-view" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+              <motion.div key={active.id} className="report-view" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
                 <Report session={active} job={job?.job_id === active.id ? job : null} error={statusError} refresh={() => {
                   setStatusError(null)
                   setRefreshCount((count) => count + 1)
@@ -477,7 +486,7 @@ function App() {
                 }} openSettings={() => setDialog("model-settings")} />
               </motion.div>
             ) : (
-              <div className="composer-view">
+              <motion.div key="composer" className="composer-view" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }}>
                 <header className="composer-heading">
                   <h1>What are you looking into?</h1>
                   <p>Start with a question. Follow the evidence wherever it leads.</p>
@@ -499,7 +508,7 @@ function App() {
                     </div>
                     <details className="research-options">
                       <summary><SlidersHorizontal aria-hidden="true" size={16} /> Research options <span>{readingLevels[readingLevel].label}</span><ChevronDown aria-hidden="true" size={15} /></summary>
-                      <div className="options-body">
+                      <div className="options-reveal"><div className="options-body">
                         <label htmlFor="reading-level">Understanding level</label>
                         <select id="reading-level" value={readingLevel} disabled={sending}
                           onChange={(event) => setReadingLevel(event.target.value as ReadingLevel)}>
@@ -507,7 +516,7 @@ function App() {
                         </select>
                         <p>{readingLevels[readingLevel].instruction || "Send the question exactly as written."}</p>
                         <Button className="composer-settings" onClick={() => setDialog("model-settings")}><Settings2 aria-hidden="true" size={16} /> Model settings</Button>
-                      </div>
+                      </div></div>
                     </details>
                     <div className="composer-actions">
                       <span className="keyboard-hint" aria-hidden="true"><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"}</kbd><kbd>↵</kbd></span>
@@ -553,8 +562,9 @@ function App() {
                     ))}</ul>
                   ) : <p>Start a research session to build your history here.</p>}
                 </section>
-              </div>
+              </motion.div>
             )}
+            </AnimatePresence>
           </main>
         </div>
       </div>

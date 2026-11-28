@@ -10,7 +10,9 @@ export function Button({ variant = "quiet", className = "", type = "button", ...
     <motion.button
       type={type}
       className={`button button--${variant} ${className}`}
+      whileHover={props.disabled ? undefined : { y: -1 }}
       whileTap={props.disabled ? undefined : { scale: 0.98 }}
+      transition={{ duration: 0.16, ease: "easeOut" }}
       {...props}
     />
   )
