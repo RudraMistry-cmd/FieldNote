@@ -151,10 +151,11 @@ function Brand() {
   )
 }
 
-function Sidebar({ history, active, busy, newResearch, open, settings, rename, archive, restore, remove }: {
+function Sidebar({ history, active, busy, health, newResearch, open, settings, rename, archive, restore, remove }: {
   history: ResearchSession[]
   active: string | undefined
   busy: boolean
+  health: Health
   newResearch: () => void
   open: (session: ResearchSession) => void
   settings: () => void
@@ -215,7 +216,6 @@ function Sidebar({ history, active, busy, newResearch, open, settings, rename, a
         <Plus aria-hidden="true" size={18} /> New research
       </Button>
       <div className="history">
-        <h2>Research history</h2>
         {history.length ? (
           <>
             <label className="history-search">
@@ -223,12 +223,14 @@ function Sidebar({ history, active, busy, newResearch, open, settings, rename, a
               <input type="search" aria-label="Filter research history" placeholder="Find a session" value={filter}
                 onChange={(event) => setFilter(event.target.value)} />
             </label>
+            <h2>Research history</h2>
             {groups.size ? Array.from(groups, ([date, sessions]) => renderGroup(date, sessions)) : <p className="history-empty">No active sessions match your search.</p>}
           </>
         ) : <p className="history-empty">Your investigations will appear here as you start them.</p>}
         <div className="archive-section" id="archive-section"><h2>Archives</h2>{archivedGroups.size ? Array.from(archivedGroups, ([date, sessions]) => renderGroup(date, sessions, true)) : <p className="history-empty">Archived investigations will appear here.</p>}</div>
       </div>
       <div className="sidebar-footer">
+        <div className={`sidebar-health health--${health}`}><span aria-hidden="true" />{healthLabels[health]}</div>
         <Button className="settings-button" onClick={settings}>
           <Settings2 aria-hidden="true" size={17} /> Settings
         </Button>
@@ -237,8 +239,9 @@ function Sidebar({ history, active, busy, newResearch, open, settings, rename, a
   )
 }
 
-function CollapsedRail({ busy, newResearch, openSearch, openArchives, settings, expand }: {
+function CollapsedRail({ busy, health, newResearch, openSearch, openArchives, settings, expand }: {
   busy: boolean
+  health: Health
   newResearch: () => void
   openSearch: () => void
   openArchives: () => void
@@ -254,7 +257,7 @@ function CollapsedRail({ busy, newResearch, openSearch, openArchives, settings, 
       <Button variant="icon" aria-label="New research" title="New research" disabled={busy} onClick={newResearch}><Plus aria-hidden="true" size={19} /></Button>
       <Button variant="icon" aria-label="Search research history" title="Search research history" onClick={openSearch}><Search aria-hidden="true" size={19} /></Button>
       <Button variant="icon" aria-label="Open archives" title="Open archives" onClick={openArchives}><Archive aria-hidden="true" size={19} /></Button>
-      <div className="collapsed-rail-footer"><Button variant="icon" aria-label="Settings" title="Settings" onClick={settings}><Settings2 aria-hidden="true" size={19} /></Button></div>
+      <div className="collapsed-rail-footer"><span className={`collapsed-health health--${health}`} title={healthLabels[health]}><span aria-hidden="true" /></span><Button variant="icon" aria-label="Settings" title="Settings" onClick={settings}><Settings2 aria-hidden="true" size={19} /></Button></div>
     </div>
   )
 }
@@ -498,7 +501,7 @@ function App() {
                   <Button variant="icon" aria-label="Collapse sidebar" aria-controls="desktop-sidebar" aria-expanded={true} onClick={() => setSidebar(false)}><PanelLeft aria-hidden="true" size={17} /></Button>
                 </div>
               </div>
-              <Sidebar {...navigation} />
+              <Sidebar {...navigation} health={health} />
               <div className="sidebar-resize-handle" role="separator" aria-label="Resize sidebar" aria-orientation="vertical"
                 aria-valuemin={280} aria-valuemax={380} aria-valuenow={sidebarWidth} tabIndex={0} onPointerDown={resizeSidebar}
                 onKeyDown={(event) => {
@@ -508,7 +511,7 @@ function App() {
                   })
                   if (event.key === "ArrowRight") setSidebarWidth((width) => Math.min(380, width + 16))
                 }} />
-            </> : <CollapsedRail busy={sending} newResearch={navigation.newResearch} openSearch={focusResearchSearch}
+            </> : <CollapsedRail busy={sending} health={health} newResearch={navigation.newResearch} openSearch={focusResearchSearch}
               openArchives={openArchivesQuick} settings={navigation.settings} expand={() => setSidebar(true)} />}
           </div>
         </motion.aside>
@@ -518,13 +521,6 @@ function App() {
               <Button variant="icon" className="mobile-menu" aria-label="Open research navigation"
                 aria-haspopup="dialog" onClick={() => setDialog("navigation")}><Menu aria-hidden="true" size={20} /></Button>
               {active ? <span className="workspace-label">Investigation</span> : null}
-            </div>
-            <div className="topbar-actions">
-              <Button variant="icon" className="topbar-search" aria-label="Search research history" onClick={focusResearchSearch}><Search aria-hidden="true" size={18} /></Button>
-              <span className={`health health--${health}`} title="Local research API connection">
-                <span aria-hidden="true" />{healthLabels[health]}
-              </span>
-              {!sidebar ? <Button variant="icon" className="compact-settings" aria-label="Settings" onClick={navigation.settings}><Settings2 aria-hidden="true" size={18} /></Button> : null}
             </div>
           </header>
           <main ref={main} id="workspace" tabIndex={-1}>
@@ -635,7 +631,7 @@ function App() {
       </div>
       {dialog === "navigation" ? (
         <Dialog key="navigation" title="Fieldnote" placement="left" close={() => setDialog(null)}>
-          <Sidebar {...navigation} />
+          <Sidebar {...navigation} health={health} />
         </Dialog>
       ) : null}
       {dialog === "settings" || dialog === "model-settings" ? (
