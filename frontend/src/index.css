@@ -14,7 +14,7 @@
   --accent-soft: light-dark(#e4ebdc, #2a3e31);
   --button: light-dark(#1b5037, #b8d4b8);
   --button-hover: light-dark(#2c6448, #d0e5c8);
-  --on-button: light-dark(#fffdf6, #192b1f);
+  --on-button: light-dark(#f8fbf5, #192b1f);
   --focus: light-dark(#326747, #bad7b8);
   --success: light-dark(#236347, #b0d9b7);
   --warning: light-dark(#7a511c, #eac88f);
@@ -22,7 +22,7 @@
   --info: light-dark(#365e64, #a9cfd0);
   --rail: light-dark(#1d3529, #141d17);
   --rail-line: light-dark(#496052, #354738);
-  --rail-ink: #f4f2e7;
+  --rail-ink: #f8fbf5;
   --rail-muted: #b8cbba;
   --rail-hover: light-dark(#344f40, #26392b);
   --scroll-thumb: light-dark(#73856f, #829783);
@@ -95,7 +95,7 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 .button--secondary { border-color: var(--line-strong); color: var(--accent); }
 .button--primary { padding-inline: var(--s4); background: var(--button); color: var(--on-button); border-color: var(--button); }
 .button--primary:hover:not(:disabled) { background: var(--button-hover); border-color: var(--button-hover); }
-.button--primary:active:not(:disabled) { background: var(--brand); color: #fffdf6; border-color: var(--brand); }
+.button--primary:active:not(:disabled) { background: var(--brand); color: #f8fbf5; border-color: var(--brand); }
 .button:disabled { color: var(--subtle); }
 .button--primary:disabled { background: var(--surface); border-color: var(--line); }
 
