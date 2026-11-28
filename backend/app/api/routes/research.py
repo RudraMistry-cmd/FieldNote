@@ -9,11 +9,24 @@ from app.services.research_jobs import (
     ResearchJobNotFoundError,
     ResearchJobService,
     PersistentResearchJobStore,
+    ResearchJobWorker,
 )
 
 router = APIRouter(prefix="/research", tags=["research"])
 
 _research_job_service = ResearchJobService(store=PersistentResearchJobStore())
+_research_worker = ResearchJobWorker(_research_job_service)
+
+
+@router.on_event("startup")
+def _start_research_worker() -> None:
+    """Resume queued work whenever the API process starts."""
+    _research_worker.start()
+
+
+@router.on_event("shutdown")
+def _stop_research_worker() -> None:
+    _research_worker.stop()
 
 
 def get_research_job_service() -> ResearchJobService:

@@ -1,6 +1,6 @@
 import logging
 from datetime import UTC, datetime
-from threading import Lock
+from threading import Event, Lock, Thread, current_thread
 from typing import Protocol
 from uuid import UUID, uuid4
 
@@ -266,3 +266,39 @@ class ResearchJobService:
     def submit_job(self, request: ResearchRequest) -> ResearchJob:
         job = self.create_job(request)
         return self.run_job(job.job_id)
+
+
+class ResearchJobWorker:
+    """Single local coordinator that drains durable queued jobs after startup."""
+
+    def __init__(self, service: ResearchJobService, *, poll_seconds: float = 0.25) -> None:
+        self._service = service
+        self._poll_seconds = max(0.05, poll_seconds)
+        self._stop = Event()
+        self._thread: Thread | None = None
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = Thread(target=self._run, name="fieldnote-research-worker", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        thread = self._thread
+        if thread is not None and thread is not current_thread():
+            thread.join(timeout=2)
+        self._thread = None
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                queued = [job for job in self._service.list_jobs(limit=16) if job.status is ResearchStatus.QUEUED]
+                for job in queued:
+                    if self._stop.is_set():
+                        return
+                    self._service.run_job(job.job_id)
+            except Exception as error:
+                _LOG.error("Research worker iteration failed (%s).", type(error).__name__)
+            self._stop.wait(self._poll_seconds)

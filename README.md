@@ -179,9 +179,9 @@ while the backend runs the research. Fieldnote polls while the job is queued
 or running. Select a research model in Fieldnote Settings before submitting.
 Submitted questions and job IDs are saved in the current browser. Jobs are
 persisted in the backend SQLite database, so restarting the backend keeps job
-history, progress, results and failure explanations. Queued work remains
-queued after restart; interrupted running work becomes an explicit failed or
-partial result rather than silently resetting its budget.
+history, progress, results and failure explanations. A local coordinator drains
+durable queued work when the backend starts; interrupted running work becomes
+an explicit failed or partial result rather than silently resetting its budget.
 
 ## Build the Frontend
 
@@ -490,6 +490,17 @@ Retrieved PDFs are extracted with `pypdf` and preserve page boundaries in the
 source model so later citations can identify the supporting page. Robots-
 blocked, malformed, and unextractable documents are reported as limitations;
 other collected evidence is retained.
+
+### Core autonomous research engine (Phase 3)
+
+The queued job service starts one local coordinator on API startup. It executes
+the same bounded pipeline used by the synchronous toolkit: model planning,
+deduplicated provider searches, HTML/PDF retrieval, discovered-link following,
+adaptive follow-up searches, evidence evaluation, and citation-validated
+synthesis. Search, page, retry, follow-up and whole-run limits are enforced;
+the persisted progress trace records safe stages, queries, URLs, failures and
+recovery without credentials. Provider failures retain collected evidence and
+produce an explicit partial or failed result.
 
 ### Answer synthesis and citations (Phase 12)
 

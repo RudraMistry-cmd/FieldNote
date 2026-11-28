@@ -5,6 +5,7 @@ from app.services.research_jobs import (
     ResearchJobNotFoundError,
     ResearchJobService,
     ResearchJobStore,
+    ResearchJobWorker,
     ResearchRunner,
 )
 
@@ -15,5 +16,6 @@ __all__ = [
     "ResearchJobNotFoundError",
     "ResearchJobService",
     "ResearchJobStore",
+    "ResearchJobWorker",
     "ResearchRunner",
 ]

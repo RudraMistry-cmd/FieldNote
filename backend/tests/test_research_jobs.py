@@ -1,4 +1,6 @@
 from uuid import uuid4
+from threading import Event
+from time import monotonic
 
 import pytest
 
@@ -8,6 +10,7 @@ from app.services.research_jobs import (
     PersistentResearchJobStore,
     ResearchJobNotFoundError,
     ResearchJobService,
+    ResearchJobWorker,
 )
 
 
@@ -155,3 +158,25 @@ def test_runner_failure_is_recorded() -> None:
     assert job.result is None
     assert job.error is not None
     assert job.error == "Research stopped because of an unexpected backend error."
+
+
+def test_worker_drains_durable_queued_jobs() -> None:
+    completed = Event()
+
+    class WorkerRunner:
+        def run(self, request: ResearchRequest) -> ResearchResult:
+            completed.set()
+            return ResearchResult(status=ResearchStatus.COMPLETED, answer=request.question)
+
+    service = ResearchJobService(store=InMemoryResearchJobStore(), runner=WorkerRunner())
+    job = service.create_job(_request("Run this after startup?"))
+    worker = ResearchJobWorker(service, poll_seconds=0.01)
+    worker.start()
+    try:
+        assert completed.wait(1.0)
+        deadline = monotonic() + 1.0
+        while service.get_job(job.job_id).status is ResearchStatus.QUEUED and monotonic() < deadline:
+            completed.wait(0.01)
+        assert service.get_job(job.job_id).status is ResearchStatus.COMPLETED
+    finally:
+        worker.stop()

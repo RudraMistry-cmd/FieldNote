@@ -151,7 +151,7 @@ def collect_research(
     fetch_debug: list[FetchDebug] = []
     link_context: dict[str, tuple[str, str]] = {}
     def fetch_batches() -> None:
-        nonlocal retrieval_failures
+        nonlocal retrieval_failures, budget_exhausted
         rank = 0
         while True:
             active = False
@@ -269,6 +269,7 @@ class ConfiguredResearchRunner:
     def run_with_progress(
         self, request: ResearchRequest, progress: ProgressReporter | None = None
     ) -> ResearchResult:
+        started = monotonic()
         try:
             settings = load_model_settings()
             if settings.model_provider is None:
@@ -312,11 +313,20 @@ class ConfiguredResearchRunner:
                 model_response=_debug_response(error.response) if error.response else None,
             )
 
+        # Retrieval and the model-backed post-processing stages share one
+        # deadline.  Do not start another model call once the run has already
+        # consumed its allotted time; preserve the collected corpus instead.
+        deadline_exhausted = monotonic() - started >= settings.research_timeout_seconds
+
         task_name = collection.plan.title
         sources = [source for source in collection.corpus.sources() if source.extracted_text]
-        if progress:
+        if progress and not deadline_exhausted:
             progress("evaluating", "Evaluating collected evidence.", None, None)
-        evidence = evaluate_evidence(request, sources, model)
+        evidence = (
+            EvidenceReport(unresolved=["Evidence evaluation was skipped because the research deadline was reached."])
+            if deadline_exhausted
+            else evaluate_evidence(request, sources, model)
+        )
         details = []
         if collection.search_failures:
             details.append(f"Search requests failed: {collection.search_failures}.")
@@ -324,7 +334,7 @@ class ConfiguredResearchRunner:
             details.append(f"Invalid search results skipped: {collection.invalid_results}.")
         if collection.retrieval_failures:
             details.append(f"Page retrievals failed: {collection.retrieval_failures}.")
-        if collection.budget_exhausted:
+        if collection.budget_exhausted or deadline_exhausted:
             details.append("Research budget exhausted before all planned work completed.")
         if not sources:
             return _failed(
@@ -341,9 +351,13 @@ class ConfiguredResearchRunner:
         answer = None
         synthesis_error = None
         try:
-            if progress:
-                progress("synthesizing", "Writing the evidence-backed answer.", None, None)
-            answer = synthesize_answer(request, sources, evidence, model)
+            if deadline_exhausted or monotonic() - started >= settings.research_timeout_seconds:
+                details.append("Answer synthesis skipped because the research deadline was reached.")
+                answer = fallback_answer(request, sources, evidence)
+            else:
+                if progress:
+                    progress("synthesizing", "Writing the evidence-backed answer.", None, None)
+                answer = synthesize_answer(request, sources, evidence, model)
         except SynthesisError as error:
             synthesis_error = str(error)
             answer = fallback_answer(request, sources, evidence)

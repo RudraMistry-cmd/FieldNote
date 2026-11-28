@@ -2,7 +2,7 @@
 
 ## Current compatibility surface
 
-FastAPI exposes GET /health, POST /research (201), GET /research/{job_id}, GET /research?limit=N and loopback settings routes. The legacy request contains a question. States are queued, running, completed, partial, failed, paused and cancelled. Progress and bounded events are persisted in the local SQLite job repository. The frontend uses its /api proxy. Python app.toolkit.research runs synchronously through the same job service. Preserve these clients during migration and update the meaning of evidence statuses in a versioned report or explicit contract change.
+FastAPI exposes GET /health, POST /research (201), GET /research/{job_id}, GET /research?limit=N and loopback settings routes. The legacy request contains a question. States are queued, running, completed, partial, failed, paused and cancelled. Progress and bounded events are persisted in the local SQLite job repository. A single local coordinator drains queued jobs at API startup while POST retains its background-dispatch compatibility path; revision checks prevent duplicate execution. The frontend uses its /api proxy. Python app.toolkit.research runs synchronously through the same job service. Preserve these clients during migration and update the meaning of evidence statuses in a versioned report or explicit contract change.
 
 ## Proposed v1 contracts
 
