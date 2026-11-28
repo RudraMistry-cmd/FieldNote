@@ -119,6 +119,7 @@ class ResearchJob(BaseModel):
     job_id: UUID
     request: ResearchRequest
     task_name: str | None = Field(default=None, min_length=3, max_length=80)
+    archived: bool = False
     status: ResearchStatus = ResearchStatus.QUEUED
     result: ResearchResult | None = None
     error: str | None = None

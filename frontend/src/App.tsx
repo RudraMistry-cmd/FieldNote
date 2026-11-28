@@ -1,13 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import type { FormEvent, KeyboardEvent } from "react"
 import {
-  ArrowRight, ArrowUpRight, Braces, ChevronDown, Clock3, FileText, Layers3, Menu, Search, SlidersHorizontal,
-  Monitor, Moon, PanelLeft, Plus, Settings2, Sun,
+  Archive, ArrowRight, ArrowUpRight, Braces, ChevronDown, Clock3, FileText, Layers3, Menu, MoreHorizontal, Pencil, Search, SlidersHorizontal,
+  Monitor, Moon, PanelLeft, Plus, Settings2, Sun, Trash2,
 } from "lucide-react"
 import { MotionConfig, motion, useReducedMotion } from "motion/react"
 import { ModelSettings } from "./ModelSettings"
 import { Report } from "./Report"
-import { checkHealth, createJob, listJobs, readHistory, readJob, saveHistory } from "./research"
+import { archiveJob, checkHealth, createJob, deleteJob, listJobs, readHistory, readJob, renameJob, saveHistory } from "./research"
 import type { ResearchJob, ResearchSession } from "./research"
 import { Button, Dialog } from "./ui"
 import { formatDate, questionDetails, readingLevels } from "./presentation"
@@ -144,13 +144,16 @@ function Brand() {
   )
 }
 
-function Sidebar({ history, active, busy, newResearch, open, settings }: {
+function Sidebar({ history, active, busy, newResearch, open, settings, rename, archive, remove }: {
   history: ResearchSession[]
   active: string | undefined
   busy: boolean
   newResearch: () => void
   open: (session: ResearchSession) => void
   settings: () => void
+  rename: (session: ResearchSession) => void
+  archive: (session: ResearchSession) => void
+  remove: (session: ResearchSession) => void
 }) {
   const [filter, setFilter] = useState("")
   const query = filter.trim().toLowerCase()
@@ -181,11 +184,19 @@ function Sidebar({ history, active, busy, newResearch, open, settings }: {
                 <h3>{date}</h3>
                 <ul>
                   {sessions.map((session) => (
-                    <li key={session.id}>
+                    <li key={session.id} className="history-row">
                       <Button className="history-item" onClick={() => open(session)} disabled={busy}
                         aria-current={active === session.id ? "page" : undefined} title={session.taskName}>
                         <FileText aria-hidden="true" size={15} /> <span>{session.taskName}</span>
                       </Button>
+                      <div className="history-actions">
+                        <Button variant="icon" aria-label={`Actions for ${session.taskName}`} title="Task actions" disabled={busy}><MoreHorizontal aria-hidden="true" size={17} /></Button>
+                        <div className="history-action-menu">
+                          <Button variant="quiet" onClick={() => rename(session)}><Pencil aria-hidden="true" size={14} /> Rename</Button>
+                          <Button variant="quiet" onClick={() => archive(session)}><Archive aria-hidden="true" size={14} /> Archive</Button>
+                          <Button variant="quiet" onClick={() => remove(session)}><Trash2 aria-hidden="true" size={14} /> Delete</Button>
+                        </div>
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -217,6 +228,9 @@ function App() {
   const [active, setActive] = useState<ResearchSession | null>(null)
   const [job, setJob] = useState<ResearchJob | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
+  const [taskDialog, setTaskDialog] = useState<{ kind: "rename" | "archive" | "delete"; session: ResearchSession } | null>(null)
+  const [taskNameDraft, setTaskNameDraft] = useState("")
+  const [taskActionError, setTaskActionError] = useState("")
   const [refreshCount, setRefreshCount] = useState(0)
   const main = useRef<HTMLElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -330,6 +344,32 @@ function App() {
     window.scrollTo(0, 0)
   }
 
+  function replaceSession(id: string, taskName: string) {
+    setHistory((items) => items.map((item) => item.id === id ? { ...item, taskName } : item))
+    setActive((current) => current?.id === id ? { ...current, taskName } : current)
+  }
+
+  async function confirmTaskAction() {
+    if (!taskDialog) return
+    setTaskActionError("")
+    try {
+      if (taskDialog.kind === "rename") {
+        if (taskNameDraft.trim().length < 3) { setTaskActionError("Use at least 3 characters."); return }
+        const updated = await renameJob(taskDialog.session.id, taskNameDraft)
+        replaceSession(taskDialog.session.id, updated.task_name ?? taskNameDraft.trim())
+      } else if (taskDialog.kind === "archive") {
+        await archiveJob(taskDialog.session.id)
+        setHistory((items) => items.filter((item) => item.id !== taskDialog.session.id))
+        if (activeId === taskDialog.session.id) openComposer()
+      } else {
+        await deleteJob(taskDialog.session.id)
+        setHistory((items) => items.filter((item) => item.id !== taskDialog.session.id))
+        if (activeId === taskDialog.session.id) openComposer()
+      }
+      setTaskDialog(null)
+    } catch (failure) { setTaskActionError(failure instanceof Error ? failure.message : "The task action failed.") }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const draft = question.trim()
@@ -353,6 +393,9 @@ function App() {
 
   const navigation = {
     history, active: activeId, busy: sending, newResearch: () => openComposer(), open: openSession,
+    rename: (session: ResearchSession) => { setTaskNameDraft(session.taskName); setTaskActionError(""); setTaskDialog({ kind: "rename", session }) },
+    archive: (session: ResearchSession) => { setTaskActionError(""); setTaskDialog({ kind: "archive", session }) },
+    remove: (session: ResearchSession) => { setTaskActionError(""); setTaskDialog({ kind: "delete", session }) },
     settings: () => setDialog("settings"),
   }
 
@@ -497,6 +540,24 @@ function App() {
         <Dialog key="settings" title="Workspace settings" size="wide" className="settings-dialog" close={() => setDialog(null)}>
           <WorkspaceSettings initialTab={dialog === "model-settings" ? "model" : "appearance"}
             theme={theme} changeTheme={changeTheme} />
+        </Dialog>
+      ) : null}
+      {taskDialog ? (
+        <Dialog key={taskDialog.kind} title={taskDialog.kind === "rename" ? "Rename task" : taskDialog.kind === "archive" ? "Archive task" : "Delete task"} close={() => setTaskDialog(null)}>
+          {taskDialog.kind === "rename" ? (
+            <form className="task-dialog-form" onSubmit={(event) => { event.preventDefault(); void confirmTaskAction() }}>
+              <label htmlFor="task-name">Task name</label>
+              <input id="task-name" autoFocus minLength={3} maxLength={80} value={taskNameDraft} onChange={(event) => setTaskNameDraft(event.target.value)} />
+              <p className="settings-hint">This changes the workspace label only; the original research question stays unchanged.</p>
+              <div className="dialog-actions"><Button type="submit" variant="primary">Save name</Button><Button type="button" onClick={() => setTaskDialog(null)}>Cancel</Button></div>
+            </form>
+          ) : (
+            <div className="task-dialog-form">
+              <p>{taskDialog.kind === "archive" ? `Archive “${taskDialog.session.taskName}”? It will leave active history but remain on the server.` : `Delete “${taskDialog.session.taskName}” permanently? This cannot be undone.`}</p>
+              <div className="dialog-actions"><Button variant="primary" onClick={() => void confirmTaskAction()}>{taskDialog.kind === "archive" ? "Archive task" : "Delete task"}</Button><Button onClick={() => setTaskDialog(null)}>Cancel</Button></div>
+            </div>
+          )}
+          {taskActionError ? <p className="model-error" role="alert">{taskActionError}</p> : null}
         </Dialog>
       ) : null}
     </MotionConfig>

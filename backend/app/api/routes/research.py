@@ -2,7 +2,7 @@ from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.research import ResearchProgress, ResearchRequest, ResearchResult, ResearchStatus
 from app.services.research_jobs import (
@@ -30,6 +30,7 @@ class ResearchJobResponse(BaseModel):
     job_id: UUID
     request: ResearchRequest
     task_name: str | None = None
+    archived: bool = False
     status: ResearchStatus
     result: ResearchResult | None = None
     error: str | None = None
@@ -43,6 +44,7 @@ def _response(job) -> ResearchJobResponse:
         job_id=job.job_id,
         request=job.request,
         task_name=job.task_name,
+        archived=job.archived,
         status=job.status,
         result=job.result,
         error=job.error,
@@ -87,5 +89,43 @@ def get_research_job(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Research job not found",
         ) from None
-
     return _response(job)
+
+
+class ResearchJobRename(BaseModel):
+    task_name: str = Field(min_length=3, max_length=80)
+
+
+@router.patch("/{job_id}", response_model=ResearchJobResponse)
+def update_research_job(
+    job_id: UUID,
+    payload: ResearchJobRename,
+    service: ResearchJobService = Depends(get_research_job_service),
+) -> ResearchJobResponse:
+    try:
+        return _response(service.rename_job(job_id, payload.task_name))
+    except ResearchJobNotFoundError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Research job not found") from None
+
+# Route module intentionally ends with a newline.
+@router.post("/{job_id}/archive", response_model=ResearchJobResponse)
+def archive_research_job(
+    job_id: UUID,
+    service: ResearchJobService = Depends(get_research_job_service),
+) -> ResearchJobResponse:
+    try:
+        return _response(service.archive_job(job_id))
+    except ResearchJobNotFoundError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Research job not found") from None
+
+
+@router.delete("/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_research_job(
+    job_id: UUID,
+    service: ResearchJobService = Depends(get_research_job_service),
+) -> None:
+    try:
+        service.delete_job(job_id)
+    except ResearchJobNotFoundError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Research job not found") from None
+

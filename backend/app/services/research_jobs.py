@@ -37,6 +37,9 @@ class ResearchJobStore(Protocol):
     def replace(self, job: ResearchJob) -> None:
         ...
 
+    def remove(self, job_id: UUID) -> None:
+        ...
+
     def list(self, limit: int = 50) -> list[ResearchJob]:
         ...
 
@@ -60,8 +63,12 @@ class InMemoryResearchJobStore:
             raise ResearchJobNotFoundError(job.job_id)
         self._jobs[job.job_id] = job
 
+    def remove(self, job_id: UUID) -> None:
+        if self._jobs.pop(job_id, None) is None:
+            raise ResearchJobNotFoundError(job_id)
+
     def list(self, limit: int = 50) -> list[ResearchJob]:
-        return list(reversed(list(self._jobs.values())))[:limit]
+        return [job for job in reversed(list(self._jobs.values())) if not job.archived][:limit]
 
     def clear(self) -> None:
         self._jobs.clear()
@@ -99,6 +106,21 @@ class ResearchJobService:
 
     def list_jobs(self, limit: int = 50) -> list[ResearchJob]:
         return self._store.list(limit)
+
+    def rename_job(self, job_id: UUID, task_name: str) -> ResearchJob:
+        job = self.get_job(job_id)
+        updated = job.model_copy(update={"task_name": task_name.strip(), "updated_at": datetime.now(UTC)})
+        self._store.replace(updated)
+        return updated
+
+    def archive_job(self, job_id: UUID) -> ResearchJob:
+        job = self.get_job(job_id)
+        updated = job.model_copy(update={"archived": True, "updated_at": datetime.now(UTC)})
+        self._store.replace(updated)
+        return updated
+
+    def delete_job(self, job_id: UUID) -> None:
+        self._store.remove(job_id)
 
     def run_job(self, job_id: UUID) -> ResearchJob:
         with self._start_lock:

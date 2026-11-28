@@ -110,6 +110,7 @@ interface JobCreated {
 export interface ResearchJob extends JobCreated {
   request: { question: string }
   task_name: string | null
+  archived: boolean
   error: string | null
   progress: ResearchProgress
   created_at: string
@@ -195,6 +196,22 @@ export async function listJobs(limit = 25): Promise<ResearchJob[]> {
   const jobs = await request<ResearchJob[]>(`/research?limit=${encodeURIComponent(String(limit))}`)
   if (!Array.isArray(jobs)) throw new Error("The research API returned an invalid job list.")
   return jobs.filter((job) => typeof job?.job_id === "string" && statuses.has(job.status))
+}
+
+export async function renameJob(id: string, taskName: string): Promise<ResearchJob> {
+  return request<ResearchJob>(`/research/${encodeURIComponent(id)}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ task_name: taskName.trim() }),
+  })
+}
+
+export async function archiveJob(id: string): Promise<ResearchJob> {
+  return request<ResearchJob>(`/research/${encodeURIComponent(id)}/archive`, { method: "POST" })
+}
+
+export async function deleteJob(id: string): Promise<void> {
+  const response = await fetch(`/api/research/${encodeURIComponent(id)}`, { method: "DELETE", cache: "no-store" })
+  if (!response.ok) throw new Error(response.status === 404 ? "This task is already gone." : `The research API returned HTTP ${response.status}.`)
 }
 
 export function isPlaceholder(job: ResearchJob): boolean {
