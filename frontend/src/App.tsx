@@ -226,7 +226,7 @@ function Sidebar({ history, active, busy, newResearch, open, settings, rename, a
             {groups.size ? Array.from(groups, ([date, sessions]) => renderGroup(date, sessions)) : <p className="history-empty">No active sessions match your search.</p>}
           </>
         ) : <p className="history-empty">Your investigations will appear here as you start them.</p>}
-        <div className="archive-section"><h2>Archives</h2>{archivedGroups.size ? Array.from(archivedGroups, ([date, sessions]) => renderGroup(date, sessions, true)) : <p className="history-empty">Archived investigations will appear here.</p>}</div>
+        <div className="archive-section" id="archive-section"><h2>Archives</h2>{archivedGroups.size ? Array.from(archivedGroups, ([date, sessions]) => renderGroup(date, sessions, true)) : <p className="history-empty">Archived investigations will appear here.</p>}</div>
       </div>
       <div className="sidebar-footer">
         <Button className="settings-button" onClick={settings}>
@@ -234,6 +234,26 @@ function Sidebar({ history, active, busy, newResearch, open, settings, rename, a
         </Button>
       </div>
     </nav>
+  )
+}
+
+function CollapsedRail({ busy, newResearch, openSearch, openArchives, expand }: {
+  busy: boolean
+  newResearch: () => void
+  openSearch: () => void
+  openArchives: () => void
+  expand: () => void
+}) {
+  return (
+    <div className="collapsed-rail" aria-label="Quick actions">
+      <div className="collapsed-brand">
+        <img src={`${import.meta.env.BASE_URL}fieldnote-icon.png`} alt="Fieldnote" width={34} height={34} />
+        <Button variant="icon" className="collapsed-expand" aria-label="Expand sidebar" onClick={expand}><PanelLeft aria-hidden="true" size={17} /></Button>
+      </div>
+      <Button variant="icon" aria-label="New research" title="New research" disabled={busy} onClick={newResearch}><Plus aria-hidden="true" size={19} /></Button>
+      <Button variant="icon" aria-label="Search research history" title="Search research history" onClick={openSearch}><Search aria-hidden="true" size={19} /></Button>
+      <Button variant="icon" aria-label="Open archives" title="Open archives" onClick={openArchives}><Archive aria-hidden="true" size={19} /></Button>
+    </div>
   )
 }
 
@@ -272,6 +292,10 @@ function App() {
   function focusResearchSearch() {
     if (!sidebar) setSidebar(true)
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".history-search input")?.focus())
+  }
+  function openArchivesQuick() {
+    if (!sidebar) setSidebar(true)
+    requestAnimationFrame(() => document.getElementById("archive-section")?.scrollIntoView({ block: "start" }))
   }
   const [refreshCount, setRefreshCount] = useState(0)
   const main = useRef<HTMLElement>(null)
@@ -456,23 +480,23 @@ function App() {
     <MotionConfig reducedMotion="user" transition={{ duration: reduceMotion ? 0 : 0.22, ease: [0.2, 0.65, 0.3, 1] }}>
       <a className="skip-link" href="#workspace">Skip to workspace</a>
       <div className="app-shell">
-        <motion.aside className="desktop-sidebar" aria-label="Research sidebar" id="desktop-sidebar" aria-hidden={!sidebar}
-          inert={!sidebar} animate={{ inlineSize: sidebar ? sidebarWidth : 0, opacity: sidebar ? 1 : 0 }} initial={false}>
+        <motion.aside className={`desktop-sidebar${sidebar ? "" : " desktop-sidebar--collapsed"}`} aria-label="Research sidebar" id="desktop-sidebar"
+          animate={{ inlineSize: sidebar ? sidebarWidth : 64, opacity: 1 }} initial={false}>
           <div className="sidebar-inner">
-            <div className="rail-top">
-              <Brand />
-              <Button variant="icon" aria-label="Collapse sidebar" aria-controls="desktop-sidebar" aria-expanded={true} onClick={() => {
-                setSidebar(false)
-                requestAnimationFrame(() => document.getElementById("expand-sidebar")?.focus())
-              }}><PanelLeft aria-hidden="true" size={17} /></Button>
-            </div>
-            <Sidebar {...navigation} />
-            <div className="sidebar-resize-handle" role="separator" aria-label="Resize sidebar" aria-orientation="vertical"
-              aria-valuemin={220} aria-valuemax={380} aria-valuenow={sidebarWidth} tabIndex={0} onPointerDown={resizeSidebar}
-              onKeyDown={(event) => {
-                if (event.key === "ArrowLeft") setSidebarWidth((width) => Math.max(220, width - 16))
-                if (event.key === "ArrowRight") setSidebarWidth((width) => Math.min(380, width + 16))
-              }} />
+            {sidebar ? <>
+              <div className="rail-top">
+                <Brand />
+                <Button variant="icon" aria-label="Collapse sidebar" aria-controls="desktop-sidebar" aria-expanded={true} onClick={() => setSidebar(false)}><PanelLeft aria-hidden="true" size={17} /></Button>
+              </div>
+              <Sidebar {...navigation} />
+              <div className="sidebar-resize-handle" role="separator" aria-label="Resize sidebar" aria-orientation="vertical"
+                aria-valuemin={220} aria-valuemax={380} aria-valuenow={sidebarWidth} tabIndex={0} onPointerDown={resizeSidebar}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowLeft") setSidebarWidth((width) => Math.max(220, width - 16))
+                  if (event.key === "ArrowRight") setSidebarWidth((width) => Math.min(380, width + 16))
+                }} />
+            </> : <CollapsedRail busy={sending} newResearch={navigation.newResearch} openSearch={focusResearchSearch}
+              openArchives={openArchivesQuick} expand={() => setSidebar(true)} />}
           </div>
         </motion.aside>
         <div className="workspace-shell">
@@ -480,7 +504,6 @@ function App() {
             <div className="topbar-context">
               <Button variant="icon" className="mobile-menu" aria-label="Open research navigation"
                 aria-haspopup="dialog" onClick={() => setDialog("navigation")}><Menu aria-hidden="true" size={20} /></Button>
-              <span className={sidebar ? "topbar-brand" : "topbar-brand topbar-brand--visible"}><Brand /></span>
               {active ? <span className="workspace-label">Investigation</span> : null}
             </div>
             <div className="topbar-actions">
@@ -489,8 +512,6 @@ function App() {
                 <span aria-hidden="true" />{healthLabels[health]}
               </span>
               {!sidebar ? <Button variant="icon" className="compact-settings" aria-label="Settings" onClick={navigation.settings}><Settings2 aria-hidden="true" size={18} /></Button> : null}
-              <Button variant="icon" className="topbar-sidebar-toggle" aria-label={sidebar ? "Collapse sidebar" : "Expand sidebar"} aria-controls="desktop-sidebar" aria-expanded={sidebar}
-                onClick={() => setSidebar((open) => !open)}><PanelLeft aria-hidden="true" size={18} /></Button>
             </div>
           </header>
           <main ref={main} id="workspace" tabIndex={-1}>
