@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
-import type { FormEvent, KeyboardEvent } from "react"
+import type { FormEvent, KeyboardEvent, PointerEvent } from "react"
 import {
   Archive, ArrowRight, ArrowUpRight, Braces, ChevronDown, Clock3, FileText, Layers3, Menu, MoreHorizontal, Pencil, RotateCcw, Search, SlidersHorizontal,
   Monitor, Moon, PanelLeft, Plus, Settings2, Sun, Trash2,
@@ -185,8 +185,30 @@ function Sidebar({ history, active, busy, newResearch, open, settings, rename, a
     const target = session.archived ? archivedGroups : groups
     const group = target.get(date) ?? []
     group.push(session)
-    groups.set(date, group)
+    target.set(date, group)
   }
+  const renderSession = (session: ResearchSession) => (
+    <li key={session.id} className="history-row">
+      <Button className="history-item" onClick={() => open(session)} disabled={busy}
+        aria-current={active === session.id ? "page" : undefined} title={session.taskName}>
+        {session.archived ? <Archive aria-hidden="true" size={15} /> : <FileText aria-hidden="true" size={15} />} <span>{session.taskName}</span>
+      </Button>
+      <div className="history-actions" onPointerDown={(event) => event.stopPropagation()}>
+        <Button variant="icon" aria-label={`Actions for ${session.taskName}`} aria-expanded={openMenu === session.id} title="Task actions" disabled={busy} onClick={() => setOpenMenu((current) => current === session.id ? null : session.id)}><MoreHorizontal aria-hidden="true" size={17} /></Button>
+        {openMenu === session.id ? <div className="history-action-menu" onClick={(event) => event.stopPropagation()}>
+          <Button variant="quiet" onClick={() => rename(session)}><Pencil aria-hidden="true" size={14} /> Rename</Button>
+          {session.archived ? <Button variant="quiet" onClick={() => restore(session)}><RotateCcw aria-hidden="true" size={14} /> Restore</Button> : <Button variant="quiet" onClick={() => archive(session)}><Archive aria-hidden="true" size={14} /> Archive</Button>}
+          <Button variant="quiet" onClick={() => remove(session)}><Trash2 aria-hidden="true" size={14} /> Delete</Button>
+        </div> : null}
+      </div>
+    </li>
+  )
+  const renderGroup = (date: string, sessions: ResearchSession[], archived = false) => (
+    <details className="history-group" key={`${archived ? "archived-" : ""}${date}`} open>
+      <summary className="history-group-toggle"><span>{date}</span><ChevronDown aria-hidden="true" size={15} /></summary>
+      <ul>{sessions.map(renderSession)}</ul>
+    </details>
+  )
   return (
     <nav className="sidebar-nav" aria-label="Research workspace navigation">
       <Button className="new-button" onClick={newResearch} disabled={busy}>
@@ -201,32 +223,10 @@ function Sidebar({ history, active, busy, newResearch, open, settings, rename, a
               <input type="search" aria-label="Filter research history" placeholder="Find a session" value={filter}
                 onChange={(event) => setFilter(event.target.value)} />
             </label>
-            {groups.size ? Array.from(groups, ([date, sessions]) => (
-              <div className="history-group" key={date}>
-                <h3>{date}</h3>
-                <ul>
-                  {sessions.map((session) => (
-                    <li key={session.id} className="history-row">
-                      <Button className="history-item" onClick={() => open(session)} disabled={busy}
-                        aria-current={active === session.id ? "page" : undefined} title={session.taskName}>
-                        <FileText aria-hidden="true" size={15} /> <span>{session.taskName}</span>
-                      </Button>
-                      <div className="history-actions" onPointerDown={(event) => event.stopPropagation()}>
-                        <Button variant="icon" aria-label={`Actions for ${session.taskName}`} aria-expanded={openMenu === session.id} title="Task actions" disabled={busy} onClick={() => setOpenMenu((current) => current === session.id ? null : session.id)}><MoreHorizontal aria-hidden="true" size={17} /></Button>
-                        {openMenu === session.id ? <div className="history-action-menu" onClick={(event) => event.stopPropagation()}>
-                          <Button variant="quiet" onClick={() => rename(session)}><Pencil aria-hidden="true" size={14} /> Rename</Button>
-                          {session.archived ? <Button variant="quiet" onClick={() => restore(session)}><RotateCcw aria-hidden="true" size={14} /> Restore</Button> : <Button variant="quiet" onClick={() => archive(session)}><Archive aria-hidden="true" size={14} /> Archive</Button>}
-                          <Button variant="quiet" onClick={() => remove(session)}><Trash2 aria-hidden="true" size={14} /> Delete</Button>
-                        </div> : null}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )) : <p className="history-empty">No active sessions match your search.</p>}
-            {archivedGroups.size ? <div className="archive-section"><h2>Archives</h2>{Array.from(archivedGroups, ([date, sessions]) => <div className="history-group" key={`archived-${date}`}><h3>{date}</h3><ul>{sessions.map((session) => <li key={session.id} className="history-row"><Button className="history-item" onClick={() => open(session)} disabled={busy} aria-current={active === session.id ? "page" : undefined} title={session.taskName}><Archive aria-hidden="true" size={15} /><span>{session.taskName}</span></Button><div className="history-actions"><Button variant="icon" aria-label={`Actions for ${session.taskName}`} aria-expanded={openMenu === session.id} title="Task actions" disabled={busy} onClick={() => setOpenMenu((current) => current === session.id ? null : session.id)}><MoreHorizontal aria-hidden="true" size={17} /></Button>{openMenu === session.id ? <div className="history-action-menu" onClick={(event) => event.stopPropagation()}><Button variant="quiet" onClick={() => { setOpenMenu(null); rename(session) }}><Pencil aria-hidden="true" size={14} /> Rename</Button><Button variant="quiet" onClick={() => { setOpenMenu(null); restore(session) }}><RotateCcw aria-hidden="true" size={14} /> Restore</Button><Button variant="quiet" onClick={() => { setOpenMenu(null); remove(session) }}><Trash2 aria-hidden="true" size={14} /> Delete</Button></div> : null}</div></li>)}</ul></div>)}</div> : null}
+            {groups.size ? Array.from(groups, ([date, sessions]) => renderGroup(date, sessions)) : <p className="history-empty">No active sessions match your search.</p>}
           </>
         ) : <p className="history-empty">Your investigations will appear here as you start them.</p>}
+        <div className="archive-section"><h2>Archives</h2>{archivedGroups.size ? Array.from(archivedGroups, ([date, sessions]) => renderGroup(date, sessions, true)) : <p className="history-empty">Archived investigations will appear here.</p>}</div>
       </div>
       <div className="sidebar-footer">
         <Button className="settings-button" onClick={settings}>
@@ -242,6 +242,7 @@ function App() {
   const [theme, setTheme] = useState(currentTheme)
   const [history, setHistory] = useState(readHistory)
   const [sidebar, setSidebar] = useState(true)
+  const [sidebarWidth, setSidebarWidth] = useState(256)
   const [dialog, setDialog] = useState<"navigation" | "settings" | "model-settings" | null>(null)
   const [health, setHealth] = useState<Health>("checking")
   const [question, setQuestion] = useState("")
@@ -255,6 +256,23 @@ function App() {
   const [taskDialog, setTaskDialog] = useState<{ kind: "rename" | "archive" | "delete"; session: ResearchSession } | null>(null)
   const [taskNameDraft, setTaskNameDraft] = useState("")
   const [taskActionError, setTaskActionError] = useState("")
+  function resizeSidebar(event: PointerEvent<HTMLDivElement>) {
+    event.preventDefault()
+    const move = (moveEvent: globalThis.PointerEvent) => {
+      const max = Math.min(380, Math.max(256, window.innerWidth * 0.32))
+      setSidebarWidth(Math.round(Math.min(max, Math.max(220, moveEvent.clientX))))
+    }
+    const stop = () => {
+      document.removeEventListener("pointermove", move)
+      document.removeEventListener("pointerup", stop)
+    }
+    document.addEventListener("pointermove", move)
+    document.addEventListener("pointerup", stop, { once: true })
+  }
+  function focusResearchSearch() {
+    if (!sidebar) setSidebar(true)
+    requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".history-search input")?.focus())
+  }
   const [refreshCount, setRefreshCount] = useState(0)
   const main = useRef<HTMLElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -439,7 +457,7 @@ function App() {
       <a className="skip-link" href="#workspace">Skip to workspace</a>
       <div className="app-shell">
         <motion.aside className="desktop-sidebar" aria-label="Research sidebar" id="desktop-sidebar" aria-hidden={!sidebar}
-          inert={!sidebar} animate={{ inlineSize: sidebar ? "var(--sidebar-width)" : 0, opacity: sidebar ? 1 : 0 }} initial={false}>
+          inert={!sidebar} animate={{ inlineSize: sidebar ? sidebarWidth : 0, opacity: sidebar ? 1 : 0 }} initial={false}>
           <div className="sidebar-inner">
             <div className="rail-top">
               <Brand />
@@ -449,6 +467,12 @@ function App() {
               }}><PanelLeft aria-hidden="true" size={17} /></Button>
             </div>
             <Sidebar {...navigation} />
+            <div className="sidebar-resize-handle" role="separator" aria-label="Resize sidebar" aria-orientation="vertical"
+              aria-valuemin={220} aria-valuemax={380} aria-valuenow={sidebarWidth} tabIndex={0} onPointerDown={resizeSidebar}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowLeft") setSidebarWidth((width) => Math.max(220, width - 16))
+                if (event.key === "ArrowRight") setSidebarWidth((width) => Math.min(380, width + 16))
+              }} />
           </div>
         </motion.aside>
         <div className="workspace-shell">
@@ -456,22 +480,17 @@ function App() {
             <div className="topbar-context">
               <Button variant="icon" className="mobile-menu" aria-label="Open research navigation"
                 aria-haspopup="dialog" onClick={() => setDialog("navigation")}><Menu aria-hidden="true" size={20} /></Button>
-              {!sidebar ? (
-                <Button variant="icon" className="expand-sidebar" id="expand-sidebar" aria-label="Expand sidebar"
-                  aria-controls="desktop-sidebar" aria-expanded={false}
-                  onClick={() => {
-                    setSidebar(true)
-                    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[aria-label="Collapse sidebar"]')?.focus())
-                  }}><PanelLeft aria-hidden="true" size={18} /></Button>
-              ) : null}
               <span className={sidebar ? "topbar-brand" : "topbar-brand topbar-brand--visible"}><Brand /></span>
-              <span className="workspace-label">{active ? "Investigation" : "Workspace"}</span>
+              {active ? <span className="workspace-label">Investigation</span> : null}
             </div>
             <div className="topbar-actions">
+              <Button variant="icon" className="topbar-search" aria-label="Search research history" onClick={focusResearchSearch}><Search aria-hidden="true" size={18} /></Button>
               <span className={`health health--${health}`} title="Local research API connection">
                 <span aria-hidden="true" />{healthLabels[health]}
               </span>
               {!sidebar ? <Button variant="icon" className="compact-settings" aria-label="Settings" onClick={navigation.settings}><Settings2 aria-hidden="true" size={18} /></Button> : null}
+              <Button variant="icon" className="topbar-sidebar-toggle" aria-label={sidebar ? "Collapse sidebar" : "Expand sidebar"} aria-controls="desktop-sidebar" aria-expanded={sidebar}
+                onClick={() => setSidebar((open) => !open)}><PanelLeft aria-hidden="true" size={18} /></Button>
             </div>
           </header>
           <main ref={main} id="workspace" tabIndex={-1}>
