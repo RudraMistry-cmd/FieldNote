@@ -94,6 +94,7 @@ class ResearchDebug(BaseModel):
     fetches: list[FetchDebug] = Field(default_factory=list, max_length=8)
     budget_exhausted: bool = False
     retry_attempts: int = Field(default=0, ge=0)
+    synthesis_error_code: str | None = None
 
 
 class ResearchResult(BaseModel):

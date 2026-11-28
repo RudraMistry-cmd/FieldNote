@@ -1,6 +1,7 @@
 """Synthesize a source-grounded answer with validated clickable citations."""
 
 import json
+import logging
 import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -15,7 +16,9 @@ from app.models.source import Source
 from app.planning import strip_json_fence
 
 _MARKER = re.compile(r"\[([A-Za-z][0-9]+)\]")
+_MARKER_GROUP = re.compile(r"\[((?:[Cc][0-9]+)(?:\s*,\s*[Cc][0-9]+)+)\]")
 _CITATION_MARKER = re.compile(r"C[0-9]+\Z")
+_LOG = logging.getLogger(__name__)
 _SYNTHESIS_PROMPT = """Write a concise but comprehensive answer to the user's research question using only the supplied retrieved evidence.
 Return one JSON object with keys "answer" and "citations".
 The answer must be Markdown prose. Attach a citation marker like [C1] to every factual claim.
@@ -43,6 +46,10 @@ class _SynthesisPayload(BaseModel):
 
 class SynthesisError(RuntimeError):
     """A sanitized failure to produce a source-grounded answer."""
+
+    def __init__(self, message: str, code: str = "invalid_synthesis") -> None:
+        self.code = code
+        super().__init__(message)
 
 
 def fallback_answer(request: ResearchRequest, sources: Sequence[Source], evidence: EvidenceReport) -> str | None:
@@ -108,57 +115,86 @@ def _normalized_excerpt(value: str) -> str:
     return " ".join(value.split()).casefold()
 
 
+def _normalize_marker_groups(answer: str) -> str:
+    """Expand Gemini's harmless ``[C1, C2]`` form without accepting prose."""
+    def expand(match: re.Match[str]) -> str:
+        markers = [item.strip().upper() for item in match.group(1).split(",")]
+        return " ".join(f"[{marker}]" for marker in markers)
+    return _MARKER_GROUP.sub(expand, answer)
+
+
+def _parse_payload(text: str) -> _SynthesisPayload:
+    try:
+        return _SynthesisPayload.model_validate_json(strip_json_fence(text.strip()))
+    except json.JSONDecodeError:
+        raise SynthesisError("The model returned invalid JSON.", "invalid_json") from None
+    except ValidationError:
+        raise SynthesisError("The model returned an invalid synthesis shape.", "invalid_schema") from None
+    except ValueError:
+        raise SynthesisError("The model returned invalid JSON.", "invalid_json") from None
+
+
 def synthesize_answer(
     request: ResearchRequest,
     sources: Sequence[Source],
     evidence: EvidenceReport,
     model: ModelProvider,
+    *,
+    repair: bool = False,
 ) -> str:
     """Generate and validate a Markdown answer whose citations resolve to sources."""
     source_map = {source.source_id: source for source in sources if source.source_id}
     if not source_map:
         raise SynthesisError("No retrieved sources are available for answer synthesis.")
+    prompt = _SYNTHESIS_PROMPT
+    if repair:
+        prompt += "\nThis is a repair attempt. Return only the JSON object, with one unique citation entry per marker and exact excerpts."
     try:
         response = model.generate(ModelRequest(
             messages=(
-                ModelMessage(role="system", content=_SYNTHESIS_PROMPT),
+                ModelMessage(role="system", content=prompt),
                 ModelMessage(role="user", content=_context(request, sources, evidence)),
             ),
             max_output_tokens=1200,
             response_format="json_object",
         ))
         if response.finish_reason == "length":
-            raise SynthesisError("The model stopped before completing the synthesized answer.")
-        payload = _SynthesisPayload.model_validate_json(strip_json_fence(response.text.strip()))
+            raise SynthesisError("The model stopped before completing the synthesized answer.", "truncated")
+        _LOG.warning(
+            "Synthesis response rejected/inspected: provider=%s model=%s repair=%s finish=%s chars=%d preview=%r",
+            response.provider, response.model, repair, response.finish_reason, len(response.text), response.text[:500],
+        )
+        payload = _parse_payload(response.text)
     except SynthesisError:
         raise
-    except (ModelProviderError, ValidationError, ValueError):
-        raise SynthesisError("The model returned an invalid synthesized answer.") from None
+    except ModelProviderError as error:
+        raise SynthesisError("The model returned an invalid synthesized answer.", f"provider_{error.code}") from None
 
     citations: dict[str, tuple[Source, int, str]] = {}
     for index, citation in enumerate(payload.citations, start=1):
         marker = citation.marker.upper()
         if not _CITATION_MARKER.fullmatch(marker):
-            raise SynthesisError("The synthesized answer contained duplicate or invalid citation markers.")
+            raise SynthesisError("The synthesized answer contained duplicate or invalid citation markers.", "invalid_marker")
         source = source_map.get(citation.source_id)
         if (
             source is None
             or not source.extracted_text
             or _normalized_excerpt(citation.excerpt) not in _normalized_excerpt(source.extracted_text)
         ):
-            raise SynthesisError("The synthesized answer cited an unavailable source or unsupported excerpt.")
+            raise SynthesisError("The synthesized answer cited an unavailable source or unsupported excerpt.", "unsupported_excerpt")
         normalized_excerpt = _normalized_excerpt(citation.excerpt)
         previous = citations.get(marker)
         if previous is not None:
             if previous[0].source_id != source.source_id or previous[2] != normalized_excerpt:
-                raise SynthesisError("The synthesized answer contained duplicate or invalid citation markers.")
+                raise SynthesisError("The synthesized answer contained duplicate or invalid citation markers.", "conflicting_duplicate_marker")
             continue
         citations[marker] = (source, index, normalized_excerpt)
 
-    markers = _MARKER.findall(payload.answer)
+    normalized_answer = _normalize_marker_groups(payload.answer)
+    markers = _MARKER.findall(normalized_answer)
     if not markers or any(marker.upper() not in citations for marker in markers):
-        raise SynthesisError("The synthesized answer contained an unverified citation marker.")
+        raise SynthesisError("The synthesized answer contained an unverified citation marker.", "missing_or_unverified_marker")
     return _MARKER.sub(
         lambda match: f"[Source {citations[match.group(1).upper()][1]}]({citations[match.group(1).upper()][0].url})",
-        payload.answer,
+        normalized_answer,
     )

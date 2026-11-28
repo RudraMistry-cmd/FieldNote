@@ -350,6 +350,7 @@ class ConfiguredResearchRunner:
             )
         answer = None
         synthesis_error = None
+        synthesis_error_code = None
         try:
             if deadline_exhausted or monotonic() - started >= settings.research_timeout_seconds:
                 details.append("Answer synthesis skipped because the research deadline was reached.")
@@ -360,7 +361,17 @@ class ConfiguredResearchRunner:
                 answer = synthesize_answer(request, sources, evidence, model)
         except SynthesisError as error:
             synthesis_error = str(error)
-            answer = fallback_answer(request, sources, evidence)
+            synthesis_error_code = error.code
+            if progress:
+                progress("synthesizing", f"Strict synthesis failed ({error.code}); attempting one bounded repair.", None, None)
+            try:
+                answer = synthesize_answer(request, sources, evidence, model, repair=True)
+                synthesis_error = None
+                synthesis_error_code = None
+            except SynthesisError as repair_error:
+                synthesis_error = f"{error} Repair attempt: {repair_error}"
+                synthesis_error_code = f"{error.code};repair_{repair_error.code}"
+                answer = fallback_answer(request, sources, evidence)
         if synthesis_error:
             details.append(f"Answer synthesis failed: {synthesis_error}")
         result_status = ResearchStatus.COMPLETED if answer and not details else ResearchStatus.PARTIAL
@@ -377,6 +388,7 @@ class ConfiguredResearchRunner:
                 searches=list(collection.search_debug), fetches=list(collection.fetch_debug),
                 budget_exhausted=collection.budget_exhausted,
                 retry_attempts=collection.retry_attempts,
+                synthesis_error_code=synthesis_error_code,
             ),
             evidence=evidence,
             error=result_error,

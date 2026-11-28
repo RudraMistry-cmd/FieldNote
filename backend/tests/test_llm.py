@@ -116,6 +116,33 @@ def test_ollama_json_generation_requests_reasoning_off(request_data):
     assert response.text == '{"tasks": []}'
 
 
+def test_google_json_generation_accepts_gemini_json_text(request_data):
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.params["key"] == "google-test-key"
+        payload = json.loads(request.content)
+        assert payload["generationConfig"]["responseMimeType"] == "application/json"
+        assert payload["contents"][0]["role"] == "user"
+        return httpx2.Response(200, json={
+            "candidates": [{
+                "content": {"parts": [{"text": "```json\n" + json.dumps({"answer": "ok"}) + "\n```"}]},
+                "finishReason": "STOP",
+            }],
+            "modelVersion": "gemini-test",
+        })
+
+    provider = get_configured_model_provider(
+        Settings(
+            _env_file=None, model_provider="google", model_name="gemini-test",
+            cloud_model_api_key="google-test-key", model_timeout_seconds=17,
+        ),
+        transport=httpx2.MockTransport(handler),
+    )
+    response = provider.generate(request_data.model_copy(update={"response_format": "json_object"}))
+    assert response.provider == "google"
+    assert response.finish_reason == "stop"
+    assert response.text.startswith("```json")
+
+
 def test_ollama_accepts_null_finish_reason_for_valid_text(request_data):
     def handler(_request: httpx2.Request) -> httpx2.Response:
         completion = _completion('{"tasks": []}')

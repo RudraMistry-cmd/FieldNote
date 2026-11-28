@@ -81,6 +81,63 @@ def test_synthesis_accepts_lowercase_citation_markers():
     assert "[Source 1](https://example.org/spec)" in answer
 
 
+def test_synthesis_accepts_gemini_style_fenced_json():
+    class FencedModel(SynthesisModel):
+        def generate(self, request: ModelRequest) -> ModelResponse:
+            return ModelResponse(
+                text="```json\n" + json.dumps({
+                    "answer": "The service supports signed requests. [c1]",
+                    "citations": [{"marker": "c1", "source_id": "src-spec", "excerpt": "The service supports signed requests."}],
+                }) + "\n```",
+                provider="google", model="gemini-test", finish_reason="stop",
+            )
+
+    answer = synthesize_answer(
+        ResearchRequest(question="Does it support signed requests?"),
+        [_source()], EvidenceReport(), FencedModel({}),
+    )
+    assert "[Source 1](https://example.org/spec)" in answer
+
+
+def test_synthesis_expands_gemini_comma_separated_marker_groups():
+    source = Source(
+        url="https://example.org/other", source_id="src-other", title="Other",
+        extracted_text="The service rejects unsigned requests.",
+    )
+    answer = synthesize_answer(
+        ResearchRequest(question="How does the service handle requests?"),
+        [_source(), source], EvidenceReport(), SynthesisModel({
+            "answer": "The service supports signed requests and rejects unsigned requests. [C1, C2]",
+            "citations": [
+                {"marker": "C1", "source_id": "src-spec", "excerpt": "The service supports signed requests."},
+                {"marker": "C2", "source_id": "src-other", "excerpt": "The service rejects unsigned requests."},
+            ],
+        }),
+    )
+    assert "[Source 1]" in answer and "[Source 2]" in answer
+
+
+def test_synthesis_repair_attempt_can_recover_strictly():
+    class RepairModel:
+        calls = 0
+
+        def generate(self, request: ModelRequest) -> ModelResponse:
+            self.calls += 1
+            if self.calls == 1:
+                return ModelResponse(text='{"answer":"Uncited"}', provider="google", model="gemini-test", finish_reason="stop")
+            return ModelResponse(text=json.dumps({
+                "answer": "The service supports signed requests. [C1]",
+                "citations": [{"marker": "C1", "source_id": "src-spec", "excerpt": "The service supports signed requests."}],
+            }), provider="google", model="gemini-test", finish_reason="stop")
+
+    model = RepairModel()
+    with pytest.raises(SynthesisError, match="invalid"):
+        synthesize_answer(ResearchRequest(question="Does it support signed requests?"), [_source()], EvidenceReport(), model)
+    answer = synthesize_answer(ResearchRequest(question="Does it support signed requests?"), [_source()], EvidenceReport(), model, repair=True)
+    assert model.calls == 2
+    assert "[Source 1]" in answer
+
+
 def test_synthesis_deduplicates_repeated_identical_citations():
     source = _source()
     model = SynthesisModel({
