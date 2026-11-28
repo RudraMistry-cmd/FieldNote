@@ -1,4 +1,7 @@
 from collections.abc import Iterator
+from pathlib import Path
+from time import monotonic
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -7,9 +10,28 @@ from fastapi.testclient import TestClient
 from app.api.routes.research import get_research_job_service
 from app.main import app
 from app.models import ResearchRequest, ResearchResult, ResearchStatus, Source
-from app.services.research_jobs import ResearchJobService
+from app.services.research_jobs import PersistentResearchJobStore, ResearchJobService
 
 client = TestClient(app)
+_TERMINAL_STATUSES = {
+    ResearchStatus.COMPLETED,
+    ResearchStatus.PARTIAL,
+    ResearchStatus.FAILED,
+    ResearchStatus.CANCELLED,
+}
+
+
+def wait_for_terminal_job(job_id: str, *, timeout_seconds: float = 5.0) -> dict[str, Any]:
+    deadline = monotonic() + timeout_seconds
+    while True:
+        response = client.get(f"/research/{job_id}")
+        assert response.status_code == 200
+        body = response.json()
+        status = body["status"]
+        if status in _TERMINAL_STATUSES:
+            return body
+        if monotonic() >= deadline:
+            pytest.fail(f"Job {job_id} did not reach a terminal state within {timeout_seconds}s (last status: {status}).")
 
 
 class CollectionRunner:
@@ -22,8 +44,11 @@ class CollectionRunner:
 
 
 @pytest.fixture(autouse=True)
-def isolated_job_service() -> Iterator[ResearchJobService]:
-    service = ResearchJobService(runner=CollectionRunner())
+def isolated_job_service(tmp_path: Path) -> Iterator[ResearchJobService]:
+    service = ResearchJobService(
+        store=PersistentResearchJobStore(tmp_path / "jobs.sqlite3"),
+        runner=CollectionRunner(),
+    )
     app.dependency_overrides[get_research_job_service] = lambda: service
     try:
         yield service
@@ -41,7 +66,7 @@ def test_create_research_job_returns_id_and_status() -> None:
     body = response.json()
     assert set(body) == {"job_id", "status"}
     assert UUID(body["job_id"])
-    assert body["status"] == "queued"
+    assert body["status"] in {ResearchStatus.QUEUED, ResearchStatus.RUNNING}
 
 
 def test_get_research_job_returns_the_collected_source() -> None:
@@ -50,10 +75,7 @@ def test_get_research_job_returns_the_collected_source() -> None:
         json={"question": "How does local AI differ from cloud AI?"},
     ).json()
 
-    response = client.get(f"/research/{created['job_id']}")
-
-    assert response.status_code == 200
-    body = response.json()
+    body = wait_for_terminal_job(created["job_id"])
     assert body["job_id"] == created["job_id"]
     assert body["status"] == "partial"
     assert body["error"] == "Source text is available."
@@ -111,12 +133,10 @@ def test_research_jobs_remain_isolated() -> None:
 
     assert first["job_id"] != second["job_id"]
 
-    first_response = client.get(f"/research/{first['job_id']}")
-    second_response = client.get(f"/research/{second['job_id']}")
+    first_job = wait_for_terminal_job(first["job_id"])
+    second_job = wait_for_terminal_job(second["job_id"])
 
-    assert first_response.status_code == 200
-    assert second_response.status_code == 200
-    assert first_response.json()["job_id"] == first["job_id"]
-    assert second_response.json()["job_id"] == second["job_id"]
-    assert first_response.json()["result"]["sources"][0]["title"] == "First question?"
-    assert second_response.json()["result"]["sources"][0]["title"] == "Second question?"
+    assert first_job["job_id"] == first["job_id"]
+    assert second_job["job_id"] == second["job_id"]
+    assert first_job["result"]["sources"][0]["title"] == "First question?"
+    assert second_job["result"]["sources"][0]["title"] == "Second question?"
