@@ -264,7 +264,7 @@ function App() {
   const [theme, setTheme] = useState(currentTheme)
   const [history, setHistory] = useState(readHistory)
   const [sidebar, setSidebar] = useState(true)
-  const [sidebarWidth, setSidebarWidth] = useState(256)
+  const [sidebarWidth, setSidebarWidth] = useState(() => Math.min(380, Math.max(280, Math.round(window.innerWidth * 0.32))))
   const [dialog, setDialog] = useState<"navigation" | "settings" | "model-settings" | null>(null)
   const [health, setHealth] = useState<Health>("checking")
   const [question, setQuestion] = useState("")
@@ -282,8 +282,12 @@ function App() {
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     const move = (moveEvent: globalThis.PointerEvent) => {
-      const max = Math.min(380, Math.max(256, window.innerWidth * 0.32))
-      setSidebarWidth(Math.round(Math.min(max, Math.max(220, moveEvent.clientX))))
+      const max = Math.min(380, Math.max(280, window.innerWidth * 0.32))
+      if (moveEvent.clientX < 280) {
+        setSidebar(false)
+        return
+      }
+      setSidebarWidth(Math.round(Math.min(max, Math.max(280, moveEvent.clientX))))
     }
     const stop = () => {
       document.removeEventListener("pointermove", move)
@@ -496,9 +500,12 @@ function App() {
               </div>
               <Sidebar {...navigation} />
               <div className="sidebar-resize-handle" role="separator" aria-label="Resize sidebar" aria-orientation="vertical"
-                aria-valuemin={220} aria-valuemax={380} aria-valuenow={sidebarWidth} tabIndex={0} onPointerDown={resizeSidebar}
+                aria-valuemin={280} aria-valuemax={380} aria-valuenow={sidebarWidth} tabIndex={0} onPointerDown={resizeSidebar}
                 onKeyDown={(event) => {
-                  if (event.key === "ArrowLeft") setSidebarWidth((width) => Math.max(220, width - 16))
+                  if (event.key === "ArrowLeft") setSidebarWidth((width) => {
+                    if (width <= 280) { setSidebar(false); return width }
+                    return Math.max(280, width - 16)
+                  })
                   if (event.key === "ArrowRight") setSidebarWidth((width) => Math.min(380, width + 16))
                 }} />
             </> : <CollapsedRail busy={sending} newResearch={navigation.newResearch} openSearch={focusResearchSearch}
