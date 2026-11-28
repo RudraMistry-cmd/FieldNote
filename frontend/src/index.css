@@ -150,6 +150,8 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 .history-search:focus-within { background: var(--rail-hover); outline: 2px solid var(--focus); outline-offset: 2px; }
 .history-search input { min-width: 0; width: 100%; padding-block: var(--s2); background: transparent; color: var(--rail-ink); border: 0; outline: none; font-size: .82rem; }
 .history-search input::placeholder { color: var(--rail-muted); opacity: 1; }
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .history-search { border-block-end: 1px solid var(--rail-line); border-radius: 0; }
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .history-search:focus-within { outline: none; border-block-end-color: var(--focus); }
 .history-item { text-align: start; width: 100%; padding: var(--s1) var(--s2); font-size: .78rem; font-weight: 600; min-height: 38px; }
 .history-row { position: relative; display: flex; align-items: stretch; }
 .history-row .history-item { flex: 1; min-width: 0; }
