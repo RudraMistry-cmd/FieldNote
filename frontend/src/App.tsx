@@ -246,6 +246,7 @@ function App() {
   const [health, setHealth] = useState<Health>("checking")
   const [question, setQuestion] = useState("")
   const [readingLevel, setReadingLevel] = useState<ReadingLevel>("as-written")
+  const [optionsOpen, setOptionsOpen] = useState(false)
   const [sending, setSending] = useState(false)
   const [submissionError, setSubmissionError] = useState<string | null>(null)
   const [active, setActive] = useState<ResearchSession | null>(null)
@@ -506,18 +507,29 @@ function App() {
                         }}
                         required readOnly={sending} rows={4} />
                     </div>
-                    <details className="research-options">
-                      <summary><SlidersHorizontal aria-hidden="true" size={16} /> Research options <span>{readingLevels[readingLevel].label}</span><ChevronDown aria-hidden="true" size={15} /></summary>
-                      <div className="options-reveal"><div className="options-body">
-                        <label htmlFor="reading-level">Understanding level</label>
-                        <select id="reading-level" value={readingLevel} disabled={sending}
-                          onChange={(event) => setReadingLevel(event.target.value as ReadingLevel)}>
-                          {Object.entries(readingLevels).map(([value, item]) => <option value={value} key={value}>{item.label}</option>)}
-                        </select>
-                        <p>{readingLevels[readingLevel].instruction || "Send the question exactly as written."}</p>
-                        <Button className="composer-settings" onClick={() => setDialog("model-settings")}><Settings2 aria-hidden="true" size={16} /> Model settings</Button>
-                      </div></div>
-                    </details>
+                    <div className="research-options">
+                      <button type="button" className="research-options-trigger" aria-expanded={optionsOpen} aria-controls="research-options-content"
+                        onClick={() => setOptionsOpen((open) => !open)}>
+                        <SlidersHorizontal aria-hidden="true" size={16} /> Research options <span>{readingLevels[readingLevel].label}</span>
+                        <ChevronDown aria-hidden="true" size={15} />
+                      </button>
+                      <AnimatePresence initial={false}>
+                        {optionsOpen ? (
+                          <motion.div key="research-options-content" id="research-options-content" className="options-reveal"
+                            initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
+                            <div className="options-body">
+                              <label htmlFor="reading-level">Understanding level</label>
+                              <select id="reading-level" value={readingLevel} disabled={sending}
+                                onChange={(event) => setReadingLevel(event.target.value as ReadingLevel)}>
+                                {Object.entries(readingLevels).map(([value, item]) => <option value={value} key={value}>{item.label}</option>)}
+                              </select>
+                              <p>{readingLevels[readingLevel].instruction || "Send the question exactly as written."}</p>
+                              <Button className="composer-settings" onClick={() => setDialog("model-settings")}><Settings2 aria-hidden="true" size={16} /> Model settings</Button>
+                            </div>
+                          </motion.div>
+                        ) : null}
+                      </AnimatePresence>
+                    </div>
                     <div className="composer-actions">
                       <span className="keyboard-hint" aria-hidden="true"><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"}</kbd><kbd>↵</kbd></span>
                       <Button variant="primary" type="submit" aria-keyshortcuts="Control+Enter Meta+Enter" disabled={!question.trim() || sending}>
