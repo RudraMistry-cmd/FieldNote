@@ -7,7 +7,7 @@ This roadmap maps existing work to the original authorization order and proposes
 | Phase and objective | Scope and likely owner | Prerequisites | Test and exit criteria | Risk or status |
 | --- | --- | --- | --- | --- |
 | 1 Scaffold and dev workflow | F01. Backend pyproject, frontend package/Vite, ignore rules and setup. | Existing Git checkout. | Start and health check from clean Windows setup and build frontend. | Present. Lock and clean installation still need proof. |
-| 2 Shared domain and settings | F02. models/, core/config.py and safe .env.example. | 1. | Validate normalized and invalid payloads. Redact credential errors. | Present. Long and hostile input bound needs review. |
+| 2 Durable platform and recovery | F19. storage/, services/research_jobs.py, models/research.py and local configuration. | 1. | SQLite migration, durable job/progress/result state, recovery, pause/resume/cancel, revision protection and isolated persistence tests. | Implemented in the authorized Phase 2 increment. Multi-process leases and durable budgets remain later hardening. |
 | 3 Job lifecycle | F03. services/research_jobs.py and test_research_jobs.py. | 2. | Assert state, identifiers, timestamps, terminal results and duplicate-dispatch safety. | Present in memory. |
 | 4 Search contract and adapters | F04. search/, settings and provider fixtures. | 2. | Mock success, malformed result, timeout, 429 and credential handling; smoke configured adapter. | Present. Tavily smoke succeeded; ranked keyless candidates need a decision. |
 | 5 Public retrieval | F05. web/fetch.py, extract.py and tests. | 4. | Test validated hops, robots, errors, limits and HTML extraction. Verify real permitted HTML. | Present; shared origin limits and DNS deadlines need tightening. |

@@ -15,8 +15,11 @@ foundation.
 - Node.js 20.19+ (20.x) or 22.12+ (22.x and newer)
 - npm (included with Node.js)
 
-No Docker, database, or paid infrastructure is required. DuckDuckGo search
-requires no key; Tavily is optional and requires a Tavily API key.
+No Docker, external database, or paid infrastructure is required. DuckDuckGo
+search requires no key; Tavily is optional and requires a Tavily API key.
+Research jobs are stored in a local SQLite database using WAL mode. The
+default file is `.research-jobs.sqlite3` (ignored by Git); override it with
+`WRA_RESEARCH_DATABASE_PATH` when needed.
 
 ## Project Structure
 
@@ -174,9 +177,11 @@ Fieldnote submits questions with `POST /research` and reads job status and
 results with `GET /research/{job_id}`. Submission returns a queued job ID
 while the backend runs the research. Fieldnote polls while the job is queued
 or running. Select a research model in Fieldnote Settings before submitting.
-Submitted questions and job IDs are saved in the current browser. Jobs
-themselves live in backend memory, so restarting the backend makes old job
-results unavailable.
+Submitted questions and job IDs are saved in the current browser. Jobs are
+persisted in the backend SQLite database, so restarting the backend keeps job
+history, progress, results and failure explanations. Queued work remains
+queued after restart; interrupted running work becomes an explicit failed or
+partial result rather than silently resetting its budget.
 
 ## Build the Frontend
 
@@ -212,6 +217,7 @@ a populated `.env` file.
 | `WRA_ENVIRONMENT` | `development` | One of `development`, `testing`, or `production`. |
 | `WRA_HOST` | `127.0.0.1` | Backend bind host. |
 | `WRA_PORT` | `8000` | Backend port, from 1 to 65535. |
+| `WRA_RESEARCH_DATABASE_PATH` | `.research-jobs.sqlite3` | Local SQLite path for durable research jobs. |
 | `WRA_SEARCH_PROVIDER` | `duckduckgo` | Active search provider: `duckduckgo` or `tavily`. |
 | `TAVILY_API_KEY` | unset | Tavily Search API key; required only when Tavily is selected. |
 | `WRA_MODEL_PROVIDER` | unset | Select `ollama`, `openai`, `anthropic`, `google`, or `openai-compatible` to enable text generation. |

@@ -41,7 +41,7 @@ def test_research_request_rejects_blank_questions(question: str) -> None:
 
 
 def test_research_status_accepts_lifecycle_values() -> None:
-    expected = {"queued", "running", "completed", "failed", "partial"}
+    expected = {"queued", "running", "completed", "failed", "partial", "paused", "cancelled"}
     assert {status.value for status in ResearchStatus} == expected
 
     for value in expected:
@@ -50,10 +50,10 @@ def test_research_status_accepts_lifecycle_values() -> None:
 
 def test_research_status_rejects_unknown_value() -> None:
     with pytest.raises(ValueError):
-        ResearchStatus("paused")
+        ResearchStatus("unknown")
 
     with pytest.raises(ValidationError):
-        ResearchResult(status="paused")
+        ResearchResult(status="unknown")
 
 
 def test_source_accepts_valid_url_and_defaults() -> None:

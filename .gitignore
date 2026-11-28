@@ -37,6 +37,7 @@ build/
 .model-settings-*.tmp
 .research-jobs.json
 .research-jobs-*.tmp
+.research-jobs.sqlite3*
 
 # Editors and operating system files
 .vscode/

@@ -1,13 +1,9 @@
-import json
 import logging
 from datetime import UTC, datetime
-from pathlib import Path
-from tempfile import NamedTemporaryFile
 from threading import Lock
 from typing import Protocol
 from uuid import UUID, uuid4
 
-from app.core.config import RESEARCH_JOBS_FILE
 from app.execution import ConfiguredResearchRunner
 
 from app.models.research import (
@@ -17,8 +13,17 @@ from app.models.research import (
     ResearchResult,
     ResearchStatus,
 )
+from app.storage import ResearchJobConflictError, SqliteResearchJobStore
 
 _LOG = logging.getLogger(__name__)
+
+
+class _ResearchPaused(Exception):
+    """Internal signal that a runner must stop at its next progress checkpoint."""
+
+
+class _ResearchCancelled(Exception):
+    """Internal signal that a runner must stop at its next progress checkpoint."""
 
 
 class ResearchJobNotFoundError(LookupError):
@@ -39,6 +44,9 @@ class ResearchJobStore(Protocol):
         ...
 
     def replace(self, job: ResearchJob) -> None:
+        ...
+
+    def compare_and_set(self, job: ResearchJob, expected_revision: int) -> None:
         ...
 
     def remove(self, job_id: UUID) -> None:
@@ -65,7 +73,17 @@ class InMemoryResearchJobStore:
     def replace(self, job: ResearchJob) -> None:
         if job.job_id not in self._jobs:
             raise ResearchJobNotFoundError(job.job_id)
+        if job.revision < self._jobs[job.job_id].revision:
+            raise ResearchJobConflictError(f"Research job '{job.job_id}' has an obsolete revision.")
         self._jobs[job.job_id] = job
+
+    def compare_and_set(self, job: ResearchJob, expected_revision: int) -> None:
+        current = self._jobs.get(job.job_id)
+        if current is None:
+            raise ResearchJobNotFoundError(job.job_id)
+        if current.revision != expected_revision:
+            raise ResearchJobConflictError(f"Research job '{job.job_id}' changed while it was being updated.")
+        self.replace(job)
 
     def remove(self, job_id: UUID) -> None:
         if self._jobs.pop(job_id, None) is None:
@@ -78,70 +96,8 @@ class InMemoryResearchJobStore:
         self._jobs.clear()
 
 
-class PersistentResearchJobStore:
-    """Atomic JSON-backed job storage for the local research workspace."""
-
-    def __init__(self, path: Path = RESEARCH_JOBS_FILE) -> None:
-        self._path = path
-        self._lock = Lock()
-        self._jobs: dict[UUID, ResearchJob] = {}
-        self._load()
-
-    def _load(self) -> None:
-        try:
-            payload = json.loads(self._path.read_text(encoding="utf-8"))
-            records = payload if isinstance(payload, list) else []
-            for item in records:
-                try:
-                    job = ResearchJob.model_validate(item)
-                except Exception:
-                    continue
-                self._jobs[job.job_id] = job
-        except FileNotFoundError:
-            return
-        except (OSError, json.JSONDecodeError):
-            _LOG.warning("Could not load persisted research jobs; starting with an empty store.")
-
-    def _persist_locked(self) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        temporary: Path | None = None
-        try:
-            with NamedTemporaryFile(mode="w", encoding="utf-8", dir=self._path.parent, prefix=".research-jobs-", suffix=".tmp", delete=False) as stream:
-                temporary = Path(stream.name)
-                json.dump([job.model_dump(mode="json") for job in self._jobs.values()], stream, ensure_ascii=False, separators=(",", ":"))
-            temporary.replace(self._path)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
-
-    def add(self, job: ResearchJob) -> None:
-        with self._lock:
-            if job.job_id in self._jobs:
-                raise ValueError(f"Research job '{job.job_id}' already exists")
-            self._jobs[job.job_id] = job
-            self._persist_locked()
-
-    def get(self, job_id: UUID) -> ResearchJob | None:
-        with self._lock:
-            return self._jobs.get(job_id)
-
-    def replace(self, job: ResearchJob) -> None:
-        with self._lock:
-            if job.job_id not in self._jobs:
-                raise ResearchJobNotFoundError(job.job_id)
-            self._jobs[job.job_id] = job
-            self._persist_locked()
-
-    def remove(self, job_id: UUID) -> None:
-        with self._lock:
-            if self._jobs.pop(job_id, None) is None:
-                raise ResearchJobNotFoundError(job_id)
-            self._persist_locked()
-
-    def list(self, limit: int = 50, include_archived: bool = False) -> list[ResearchJob]:
-        with self._lock:
-            jobs = reversed(list(self._jobs.values()))
-            return [job for job in jobs if include_archived or not job.archived][:limit]
+class PersistentResearchJobStore(SqliteResearchJobStore):
+    """Backward-compatible name for the SQLite research job repository."""
 
 
 class ResearchRunner(Protocol):
@@ -159,12 +115,21 @@ class ResearchJobService:
         store: ResearchJobStore | None = None,
         runner: ResearchRunner | None = None,
     ) -> None:
-        self._store = store if store is not None else InMemoryResearchJobStore()
+        self._store = store if store is not None else PersistentResearchJobStore()
         self._runner = runner if runner is not None else ConfiguredResearchRunner()
         self._start_lock = Lock()
 
-    def create_job(self, request: ResearchRequest) -> ResearchJob:
-        job = ResearchJob(job_id=uuid4(), request=request)
+    def _commit(self, current: ResearchJob, **updates: object) -> ResearchJob:
+        updated = current.model_copy(update={
+            **updates,
+            "revision": current.revision + 1,
+            "updated_at": datetime.now(UTC),
+        })
+        self._store.compare_and_set(updated, current.revision)
+        return updated
+
+    def create_job(self, request: ResearchRequest, parent_job_id: UUID | None = None) -> ResearchJob:
+        job = ResearchJob(job_id=uuid4(), request=request, parent_job_id=parent_job_id)
         self._store.add(job)
         return job
 
@@ -179,21 +144,15 @@ class ResearchJobService:
 
     def rename_job(self, job_id: UUID, task_name: str) -> ResearchJob:
         job = self.get_job(job_id)
-        updated = job.model_copy(update={"task_name": task_name.strip(), "updated_at": datetime.now(UTC)})
-        self._store.replace(updated)
-        return updated
+        return self._commit(job, task_name=task_name.strip())
 
     def archive_job(self, job_id: UUID) -> ResearchJob:
         job = self.get_job(job_id)
-        updated = job.model_copy(update={"archived": True, "updated_at": datetime.now(UTC)})
-        self._store.replace(updated)
-        return updated
+        return self._commit(job, archived=True)
 
     def restore_job(self, job_id: UUID) -> ResearchJob:
         job = self.get_job(job_id)
-        updated = job.model_copy(update={"archived": False, "updated_at": datetime.now(UTC)})
-        self._store.replace(updated)
-        return updated
+        return self._commit(job, archived=False)
 
     def delete_job(self, job_id: UUID) -> None:
         self._store.remove(job_id)
@@ -203,17 +162,21 @@ class ResearchJobService:
             job = self.get_job(job_id)
             if job.status is not ResearchStatus.QUEUED:
                 return job
-            running_job = job.model_copy(update={
-                "status": ResearchStatus.RUNNING,
-                "updated_at": datetime.now(UTC),
-                "progress": ResearchProgress(
-                    stage="starting", message="Starting research.", completed_steps=0,
-                ),
-            })
-            self._store.replace(running_job)
+            try:
+                running_job = self._commit(
+                    job,
+                    status=ResearchStatus.RUNNING,
+                    progress=ResearchProgress(stage="starting", message="Starting research.", completed_steps=0),
+                )
+            except ResearchJobConflictError:
+                return self.get_job(job_id)
 
         def report(stage: str, message: str, query: str | None = None, url: str | None = None) -> None:
             current = self.get_job(job_id)
+            if current.status is ResearchStatus.CANCELLED:
+                raise _ResearchCancelled
+            if current.status is ResearchStatus.PAUSED:
+                raise _ResearchPaused
             previous = current.progress
             event = {
                 "stage": stage, "message": message, "query": query, "url": url,
@@ -226,49 +189,79 @@ class ResearchJobService:
                 total_steps=previous.total_steps,
                 events=events,
             )
-            update = {"progress": progress, "updated_at": datetime.now(UTC)}
+            update: dict[str, object] = {"progress": progress}
             prefix = "Research plan created: "
             if stage == "planning" and message.startswith(prefix) and message.endswith("."):
                 title = message[len(prefix):-1].strip()
                 if title:
                     update["task_name"] = title
-            self._store.replace(current.model_copy(update=update))
+            self._commit(current, **update)
 
         try:
             if hasattr(self._runner, "run_with_progress"):
                 result = self._runner.run_with_progress(running_job.request, report)  # type: ignore[attr-defined]
             else:
                 result = self._runner.run(running_job.request)
+        except (_ResearchPaused, _ResearchCancelled):
+            return self.get_job(job_id)
         except Exception as exc:
             _LOG.error("Research runner failed unexpectedly (%s).", type(exc).__name__)
-            failed_job = self.get_job(job_id).model_copy(
-                update={
-                    "status": ResearchStatus.FAILED,
-                    "error": "Research stopped because of an unexpected backend error.",
-                    "progress": self.get_job(job_id).progress.model_copy(update={
-                        "stage": "failed", "message": "Research stopped unexpectedly.",
-                    }),
-                    "updated_at": datetime.now(UTC),
-                }
+            current = self.get_job(job_id)
+            failed_job = self._commit(
+                current,
+                status=ResearchStatus.FAILED,
+                error="Research stopped because of an unexpected backend error.",
+                progress=current.progress.model_copy(update={
+                    "stage": "failed", "message": "Research stopped unexpectedly.",
+                }),
             )
-            self._store.replace(failed_job)
             return failed_job
 
-        finished_job = self.get_job(job_id).model_copy(
-            update={
-                "status": result.status,
-                "task_name": result.task_name,
-                "result": result,
-                "error": result.error,
-                "progress": self.get_job(job_id).progress.model_copy(update={
-                    "stage": "completed" if result.status is ResearchStatus.COMPLETED else result.status.value,
-                    "message": "Research completed." if result.status is ResearchStatus.COMPLETED else (result.error or "Research finished with limitations."),
-                }),
-                "updated_at": datetime.now(UTC),
-            }
+        current = self.get_job(job_id)
+        if current.status in {ResearchStatus.CANCELLED, ResearchStatus.PAUSED}:
+            return current
+        finished_job = self._commit(
+            current,
+            status=result.status,
+            task_name=result.task_name,
+            result=result,
+            error=result.error,
+            progress=current.progress.model_copy(update={
+                "stage": "completed" if result.status is ResearchStatus.COMPLETED else result.status.value,
+                "message": "Research completed." if result.status is ResearchStatus.COMPLETED else (result.error or "Research finished with limitations."),
+            }),
         )
-        self._store.replace(finished_job)
         return finished_job
+
+    def pause_job(self, job_id: UUID) -> ResearchJob:
+        job = self.get_job(job_id)
+        if job.status not in {ResearchStatus.QUEUED, ResearchStatus.RUNNING}:
+            return job
+        return self._commit(job, status=ResearchStatus.PAUSED, progress=job.progress.model_copy(update={
+            "stage": "paused", "message": "Research is paused.",
+        }))
+
+    def resume_job(self, job_id: UUID) -> ResearchJob:
+        job = self.get_job(job_id)
+        if job.status is not ResearchStatus.PAUSED:
+            return job
+        return self._commit(job, status=ResearchStatus.QUEUED, progress=job.progress.model_copy(update={
+            "stage": "queued", "message": "Research is ready to resume.",
+        }))
+
+    def cancel_job(self, job_id: UUID) -> ResearchJob:
+        job = self.get_job(job_id)
+        if job.status in {ResearchStatus.COMPLETED, ResearchStatus.PARTIAL, ResearchStatus.FAILED, ResearchStatus.CANCELLED}:
+            return job
+        return self._commit(job, status=ResearchStatus.CANCELLED, error="Research was cancelled.", progress=job.progress.model_copy(update={
+            "stage": "cancelled", "message": "Research was cancelled.",
+        }))
+
+    def continue_job(self, job_id: UUID) -> ResearchJob:
+        source = self.get_job(job_id)
+        if source.status not in {ResearchStatus.COMPLETED, ResearchStatus.PARTIAL, ResearchStatus.FAILED, ResearchStatus.CANCELLED}:
+            raise ValueError("Only a terminal research job can be continued.")
+        return self.create_job(source.request, parent_job_id=source.job_id)
 
     def submit_job(self, request: ResearchRequest) -> ResearchJob:
         job = self.create_job(request)

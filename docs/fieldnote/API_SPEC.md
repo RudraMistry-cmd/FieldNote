@@ -2,7 +2,7 @@
 
 ## Current compatibility surface
 
-FastAPI exposes GET /health, POST /research (201), GET /research/{job_id}, GET /research?limit=N and loopback settings routes. The legacy request contains a question. States are queued, running, completed, partial and failed. Current progress is a bounded in-memory snapshot. The frontend uses its /api proxy. Python app.toolkit.research runs synchronously through the same job service. Preserve these clients during migration and update the meaning of evidence statuses in a versioned report or explicit contract change.
+FastAPI exposes GET /health, POST /research (201), GET /research/{job_id}, GET /research?limit=N and loopback settings routes. The legacy request contains a question. States are queued, running, completed, partial, failed, paused and cancelled. Progress and bounded events are persisted in the local SQLite job repository. The frontend uses its /api proxy. Python app.toolkit.research runs synchronously through the same job service. Preserve these clients during migration and update the meaning of evidence statuses in a versioned report or explicit contract change.
 
 ## Proposed v1 contracts
 
@@ -41,7 +41,7 @@ In a relationship query, `effective_at` selects the asserted real-world interval
 | cancelling | cancelled |
 | completed, partial, failed, cancelled | terminal; continue separately |
 
-Pause and cancel are durable requests. Recovered running leases may be requeued by scheduler, preserving attempt identity and irreversible receipts. If work completed before pause committed, return the terminal snapshot. On cancellation, expose already committed evidence under policy. A status change and associated event append belong to one transaction.
+Pause and cancel are durable service-level requests in Phase 2. A paused job stops at its next progress checkpoint and can be resumed to queued state; cancellation is terminal and wins over late worker output. Recovered running work is marked failed or partial with an explicit recovery explanation, preserving any committed result. Continuing a terminal job creates a new linked run. A status change and associated event append belong to one transaction.
 
 ## Consumers and extensions
 

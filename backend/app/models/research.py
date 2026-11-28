@@ -15,6 +15,8 @@ class ResearchStatus(str, Enum):
     COMPLETED = "completed"
     FAILED = "failed"
     PARTIAL = "partial"
+    PAUSED = "paused"
+    CANCELLED = "cancelled"
 
 
 class ResearchRequest(BaseModel):
@@ -118,11 +120,13 @@ class ResearchJob(BaseModel):
 
     job_id: UUID
     request: ResearchRequest
+    parent_job_id: UUID | None = None
     task_name: str | None = Field(default=None, min_length=3, max_length=80)
     archived: bool = False
     status: ResearchStatus = ResearchStatus.QUEUED
     result: ResearchResult | None = None
     error: str | None = None
     progress: ResearchProgress = Field(default_factory=ResearchProgress)
+    revision: int = Field(default=0, ge=0)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
