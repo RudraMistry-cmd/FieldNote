@@ -237,11 +237,12 @@ function Sidebar({ history, active, busy, newResearch, open, settings, rename, a
   )
 }
 
-function CollapsedRail({ busy, newResearch, openSearch, openArchives, expand }: {
+function CollapsedRail({ busy, newResearch, openSearch, openArchives, settings, expand }: {
   busy: boolean
   newResearch: () => void
   openSearch: () => void
   openArchives: () => void
+  settings: () => void
   expand: () => void
 }) {
   return (
@@ -253,6 +254,7 @@ function CollapsedRail({ busy, newResearch, openSearch, openArchives, expand }: 
       <Button variant="icon" aria-label="New research" title="New research" disabled={busy} onClick={newResearch}><Plus aria-hidden="true" size={19} /></Button>
       <Button variant="icon" aria-label="Search research history" title="Search research history" onClick={openSearch}><Search aria-hidden="true" size={19} /></Button>
       <Button variant="icon" aria-label="Open archives" title="Open archives" onClick={openArchives}><Archive aria-hidden="true" size={19} /></Button>
+      <div className="collapsed-rail-footer"><Button variant="icon" aria-label="Settings" title="Settings" onClick={settings}><Settings2 aria-hidden="true" size={19} /></Button></div>
     </div>
   )
 }
@@ -278,6 +280,7 @@ function App() {
   const [taskActionError, setTaskActionError] = useState("")
   function resizeSidebar(event: PointerEvent<HTMLDivElement>) {
     event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
     const move = (moveEvent: globalThis.PointerEvent) => {
       const max = Math.min(380, Math.max(256, window.innerWidth * 0.32))
       setSidebarWidth(Math.round(Math.min(max, Math.max(220, moveEvent.clientX))))
@@ -481,7 +484,7 @@ function App() {
       <a className="skip-link" href="#workspace">Skip to workspace</a>
       <div className="app-shell">
         <motion.aside className={`desktop-sidebar${sidebar ? "" : " desktop-sidebar--collapsed"}`} aria-label="Research sidebar" id="desktop-sidebar"
-          animate={{ inlineSize: sidebar ? sidebarWidth : 64, opacity: 1 }} initial={false}>
+          animate={{ width: sidebar ? sidebarWidth : 64, opacity: 1 }} initial={false}>
           <div className="sidebar-inner">
             {sidebar ? <>
               <div className="rail-top">
@@ -499,7 +502,7 @@ function App() {
                   if (event.key === "ArrowRight") setSidebarWidth((width) => Math.min(380, width + 16))
                 }} />
             </> : <CollapsedRail busy={sending} newResearch={navigation.newResearch} openSearch={focusResearchSearch}
-              openArchives={openArchivesQuick} expand={() => setSidebar(true)} />}
+              openArchives={openArchivesQuick} settings={navigation.settings} expand={() => setSidebar(true)} />}
           </div>
         </motion.aside>
         <div className="workspace-shell">
