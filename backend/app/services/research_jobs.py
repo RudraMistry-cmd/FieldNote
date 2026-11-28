@@ -55,6 +55,9 @@ class ResearchJobStore(Protocol):
     def list(self, limit: int = 50, include_archived: bool = False) -> list[ResearchJob]:
         ...
 
+    def list_queued(self, limit: int = 50) -> list[ResearchJob]:
+        ...
+
 
 class InMemoryResearchJobStore:
     """Process-local research job storage."""
@@ -91,6 +94,9 @@ class InMemoryResearchJobStore:
 
     def list(self, limit: int = 50, include_archived: bool = False) -> list[ResearchJob]:
         return [job for job in reversed(list(self._jobs.values())) if include_archived or not job.archived][:limit]
+
+    def list_queued(self, limit: int = 50) -> list[ResearchJob]:
+        return [job for job in self._jobs.values() if job.status is ResearchStatus.QUEUED and not job.archived][:limit]
 
     def clear(self) -> None:
         self._jobs.clear()
@@ -141,6 +147,9 @@ class ResearchJobService:
 
     def list_jobs(self, limit: int = 50, include_archived: bool = False) -> list[ResearchJob]:
         return self._store.list(limit, include_archived)
+
+    def list_queued_jobs(self, limit: int = 50) -> list[ResearchJob]:
+        return self._store.list_queued(limit)
 
     def rename_job(self, job_id: UUID, task_name: str) -> ResearchJob:
         job = self.get_job(job_id)
@@ -294,7 +303,7 @@ class ResearchJobWorker:
     def _run(self) -> None:
         while not self._stop.is_set():
             try:
-                queued = [job for job in self._service.list_jobs(limit=16) if job.status is ResearchStatus.QUEUED]
+                queued = self._service.list_queued_jobs(limit=16)
                 for job in queued:
                     if self._stop.is_set():
                         return

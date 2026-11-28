@@ -1,6 +1,7 @@
 from pathlib import Path
 import sqlite3
 from threading import Event, Thread
+from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
@@ -11,6 +12,7 @@ from app.services.research_jobs import (
     PersistentResearchJobStore,
     ResearchJobConflictError,
     ResearchJobService,
+    ResearchJobWorker,
 )
 
 
@@ -74,6 +76,52 @@ def test_recovery_marks_interrupted_work_and_is_idempotent(tmp_path: Path) -> No
     assert restored.error and "interrupted" in restored.error
     assert restored.progress.stage == "recovered"
     assert restored.revision == 1
+
+
+def test_queued_job_survives_store_reinstantiation(tmp_path: Path) -> None:
+    path = tmp_path / "jobs.sqlite3"
+    first = PersistentResearchJobStore(path)
+    job = ResearchJob(job_id=uuid4(), request=request(), status=ResearchStatus.QUEUED)
+    first.add(job)
+
+    reopened = PersistentResearchJobStore(path)
+    restored = reopened.get(job.job_id)
+    assert restored is not None
+    assert restored.status is ResearchStatus.QUEUED
+    assert restored.revision == job.revision
+    assert reopened.recover_interrupted_jobs() == 0
+
+
+def test_worker_executes_queued_job_after_sqlite_reinstantiation(tmp_path: Path) -> None:
+    path = tmp_path / "jobs.sqlite3"
+    first = ResearchJobService(store=PersistentResearchJobStore(path))
+    created = first.create_job(request("Execute after restart"))
+    completed = Event()
+
+    class Runner:
+        def run(self, _request):
+            completed.set()
+            return ResearchResult(status=ResearchStatus.COMPLETED, answer="done")
+
+    restarted = ResearchJobService(store=PersistentResearchJobStore(path), runner=Runner())
+    worker = ResearchJobWorker(restarted, poll_seconds=0.01)
+    worker.start()
+    try:
+        assert completed.wait(timeout=2)
+        deadline = monotonic() + 2
+        while restarted.get_job(created.job_id).status is ResearchStatus.RUNNING and monotonic() < deadline:
+            sleep(0.01)
+        assert restarted.get_job(created.job_id).status is ResearchStatus.COMPLETED
+    finally:
+        worker.stop()
+
+
+def test_queued_work_is_claimed_oldest_first(tmp_path: Path) -> None:
+    store = PersistentResearchJobStore(tmp_path / "jobs.sqlite3")
+    jobs = [ResearchJob(job_id=uuid4(), request=request(str(index))) for index in range(20)]
+    for job in jobs:
+        store.add(job)
+    assert [job.job_id for job in store.list_queued(limit=3)] == [job.job_id for job in jobs[:3]]
 
 
 def test_recovery_preserves_partial_result(tmp_path: Path) -> None:

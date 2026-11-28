@@ -300,13 +300,22 @@ class SqliteResearchJobStore:
             ).fetchall()
             return [job for row in rows if (job := self._decode(row)) is not None]
 
+    def list_queued(self, limit: int = 50) -> list[ResearchJob]:
+        """Return queued work oldest-first so an old job cannot be starved."""
+        with self._lock, self._connection() as connection:
+            rows = connection.execute(
+                "SELECT * FROM research_jobs WHERE status = 'queued' ORDER BY created_at ASC, job_id ASC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [job for row in rows if (job := self._decode(row)) is not None]
+
     def recover_interrupted_jobs(self) -> int:
         message = "Research was interrupted when the backend stopped before completion."
         recovered = 0
         with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             rows = connection.execute(
-                "SELECT * FROM research_jobs WHERE status IN ('queued', 'running') ORDER BY created_at"
+                "SELECT * FROM research_jobs WHERE status = 'running' ORDER BY created_at, job_id"
             ).fetchall()
             for row in rows:
                 job = self._decode(row)
