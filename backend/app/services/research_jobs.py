@@ -1,9 +1,13 @@
+import json
 import logging
 from datetime import UTC, datetime
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from threading import Lock
 from typing import Protocol
 from uuid import UUID, uuid4
 
+from app.core.config import RESEARCH_JOBS_FILE
 from app.execution import ConfiguredResearchRunner
 
 from app.models.research import (
@@ -40,7 +44,7 @@ class ResearchJobStore(Protocol):
     def remove(self, job_id: UUID) -> None:
         ...
 
-    def list(self, limit: int = 50) -> list[ResearchJob]:
+    def list(self, limit: int = 50, include_archived: bool = False) -> list[ResearchJob]:
         ...
 
 
@@ -67,11 +71,77 @@ class InMemoryResearchJobStore:
         if self._jobs.pop(job_id, None) is None:
             raise ResearchJobNotFoundError(job_id)
 
-    def list(self, limit: int = 50) -> list[ResearchJob]:
-        return [job for job in reversed(list(self._jobs.values())) if not job.archived][:limit]
+    def list(self, limit: int = 50, include_archived: bool = False) -> list[ResearchJob]:
+        return [job for job in reversed(list(self._jobs.values())) if include_archived or not job.archived][:limit]
 
     def clear(self) -> None:
         self._jobs.clear()
+
+
+class PersistentResearchJobStore:
+    """Atomic JSON-backed job storage for the local research workspace."""
+
+    def __init__(self, path: Path = RESEARCH_JOBS_FILE) -> None:
+        self._path = path
+        self._lock = Lock()
+        self._jobs: dict[UUID, ResearchJob] = {}
+        self._load()
+
+    def _load(self) -> None:
+        try:
+            payload = json.loads(self._path.read_text(encoding="utf-8"))
+            records = payload if isinstance(payload, list) else []
+            for item in records:
+                try:
+                    job = ResearchJob.model_validate(item)
+                except Exception:
+                    continue
+                self._jobs[job.job_id] = job
+        except FileNotFoundError:
+            return
+        except (OSError, json.JSONDecodeError):
+            _LOG.warning("Could not load persisted research jobs; starting with an empty store.")
+
+    def _persist_locked(self) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        temporary: Path | None = None
+        try:
+            with NamedTemporaryFile(mode="w", encoding="utf-8", dir=self._path.parent, prefix=".research-jobs-", suffix=".tmp", delete=False) as stream:
+                temporary = Path(stream.name)
+                json.dump([job.model_dump(mode="json") for job in self._jobs.values()], stream, ensure_ascii=False, separators=(",", ":"))
+            temporary.replace(self._path)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+
+    def add(self, job: ResearchJob) -> None:
+        with self._lock:
+            if job.job_id in self._jobs:
+                raise ValueError(f"Research job '{job.job_id}' already exists")
+            self._jobs[job.job_id] = job
+            self._persist_locked()
+
+    def get(self, job_id: UUID) -> ResearchJob | None:
+        with self._lock:
+            return self._jobs.get(job_id)
+
+    def replace(self, job: ResearchJob) -> None:
+        with self._lock:
+            if job.job_id not in self._jobs:
+                raise ResearchJobNotFoundError(job.job_id)
+            self._jobs[job.job_id] = job
+            self._persist_locked()
+
+    def remove(self, job_id: UUID) -> None:
+        with self._lock:
+            if self._jobs.pop(job_id, None) is None:
+                raise ResearchJobNotFoundError(job_id)
+            self._persist_locked()
+
+    def list(self, limit: int = 50, include_archived: bool = False) -> list[ResearchJob]:
+        with self._lock:
+            jobs = reversed(list(self._jobs.values()))
+            return [job for job in jobs if include_archived or not job.archived][:limit]
 
 
 class ResearchRunner(Protocol):
@@ -104,8 +174,8 @@ class ResearchJobService:
             raise ResearchJobNotFoundError(job_id)
         return job
 
-    def list_jobs(self, limit: int = 50) -> list[ResearchJob]:
-        return self._store.list(limit)
+    def list_jobs(self, limit: int = 50, include_archived: bool = False) -> list[ResearchJob]:
+        return self._store.list(limit, include_archived)
 
     def rename_job(self, job_id: UUID, task_name: str) -> ResearchJob:
         job = self.get_job(job_id)
@@ -116,6 +186,12 @@ class ResearchJobService:
     def archive_job(self, job_id: UUID) -> ResearchJob:
         job = self.get_job(job_id)
         updated = job.model_copy(update={"archived": True, "updated_at": datetime.now(UTC)})
+        self._store.replace(updated)
+        return updated
+
+    def restore_job(self, job_id: UUID) -> ResearchJob:
+        job = self.get_job(job_id)
+        updated = job.model_copy(update={"archived": False, "updated_at": datetime.now(UTC)})
         self._store.replace(updated)
         return updated
 

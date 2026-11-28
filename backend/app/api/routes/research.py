@@ -8,11 +8,12 @@ from app.models.research import ResearchProgress, ResearchRequest, ResearchResul
 from app.services.research_jobs import (
     ResearchJobNotFoundError,
     ResearchJobService,
+    PersistentResearchJobStore,
 )
 
 router = APIRouter(prefix="/research", tags=["research"])
 
-_research_job_service = ResearchJobService()
+_research_job_service = ResearchJobService(store=PersistentResearchJobStore())
 
 
 def get_research_job_service() -> ResearchJobService:
@@ -57,9 +58,10 @@ def _response(job) -> ResearchJobResponse:
 @router.get("", response_model=list[ResearchJobResponse])
 def list_research_jobs(
     limit: int = Query(default=50, ge=1, le=100),
+    include_archived: bool = Query(default=False),
     service: ResearchJobService = Depends(get_research_job_service),
 ) -> list[ResearchJobResponse]:
-    return [_response(job) for job in service.list_jobs(limit)]
+    return [_response(job) for job in service.list_jobs(limit, include_archived)]
 
 
 @router.post(
@@ -115,6 +117,17 @@ def archive_research_job(
 ) -> ResearchJobResponse:
     try:
         return _response(service.archive_job(job_id))
+    except ResearchJobNotFoundError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Research job not found") from None
+
+
+@router.post("/{job_id}/restore", response_model=ResearchJobResponse)
+def restore_research_job(
+    job_id: UUID,
+    service: ResearchJobService = Depends(get_research_job_service),
+) -> ResearchJobResponse:
+    try:
+        return _response(service.restore_job(job_id))
     except ResearchJobNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Research job not found") from None
 

@@ -7,6 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 MODEL_PREFERENCES_FILE = _ENV_FILE.with_name(".model-settings.json")
+RESEARCH_JOBS_FILE = _ENV_FILE.with_name(".research-jobs.json")
 ModelProviderName = Literal["ollama", "openai", "anthropic", "google", "openai-compatible"]
 
 

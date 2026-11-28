@@ -1,13 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import type { FormEvent, KeyboardEvent } from "react"
 import {
-  Archive, ArrowRight, ArrowUpRight, Braces, ChevronDown, Clock3, FileText, Layers3, Menu, MoreHorizontal, Pencil, Search, SlidersHorizontal,
+  Archive, ArrowRight, ArrowUpRight, Braces, ChevronDown, Clock3, FileText, Layers3, Menu, MoreHorizontal, Pencil, RotateCcw, Search, SlidersHorizontal,
   Monitor, Moon, PanelLeft, Plus, Settings2, Sun, Trash2,
 } from "lucide-react"
 import { MotionConfig, motion, useReducedMotion } from "motion/react"
 import { ModelSettings } from "./ModelSettings"
 import { Report } from "./Report"
-import { archiveJob, checkHealth, createJob, deleteJob, listJobs, readHistory, readJob, renameJob, saveHistory } from "./research"
+import { archiveJob, checkHealth, createJob, deleteJob, listJobs, readHistory, readJob, renameJob, restoreJob, saveHistory } from "./research"
 import type { ResearchJob, ResearchSession } from "./research"
 import { Button, Dialog } from "./ui"
 import { formatDate, questionDetails, readingLevels } from "./presentation"
@@ -144,7 +144,7 @@ function Brand() {
   )
 }
 
-function Sidebar({ history, active, busy, newResearch, open, settings, rename, archive, remove }: {
+function Sidebar({ history, active, busy, newResearch, open, settings, rename, archive, restore, remove }: {
   history: ResearchSession[]
   active: string | undefined
   busy: boolean
@@ -153,15 +153,27 @@ function Sidebar({ history, active, busy, newResearch, open, settings, rename, a
   settings: () => void
   rename: (session: ResearchSession) => void
   archive: (session: ResearchSession) => void
+  restore: (session: ResearchSession) => void
   remove: (session: ResearchSession) => void
 }) {
   const [filter, setFilter] = useState("")
+  const [openMenu, setOpenMenu] = useState<string | null>(null)
   const query = filter.trim().toLowerCase()
   const groups = new Map<string, ResearchSession[]>()
+  const archivedGroups = new Map<string, ResearchSession[]>()
+  useEffect(() => {
+    if (!openMenu) return
+    const close = () => setOpenMenu(null)
+    const escape = (event: globalThis.KeyboardEvent) => { if (event.key === "Escape") close() }
+    document.addEventListener("pointerdown", close)
+    document.addEventListener("keydown", escape)
+    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", escape) }
+  }, [openMenu])
   for (const session of history) {
     if (!session.taskName.toLowerCase().includes(query) && !questionDetails(session.question).title.toLowerCase().includes(query)) continue
     const date = formatDate(session.createdAt, "day")
-    const group = groups.get(date) ?? []
+    const target = session.archived ? archivedGroups : groups
+    const group = target.get(date) ?? []
     group.push(session)
     groups.set(date, group)
   }
@@ -190,18 +202,19 @@ function Sidebar({ history, active, busy, newResearch, open, settings, rename, a
                         <FileText aria-hidden="true" size={15} /> <span>{session.taskName}</span>
                       </Button>
                       <div className="history-actions">
-                        <Button variant="icon" aria-label={`Actions for ${session.taskName}`} title="Task actions" disabled={busy}><MoreHorizontal aria-hidden="true" size={17} /></Button>
-                        <div className="history-action-menu">
+                        <Button variant="icon" aria-label={`Actions for ${session.taskName}`} aria-expanded={openMenu === session.id} title="Task actions" disabled={busy} onClick={() => setOpenMenu((current) => current === session.id ? null : session.id)}><MoreHorizontal aria-hidden="true" size={17} /></Button>
+                        {openMenu === session.id ? <div className="history-action-menu" onClick={(event) => event.stopPropagation()}>
                           <Button variant="quiet" onClick={() => rename(session)}><Pencil aria-hidden="true" size={14} /> Rename</Button>
-                          <Button variant="quiet" onClick={() => archive(session)}><Archive aria-hidden="true" size={14} /> Archive</Button>
+                          {session.archived ? <Button variant="quiet" onClick={() => restore(session)}><RotateCcw aria-hidden="true" size={14} /> Restore</Button> : <Button variant="quiet" onClick={() => archive(session)}><Archive aria-hidden="true" size={14} /> Archive</Button>}
                           <Button variant="quiet" onClick={() => remove(session)}><Trash2 aria-hidden="true" size={14} /> Delete</Button>
-                        </div>
+                        </div> : null}
                       </div>
                     </li>
                   ))}
                 </ul>
               </div>
-            )) : <p className="history-empty">No sessions match your search.</p>}
+            )) : <p className="history-empty">No active sessions match your search.</p>}
+            {archivedGroups.size ? <div className="archive-section"><h2>Archives</h2>{Array.from(archivedGroups, ([date, sessions]) => <div className="history-group" key={`archived-${date}`}><h3>{date}</h3><ul>{sessions.map((session) => <li key={session.id} className="history-row"><Button className="history-item" onClick={() => open(session)} disabled={busy} aria-current={active === session.id ? "page" : undefined} title={session.taskName}><Archive aria-hidden="true" size={15} /><span>{session.taskName}</span></Button><div className="history-actions"><Button variant="icon" aria-label={`Actions for ${session.taskName}`} aria-expanded={openMenu === session.id} title="Task actions" disabled={busy} onClick={() => setOpenMenu((current) => current === session.id ? null : session.id)}><MoreHorizontal aria-hidden="true" size={17} /></Button>{openMenu === session.id ? <div className="history-action-menu" onClick={(event) => event.stopPropagation()}><Button variant="quiet" onClick={() => { setOpenMenu(null); rename(session) }}><Pencil aria-hidden="true" size={14} /> Rename</Button><Button variant="quiet" onClick={() => { setOpenMenu(null); restore(session) }}><RotateCcw aria-hidden="true" size={14} /> Restore</Button><Button variant="quiet" onClick={() => { setOpenMenu(null); remove(session) }}><Trash2 aria-hidden="true" size={14} /> Delete</Button></div> : null}</div></li>)}</ul></div>)}</div> : null}
           </>
         ) : <p className="history-empty">Your investigations will appear here as you start them.</p>}
       </div>
@@ -285,13 +298,14 @@ function App() {
 
   useEffect(() => {
     let active = true
-    void listJobs().then((jobs) => {
+    void listJobs(50, true).then((jobs) => {
       if (!active || !jobs.length) return
       setHistory((items) => {
         const serverSessions = jobs.map((item) => ({
           id: item.job_id,
           question: item.request.question,
           taskName: item.task_name ?? questionDetails(item.request.question).title,
+          archived: item.archived,
           createdAt: item.created_at,
         }))
         const merged = [...serverSessions, ...items.filter((item) => !serverSessions.some((server) => server.id === item.id))]
@@ -359,7 +373,7 @@ function App() {
         replaceSession(taskDialog.session.id, updated.task_name ?? taskNameDraft.trim())
       } else if (taskDialog.kind === "archive") {
         await archiveJob(taskDialog.session.id)
-        setHistory((items) => items.filter((item) => item.id !== taskDialog.session.id))
+        setHistory((items) => items.map((item) => item.id === taskDialog.session.id ? { ...item, archived: true } : item))
         if (activeId === taskDialog.session.id) openComposer()
       } else {
         await deleteJob(taskDialog.session.id)
@@ -368,6 +382,15 @@ function App() {
       }
       setTaskDialog(null)
     } catch (failure) { setTaskActionError(failure instanceof Error ? failure.message : "The task action failed.") }
+  }
+
+  async function restoreTask(session: ResearchSession) {
+    setTaskActionError("")
+    try {
+      await restoreJob(session.id)
+      setHistory((items) => items.map((item) => item.id === session.id ? { ...item, archived: false } : item))
+      setActive((current) => current?.id === session.id ? { ...current, archived: false } : current)
+    } catch (failure) { setTaskActionError(failure instanceof Error ? failure.message : "The task could not be restored.") }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -395,6 +418,7 @@ function App() {
     history, active: activeId, busy: sending, newResearch: () => openComposer(), open: openSession,
     rename: (session: ResearchSession) => { setTaskNameDraft(session.taskName); setTaskActionError(""); setTaskDialog({ kind: "rename", session }) },
     archive: (session: ResearchSession) => { setTaskActionError(""); setTaskDialog({ kind: "archive", session }) },
+    restore: (session: ResearchSession) => { void restoreTask(session) },
     remove: (session: ResearchSession) => { setTaskActionError(""); setTaskDialog({ kind: "delete", session }) },
     settings: () => setDialog("settings"),
   }

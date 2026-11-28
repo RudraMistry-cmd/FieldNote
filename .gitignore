@@ -35,6 +35,8 @@ build/
 !.env.example
 .model-settings.json
 .model-settings-*.tmp
+.research-jobs.json
+.research-jobs-*.tmp
 
 # Editors and operating system files
 .vscode/

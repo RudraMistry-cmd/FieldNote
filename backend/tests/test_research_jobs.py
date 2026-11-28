@@ -5,6 +5,7 @@ import pytest
 from app.models import ResearchJob, ResearchRequest, ResearchResult, ResearchStatus
 from app.services.research_jobs import (
     InMemoryResearchJobStore,
+    PersistentResearchJobStore,
     ResearchJobNotFoundError,
     ResearchJobService,
 )
@@ -12,6 +13,22 @@ from app.services.research_jobs import (
 
 def _request(question: str = "How does local AI differ from cloud AI?") -> ResearchRequest:
     return ResearchRequest(question=question)
+
+
+def test_persistent_store_round_trips_complete_jobs(tmp_path):
+    path = tmp_path / "research-jobs.json"
+    job = ResearchJob(job_id=uuid4(), request=_request(), task_name="Saved research", archived=True,
+                      status=ResearchStatus.PARTIAL,
+                      result=ResearchResult(status=ResearchStatus.PARTIAL, answer="Evidence-backed answer"))
+    first = PersistentResearchJobStore(path)
+    first.add(job)
+
+    second = PersistentResearchJobStore(path)
+    restored = second.get(job.job_id)
+
+    assert restored == job
+    assert second.list() == []
+    assert second.list(include_archived=True) == [job]
 
 
 class TestRunner:

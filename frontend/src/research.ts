@@ -6,6 +6,7 @@ export interface ResearchSession {
   id: string
   question: string
   taskName: string
+  archived?: boolean
   createdAt: string
 }
 
@@ -192,8 +193,8 @@ export async function readJob(id: string, signal: AbortSignal): Promise<Research
   return job
 }
 
-export async function listJobs(limit = 25): Promise<ResearchJob[]> {
-  const jobs = await request<ResearchJob[]>(`/research?limit=${encodeURIComponent(String(limit))}`)
+export async function listJobs(limit = 25, includeArchived = false): Promise<ResearchJob[]> {
+  const jobs = await request<ResearchJob[]>(`/research?limit=${encodeURIComponent(String(limit))}&include_archived=${includeArchived}`)
   if (!Array.isArray(jobs)) throw new Error("The research API returned an invalid job list.")
   return jobs.filter((job) => typeof job?.job_id === "string" && statuses.has(job.status))
 }
@@ -207,6 +208,10 @@ export async function renameJob(id: string, taskName: string): Promise<ResearchJ
 
 export async function archiveJob(id: string): Promise<ResearchJob> {
   return request<ResearchJob>(`/research/${encodeURIComponent(id)}/archive`, { method: "POST" })
+}
+
+export async function restoreJob(id: string): Promise<ResearchJob> {
+  return request<ResearchJob>(`/research/${encodeURIComponent(id)}/restore`, { method: "POST" })
 }
 
 export async function deleteJob(id: string): Promise<void> {

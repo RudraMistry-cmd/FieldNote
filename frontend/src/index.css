@@ -129,10 +129,9 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 .history-item { text-align: start; width: 100%; padding: var(--s2); font-weight: 600; min-height: 44px; }
 .history-row { position: relative; display: flex; align-items: stretch; }
 .history-row .history-item { flex: 1; min-width: 0; }
-.history-actions { position: relative; display: flex; align-items: center; }
-.history-actions > .button--icon { min-width: 38px; }
-.history-action-menu { display: none; position: absolute; z-index: 3; inset-inline-end: 0; inset-block-start: calc(100% - 2px); min-width: 9rem; padding: var(--s1); border: 1px solid var(--rail-line); border-radius: var(--radius-md); background: var(--rail); box-shadow: var(--shadow); }
-.history-actions:hover .history-action-menu, .history-actions:focus-within .history-action-menu { display: grid; gap: 2px; }
+.history-actions { position: relative; display: flex; align-items: center; justify-content: center; flex: 0 0 44px; }
+.history-actions > .button--icon { inline-size: 36px; block-size: 36px; min-block-size: 36px; min-inline-size: 36px; padding: 0; align-items: center; justify-content: center; }
+.history-action-menu { display: grid; gap: 2px; position: absolute; z-index: 3; inset-inline-end: 0; inset-block-start: calc(100% - 2px); min-width: 9rem; padding: var(--s1); border: 1px solid var(--rail-line); border-radius: var(--radius-md); background: var(--rail); box-shadow: var(--shadow); }
 .history-action-menu .button { justify-content: flex-start; gap: var(--s2); width: 100%; min-height: 32px; }
 .task-dialog-form { display: grid; gap: var(--s3); padding: var(--s4) var(--s5) var(--s5); }
 .task-dialog-form input { width: 100%; }
