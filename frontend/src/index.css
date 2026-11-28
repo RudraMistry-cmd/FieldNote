@@ -134,7 +134,7 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 .sidebar-nav .button:disabled { color: var(--rail-muted); opacity: .75; }
 .sidebar-nav .new-button { min-block-size: 44px; padding-inline: var(--s2); border-color: transparent; background: transparent; }
 .sidebar-nav .new-button:hover:not(:disabled) { background: var(--rail-active); }
-.history { flex: 1; min-height: 0; overflow: auto; padding: var(--s8) var(--s1) var(--s4); }
+.history { flex: 1; min-height: 0; overflow: auto; padding: var(--s2) var(--s1) var(--s4); }
 .history h2 { font-size: .8rem; font-weight: 750; color: var(--rail-muted); margin: 0 var(--s2) var(--s3); }
 .history-group { margin-block-start: var(--s4); }
 .history-group-toggle { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s1) var(--s2); color: var(--rail-muted); font-size: .74rem; font-weight: 650; list-style: none; cursor: pointer; }
