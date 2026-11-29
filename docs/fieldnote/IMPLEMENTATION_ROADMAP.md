@@ -1,5 +1,7 @@
 # Implementation roadmap
 
+Phase 5 is implemented as the first durable project workspace slice. Phase 6 remains reserved for the evidence graph and is not included here.
+
 This roadmap maps existing work to the original authorization order and proposes later phases. Completion is assessed using owning code, tests and end-user behavior. “Present” indicates an implementation exists, with additional verification or repairs listed. User phase authorization and review remain required. Preserve working interfaces and implement one coherent, runnable increment per authorized phase. See [audit](REPOSITORY_AUDIT.md), [catalogue](FEATURE_CATALOG.md) and [acceptance](ACCEPTANCE_CRITERIA.md).
 
 ## Current delivery plan

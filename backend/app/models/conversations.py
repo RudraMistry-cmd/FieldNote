@@ -30,6 +30,7 @@ class SendMessage(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: MessageText
     reuse_verified: bool = False
+    project_id: UUID | None = None
 
 
 class Conversation(BaseModel):
@@ -40,6 +41,7 @@ class Conversation(BaseModel):
     archived: bool
     deleted: bool
     revision: int
+    project_id: UUID | None = None
 
 
 class ConversationMessage(BaseModel):

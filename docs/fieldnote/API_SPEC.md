@@ -1,5 +1,9 @@
 # API and extensibility specification
 
+## Phase 5 project routes
+
+The local single-user API exposes `/v1/projects` for project CRUD and `/v1/projects/{id}` for instructions, conversation and research-run links, pinned sources, saved findings, notes, memory inspection, selective conversion, and bounded context inspection. These routes reuse the existing SQLite job store and worker; `/research` and `/v1/conversations` remain compatible.
+
 ## Current compatibility surface
 
 FastAPI exposes GET /health, POST /research (201), GET /research/{job_id}, GET /research?limit=N and loopback settings routes. The legacy request contains a question. States are queued, running, completed, partial, failed, paused and cancelled. Progress and bounded events are persisted in the local SQLite job repository. A single local coordinator drains queued jobs at API startup while POST retains its background-dispatch compatibility path; revision checks prevent duplicate execution. The frontend uses its /api proxy. Python app.toolkit.research runs synchronously through the same job service. Preserve these clients during migration and update the meaning of evidence statuses in a versioned report or explicit contract change.

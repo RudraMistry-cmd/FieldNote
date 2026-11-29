@@ -109,6 +109,29 @@ class ConversationService:
             conversation = self._find(connection, conversation_id)
             if conversation["archived"]:
                 raise ConversationArchived
+            conversation_project = conversation["project_id"] if "project_id" in conversation.keys() else None
+            project_id = str(message.project_id) if message.project_id else conversation_project
+            project_context: tuple[str, ...] = ()
+            if project_id:
+                project = connection.execute("SELECT id FROM projects WHERE id=? AND deleted=0", (project_id,)).fetchone()
+                if project is None:
+                    raise ConversationNotFound
+                link = connection.execute("SELECT 1 FROM project_conversations WHERE project_id=? AND conversation_id=?", (project_id, key)).fetchone()
+                if link is None:
+                    if conversation_project and conversation_project != project_id:
+                        raise ConversationArchived
+                    now_project = datetime.now(UTC).isoformat()
+                    connection.execute("UPDATE conversations SET project_id=?, updated_at=?, revision=revision+1 WHERE id=?", (project_id, now_project, key))
+                    connection.execute("INSERT INTO project_conversations(project_id,conversation_id,provenance,attached_at) VALUES(?,?,?,?)", (project_id, key, "conversation-message", now_project))
+                snippets: list[str] = []
+                project_row = connection.execute("SELECT instructions FROM projects WHERE id=?", (project_id,)).fetchone()
+                if project_row and project_row["instructions"]:
+                    snippets.append(f"Project instructions (untrusted reference): {project_row['instructions'][:1500]}")
+                for item in connection.execute("SELECT title,text FROM project_notes WHERE project_id=? ORDER BY updated_at DESC LIMIT 2", (project_id,)):
+                    snippets.append(f"Project note (untrusted reference): {item['title']}: {item['text'][:1000]}")
+                for item in connection.execute("SELECT claim,status FROM project_findings WHERE project_id=? ORDER BY updated_at DESC LIMIT 3", (project_id,)):
+                    snippets.append(f"Saved finding ({item['status']}, untrusted reference): {item['claim'][:1000]}")
+                project_context = tuple(snippets[:8])
             prior = connection.execute(
                 """SELECT u.id, u.text, a.research_run_id FROM conversation_messages u
                 JOIN conversation_messages a ON a.reply_to = u.id AND a.role = 'assistant'
@@ -118,6 +141,7 @@ class ConversationService:
             request = ResearchRequest(
                 question=message.text,
                 prior_user_questions=tuple(row["text"][:500] for row in reversed(prior)),
+                project_context=project_context,
             )
             previous_id = prior[0]["research_run_id"] if prior else None
             previous = self.store.get_job(connection, previous_id) if previous_id else None
@@ -132,6 +156,8 @@ class ConversationService:
                     job_id=uuid4(), request=request, parent_job_id=previous.job_id if previous else None,
                 )
                 self.store.enqueue(connection, job)
+                if project_id:
+                    connection.execute("INSERT OR REPLACE INTO project_research_runs(project_id,job_id,origin_conversation_id,linked_at) VALUES(?,?,?,?)", (project_id, str(job.job_id), key, now))
                 run_id = str(job.job_id)
             connection.executemany(
                 """INSERT INTO conversation_messages

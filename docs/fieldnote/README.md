@@ -1,5 +1,7 @@
 # FieldNote product blueprint
 
+Project workspaces are specified in [PROJECT_WORKSPACE_SPEC.md](PROJECT_WORKSPACE_SPEC.md) and [MEMORY_ARCHITECTURE_SPEC.md](MEMORY_ARCHITECTURE_SPEC.md).
+
 Proposed for product and engineering review • 28 November 2026
 
 FieldNote investigates questions, retrieves and tests evidence, and produces traceable answers and research assets. This package records the intended product, proposed technical design, and evidence needed to authorize each implementation increment.

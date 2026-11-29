@@ -26,6 +26,7 @@ class ConversationRoute(APIRoute):
 
 
 def conversation_router(default_service: ConversationService) -> APIRouter:
+    container = APIRouter()
     router = APIRouter(prefix="/v1/conversations", tags=["conversations"], route_class=ConversationRoute)
 
     def get_service() -> ConversationService:
@@ -83,4 +84,12 @@ def conversation_router(default_service: ConversationService) -> APIRouter:
     def delete(conversation_id: UUID, service: ConversationService = service_dependency) -> None:
         existing(lambda: service.update(conversation_id, deleted=True))
 
-    return router
+    # Projects share the same SQLite store and research worker but live under
+    # their own versioned namespace.  Keeping registration here avoids a
+    # second application/router bootstrap path.
+    from app.api.routes.projects import project_router
+    from app.services.projects import ProjectService
+    from app.storage.projects import ProjectStore
+    container.include_router(router)
+    container.include_router(project_router(ProjectService(ProjectStore(default_service.store.jobs))))
+    return container

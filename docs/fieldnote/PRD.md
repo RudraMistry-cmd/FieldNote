@@ -1,5 +1,7 @@
 # Product requirements document
 
+Phase 5 introduces a local project workspace for organizing related conversations and evidence without changing the single-user deployment boundary. Projects make provenance and uncertainty visible and keep global conversations isolated unless explicitly attached.
+
 ## Outcomes
 
 FieldNote must answer researchable questions from retrieved evidence and make the basis of each consequential claim inspectable. It must scale effort from a brief verified explanation to a multi-session investigation and generate files when the question or user warrants them. A deadline, inaccessible source or failed model should produce an honest partial result when useful evidence exists.

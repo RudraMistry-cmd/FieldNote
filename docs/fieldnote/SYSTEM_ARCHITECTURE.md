@@ -1,5 +1,7 @@
 # System architecture
 
+Phase 5 is a bounded project layer over the existing conversation service and research worker. Project context is assembled from instructions, notes, saved findings, pinned excerpts, and bounded conversation text, marked as untrusted reference data, and passed through the existing planning/evidence/synthesis pipeline. It is not a second research engine or evidence graph.
+
 Preserve the existing FastAPI/Pydantic and React/TypeScript/Vite boundaries. Start with a local host, an API process, a small worker pool, a SQLite repository and local asset storage when persistence is authorized. Use a distinct process for untrusted browser and document processing. Use loopback APIs and restricted interprocess channels with independent policies. Later shared deployment is a distinct trust boundary and storage migration.
 
 ```mermaid

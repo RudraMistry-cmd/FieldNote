@@ -1,5 +1,9 @@
 # UI and UX specification
 
+## Project workspace extension
+
+Projects use the existing forest-green editorial language, typography, controls, focus states, and motion timings. The workspace uses a project index, evidence-first detail sections, explicit empty/error/confirmation states, and responsive stacked layouts below 900px. Evidence badges include text labels so status is not conveyed by color alone.
+
 ## Brand asset and system
 
 Use the existing 256 × 256 PNG in frontend/public/fieldnote-icon.png at permitted app/favicon surfaces. The inspected raster is a dark green rounded square with a warm off-white notebook symbol and green lowercase “f.” Keep its aspect ratio, colors and internal shapes. The master wordmark/composite reference was unavailable during audit. Request authoritative light/dark lockups, source SVG or high-resolution transparent PNG, square 512/1024 icon, ICO/PNG favicon set, maskable variant and safe-area guidance before shipping the final kit. Generate size variants from the provided master only after approval. Use FieldNote casing. Use the raster on warm off-white or a compatible dark surface with contrast, and a plain text FieldNote label where an approved wordmark is needed.

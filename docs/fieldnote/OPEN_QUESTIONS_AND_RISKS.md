@@ -1,5 +1,7 @@
 # Open questions and risks
 
+Phase 5 risk: project context is intentionally bounded and untrusted. Larger histories, graph relationships, and cross-project collaboration remain future work; conversion never automatically promotes assistant text to verified memory.
+
 Decisions below await product review. Phase numbers identify the latest safe decision point. Proposed recommendations are reversible until implementation starts.
 
 | Decision | Proposed direction and evidence needed | Owner and gate |

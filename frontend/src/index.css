@@ -216,7 +216,7 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 .settings-button { width: 100%; }
 .workspace-shell { flex: 1; min-width: 0; container-type: inline-size; }
 .topbar { display: flex; justify-content: space-between; align-items: center; min-height: 64px; padding: var(--s2) var(--s5); background: var(--page); gap: var(--s2); }
-.topbar-context, .topbar-actions { display: flex; align-items: center; min-width: 0; gap: var(--s2); }
+.topbar-context, .topbar-actions { display: flex; align-items: center; min-width: 0; gap: var(--s2); flex-wrap: wrap; }
 .topbar-actions { gap: var(--s4); }
 .workspace-label { color: var(--muted); font-size: .82rem; font-weight: 750; }
 .mobile-menu, .topbar-brand { display: none; }

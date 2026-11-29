@@ -1,5 +1,7 @@
 # Product acceptance criteria
 
+Phase 5 acceptance additionally requires project restart persistence, selective conversation conversion with provenance, bounded project context, global/project isolation, visible source and finding status, and deletion that removes project memory while retaining historical research runs.
+
 Verify application behavior through normal entry points. Record version, local runtime, provider and model metadata, date, request, budgets, plan, observed discovery/retrieval, source excerpts and locators, result, limitations and screenshots as appropriate. Redact private fields and secrets. Unit/build outcomes are reported independently from live results.
 
 ## Core release gate at phase 22

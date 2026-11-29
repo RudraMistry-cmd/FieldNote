@@ -1,5 +1,7 @@
 # Data model and provenance
 
+Phase 5 adds projects, project_conversations, project_research_runs, project_sources, project_findings, project_notes, project_memory, and project_conversions. Foreign keys cascade project artifacts while research_jobs remain historical. Conversion rows retain selected IDs and provenance; secrets and provider credentials are never stored.
+
 Use opaque IDs, UTC observation timestamps, typed effective dates where available, and append-only revisions for published evidence. All workspace rows carry ownership or an enforceable parent key. Separate retrieval identity from the full observed URL (restricted where needed). Enforce foreign keys and scope checks in writes and views. Store small metadata in SQLite and bounded, encrypted-where-required blobs in protected local storage.
 
 | Entity families | Key fields and relationships |

@@ -29,6 +29,9 @@ class ResearchRequest(BaseModel):
     prior_user_questions: tuple[
         Annotated[str, StringConstraints(min_length=1, max_length=500)], ...
     ] = Field(default=(), max_length=4)
+    project_context: tuple[
+        Annotated[str, StringConstraints(min_length=1, max_length=1500)], ...
+    ] = Field(default=(), max_length=8)
 
     @field_validator("question")
     @classmethod
