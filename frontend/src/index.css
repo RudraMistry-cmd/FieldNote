@@ -429,6 +429,20 @@ kbd { padding: 2px var(--s1); border: 1px solid var(--line); border-radius: var(
 
 .source-detail { overflow-wrap: anywhere; }
 .evidence-workspace { max-width: 1080px; margin: 0 auto; padding: var(--s10) var(--s6); }
+.analysis-workspace { max-width: 1080px; margin: 0 auto; padding: var(--s10) var(--s6); }
+.analysis-workspace h1 { font: 650 clamp(2rem, 1.4rem + 2vw, 3.2rem)/1.05 var(--serif); margin: 0 0 var(--s2); }
+.analysis-workspace header > p:not(.eyebrow) { color: var(--muted); }
+.analysis-form { display: grid; gap: var(--s2); max-width: 640px; margin-block: var(--s8); }
+.analysis-form label { color: var(--muted); font-size: .8rem; font-weight: 750; }
+.analysis-form input, .analysis-form select { min-height: var(--control); padding: var(--s2) var(--s3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; }
+.analysis-form button { justify-self: start; display: inline-flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s4); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--ink); font: inherit; font-weight: 750; cursor: pointer; }
+.analysis-history { border-block-start: 1px solid var(--line); }
+.analysis-history h2 { font: 650 1.5rem var(--serif); }
+.analysis-history article { display: flex; gap: var(--s3); padding: var(--s4) 0; border-block-end: 1px solid var(--line); }
+.analysis-history h3 { margin: 0 0 var(--s1); font-size: 1rem; }
+.analysis-history p { margin: 0; color: var(--muted); font-size: .82rem; }
+.analysis-history small { display: flex; gap: var(--s1); align-items: center; margin-top: var(--s2); color: var(--warning); }
+.analysis-icon { color: var(--accent); padding-top: .1rem; }
 .evidence-heading h1 { font: 650 clamp(2rem, 1.4rem + 2vw, 3.2rem)/1.05 var(--serif); margin: 0 0 var(--s2); }
 .evidence-heading p { color: var(--muted); }
 .eyebrow { color: var(--accent) !important; font-size: .78rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }

@@ -37,6 +37,8 @@ The numbers in the original capability table are preserved for cross-references.
 | 21 Reproducible local release | F37. Setup, configuration docs and supported runtimes. | 14–20. | Clean Windows install, local inference, usable search route, startup and restore checks where applicable. | Setup docs present. No independent reproducibility proof. |
 | 22 Live acceptance | F38. End-user scenarios and evidence bundle. | 21. | Run three distinct live questions through local UI, preserve citations and honest failures; record provider/model/date/limits. | Product acceptance unverified. |
 
+Phase 7 is implemented in `backend/app/models/analysis.py`, `backend/app/storage/analysis.py`, `backend/app/services/analysis.py`, the `/v1/analysis` routes, and the Analysis workspace. It provides deterministic, citation-linked comparisons and bounded risk, hypothesis, scenario, trend, and artifact outputs; specialized workflows and continuous intelligence remain later phases.
+
 ## Proposed expansion
 
 | Phase and objective | Features and modules | Dependencies | Testable definition of done | Principal risk |

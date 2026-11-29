@@ -92,7 +92,10 @@ def conversation_router(default_service: ConversationService) -> APIRouter:
     from app.storage.projects import ProjectStore
     from app.api.routes.graph import graph_router
     from app.services.graph import GraphService
+    from app.api.routes.analysis import analysis_router
+    from app.services.analysis import AnalysisService
     container.include_router(router)
     container.include_router(project_router(ProjectService(ProjectStore(default_service.store.jobs))))
     container.include_router(graph_router(GraphService()))
+    container.include_router(analysis_router(AnalysisService()))
     return container
