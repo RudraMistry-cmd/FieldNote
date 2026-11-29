@@ -9,6 +9,7 @@ from app.models.findings import Finding
 from app.models.evidence import EvidenceReport
 from app.models.source import Source
 from app.models.synthesis import SynthesisRecord
+from app.subjects import ResearchSubject
 
 
 class ResearchStatus(str, Enum):
@@ -44,6 +45,8 @@ class ResearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(min_length=1)
+    original_question: str | None = Field(default=None, max_length=2000)
+    subject: ResearchSubject | None = None
     project_id: UUID | None = None
     workflow: WorkflowResearchScope | None = None
     prior_user_questions: tuple[

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from app.llm import ModelMessage, ModelProvider, ModelProviderError, ModelRequest
 from app.models.research import ResearchRequest
 from app.planning import _URL, _distinct, _key, strip_json_fence
+from app.subjects import valid_subject_query
 
 _FOLLOW_UP_PROMPT = """Generate a small set of follow-up web search phrases for the user's research question.
 Return one JSON object with one key, "queries", whose value is an array of 1 to 4 search phrases.
@@ -54,6 +55,7 @@ def generate_follow_up_queries(
                 ModelMessage(role="system", content=_FOLLOW_UP_PROMPT),
                 ModelMessage(role="user", content=json.dumps({
                     "question": request.question,
+                    **({"required_subject": request.subject.label} if request.subject else {}),
                     "existing_queries": existing,
                     "unanswered_gaps": unanswered,
                 }, ensure_ascii=False)),
@@ -67,7 +69,9 @@ def generate_follow_up_queries(
     except (ModelProviderError, ValidationError, ValueError):
         return _fallback_follow_ups(existing, unanswered)
     known = {_key(query) for query in existing}
-    follow_ups = _distinct(query for query in generated.queries if _key(query) not in known)[:4]
+    follow_ups = _distinct(query for query in generated.queries if _key(query) not in known and (
+        not request.subject or valid_subject_query(query, request.subject)
+    ))[:4]
     return follow_ups or _fallback_follow_ups(existing, unanswered)
 
 

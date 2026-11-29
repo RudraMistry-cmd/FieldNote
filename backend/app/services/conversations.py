@@ -10,6 +10,7 @@ from app.models.evidence import EvidenceReport, EvidenceStatus
 from app.models.research import ResearchJob, ResearchRequest, ResearchStatus
 from app.models.source import SourceReference
 from app.storage.conversations import ConversationStore
+from app.subjects import resolve_subject
 from app.synthesis import fallback_answer
 
 
@@ -62,7 +63,8 @@ class ConversationService:
                 "SELECT * FROM conversation_messages WHERE conversation_id = ? ORDER BY sequence",
                 (str(conversation_id),),
             ).fetchall()
-            return ConversationDetail(**conversation, messages=[self._message(connection, row) for row in rows])
+            return ConversationDetail(**conversation, messages=[self._message(connection, row) for row in rows],
+                                      active_subjects=list(self.store.subjects(connection, str(conversation_id))))
 
     def _message(self, connection: Connection, row: Row) -> ConversationMessage:
         values = dict(row)
@@ -96,6 +98,7 @@ class ConversationService:
                  deleted, datetime.now(UTC).isoformat(), str(conversation_id)),
             )
             if deleted:
+                self.store.set_subjects(connection, str(conversation_id), ())
                 connection.execute("DELETE FROM conversation_messages WHERE conversation_id = ?", (str(conversation_id),))
             updated = connection.execute(
                 "SELECT * FROM conversations WHERE id = ?", (str(conversation_id),),
@@ -138,8 +141,16 @@ class ConversationService:
                 WHERE u.conversation_id = ? AND u.role = 'user'
                 ORDER BY u.sequence DESC LIMIT 4""", (key,),
             ).fetchall()
+            stored_subjects = self.store.subjects(connection, key)
+            subjects = stored_subjects
+            if not subjects:
+                for row in reversed(prior):
+                    subjects = resolve_subject(row["text"], UUID(row["id"]), subjects).active
+            resolution = resolve_subject(message.text, UUID(user_id), subjects)
             request = ResearchRequest(
-                question=message.text,
+                question=resolution.question,
+                original_question=message.text if resolution.question != message.text else None,
+                subject=resolution.selected,
                 project_id=project_id,
                 prior_user_questions=tuple(row["text"][:500] for row in reversed(prior)),
                 project_context=project_context,
@@ -148,9 +159,13 @@ class ConversationService:
             previous = self.store.get_job(connection, previous_id) if previous_id else None
             reused = (
                 self._verified_summary(previous, request)
-                if message.reuse_verified and prior and prior[0]["text"] == message.text else None
+                if (message.reuse_verified and prior and prior[0]["text"] == message.text
+                    and previous and previous.request.question == request.question
+                    and not resolution.clarification) else None
             )
-            if reused:
+            if resolution.clarification:
+                run_id = None
+            elif reused:
                 run_id = previous_id
             else:
                 job = ResearchJob(
@@ -166,9 +181,11 @@ class ConversationService:
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 [
                     (user_id, key, "user", message.text, now, prior[0]["id"] if prior else None, None, False),
-                    (assistant_id, key, "assistant", reused, now, user_id, run_id, bool(reused)),
+                    (assistant_id, key, "assistant", resolution.clarification or reused, now, user_id, run_id, bool(reused)),
                 ],
             )
+            if resolution.active != stored_subjects:
+                self.store.set_subjects(connection, key, resolution.active)
             title = conversation["title"]
             if not prior and title == "New conversation":
                 title = " ".join(message.text.split())[:100]

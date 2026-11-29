@@ -56,11 +56,48 @@ claims the job. The conversation API reads status, answer, and source references
 from that job without copying retrieved text or exposing provider completions.
 Deleting a conversation leaves its linked research jobs in Investigations.
 
-Each fresh run keeps the current question and up to four earlier user questions
-from the same conversation, capped at 500 characters each. Earlier questions
-can resolve references such as “it.” They confer no evidentiary support.
-Assistant prose and results from other conversations are excluded from this
-context.
+Each conversation stores its active subject candidates and originating user
+message IDs. Migration 7 stores them in the same SQLite transaction as the
+user turn and linked research job. On first use of a pre-migration history,
+FieldNote can recover the subject from the last four user turns. Deleting a
+conversation deletes its subject records with its messages.
+
+The conversation retains the original user wording. A reference such as
+“it” is resolved before creating the research job. The job records the
+standalone question and subject. If multiple subjects are plausible,
+FieldNote asks which one the user means. That reply creates no research job.
+An explicit correction or switch replaces the active subject. A comparison can
+retain multiple candidates for later clarification.
+
+A single-subject job requires the exact label, including any release number
+and variant, in its search phrases. A drifted planner query is discarded or
+replaced using the standalone question. The research trace exposes the
+resolved subject, standalone question, queries sent, and sources rejected for
+subject mismatch. Evidence passages from mixed model pages must be attributable
+to the selected subject. Questions explicitly asking for units such as watts
+require a numeric value in that unit. Context selects the subject and current
+retrieval supplies evidence.
+
+Subject detection uses names, version patterns, and clearly quoted labels
+from user messages. It cannot infer every informal name or alias. Use the exact
+full name when the intended subject cannot be inferred.
+
+On Nov 29, 2026, a visible Chrome run with Ollama `llama3.2:3b` and Tavily
+submitted “What are the specifications of the Infinix GT 30 Pro?” and then
+“How much watt charging does it support?”. The follow-up took 42.74 seconds
+and recorded the same originating user message in the subject context. Job
+`802272b7-0b52-484b-aff3-82f694671b3f` dispatched four GT 30 Pro queries for
+charging power, fast charging, minimum charging power, and maximum charging
+power. Its [retained citation](https://www.gsmarena.com/infinix_gt_30_pro-review-2841p3.php)
+attributed 45W wired charging to GT 30 Pro. The answer was partial because
+two other pages could not be retrieved. Chrome reported zero console errors.
+
+After restarting the isolated backend, a new Chrome session reopened the same
+conversation and sent the same follow-up. Job
+`c14cd278-950c-4d59-8119-d4cc4b0168f5` took 38.07 seconds. It used the same
+originating message ID, all four dispatched queries retained GT 30 Pro, and
+the citation resolved to the same exact passage. The two retrieval failures
+kept the answer partial. Chrome again reported zero console errors.
 
 New and revised questions run fresh research. An explicit reuse action on the
 same most recent question can replay directly verified passages with the source

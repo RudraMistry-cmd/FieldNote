@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.models.research import ResearchDiagnostic, ResearchStatus
 from app.models.source import SourceReference
+from app.subjects import ResearchSubject
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 MessageText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
@@ -61,3 +62,4 @@ class ConversationMessage(BaseModel):
 
 class ConversationDetail(Conversation):
     messages: list[ConversationMessage]
+    active_subjects: list[ResearchSubject] = Field(default_factory=list)

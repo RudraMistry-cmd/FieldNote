@@ -73,6 +73,7 @@ def _select(
     # excerpts, or source IDs, and never sees the previous failed response.
     context = {
         "question": request.question,
+        **({"required_subject": request.subject.label} if request.subject else {}),
         "claims": [{"id": claim.id, "text": claim.text} for claim in packet.claims],
         "limitations": packet.limitations,
     }

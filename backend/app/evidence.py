@@ -14,6 +14,7 @@ from app.models.findings import Finding
 from app.models.research import ResearchRequest
 from app.models.source import Source, SourceReference
 from app.planning import strip_json_fence
+from app.subjects import ResearchSubject, mentions_other_version, mentions_subject, passage_matches_subject
 
 _TOKEN = re.compile(r"[a-z0-9]+")
 _NEGATIONS = {"not", "no", "never", "cannot", "can't", "doesn't", "isn't", "without", "fails", "failed"}
@@ -31,6 +32,12 @@ Select only supplied passage IDs. Do not copy excerpts, invent details, or infer
 If the sources do not directly support a claim, return no finding for it.
 """
 _PASSAGE_BREAK = re.compile(r"\S.*?(?:[.!?](?=\s|$)|(?=\n[ \t]*\n)|$)", re.DOTALL)
+_MEASUREMENTS = (
+    (r"\b(?:watt(?:s|age)?|power rating)\b", r"\b\d+(?:\.\d+)?\s*(?:watts?|w)\b"),
+    (r"\b(?:gigabytes?|gb)\b", r"\b\d+(?:\.\d+)?\s*(?:gigabytes?|gb)\b"),
+    (r"\b(?:gigahertz|ghz)\b", r"\b\d+(?:\.\d+)?\s*(?:gigahertz|ghz)\b"),
+    (r"\b(?:mah|milliamp.hours?)\b", r"\b\d[\d,]*(?:\.\d+)?\s*(?:mah|milliamp.hours?)\b"),
+)
 
 _INSTRUCTION_LIKE = (
     "ignore the user", "ignore previous", "ignore all", "disregard the user",
@@ -95,14 +102,33 @@ def _source_assessments(request: ResearchRequest, sources: Sequence[Source]) -> 
     return assessments
 
 
-def _candidate_passages(question: str, sources: Sequence[Source]) -> dict[str, _CandidateExcerpt]:
+def _candidate_passages(question: str, sources: Sequence[Source],
+                        subject: ResearchSubject | None = None) -> dict[str, _CandidateExcerpt]:
     wanted = _tokens(question)
+    quantity = next((re.compile(value, re.IGNORECASE) for intent, value in _MEASUREMENTS
+                     if subject and re.search(intent, question, re.IGNORECASE)), None)
     candidates: dict[str, _CandidateExcerpt] = {}
     for source in sources:
+        source_text = source.extracted_text or ""
+        text = source_text[:24_000]
+        segments = [match.group().strip() for match in _PASSAGE_BREAK.finditer(text)]
+        if quantity and "\n" in text:
+            # Spec tables often put a value on its own line.
+            segments.extend(line for line in text.splitlines()
+                            if sum(1 for _ in _PASSAGE_BREAK.finditer(line)) == 1)
         passages = dict.fromkeys(
-            match.group().strip() for match in _PASSAGE_BREAK.finditer((source.extracted_text or "")[:24_000])
-            if 40 <= len(match.group().strip()) <= 420 and not _is_instruction_like(match.group())
+            segment.strip() for segment in segments
+            if (12 if quantity else 40) <= len(segment.strip()) <= 420 and not _is_instruction_like(segment)
+            and (not quantity or quantity.search(segment))
+            and (not subject or passage_matches_subject(segment, source_title=source.title,
+                    source_url=str(source.url), source_text=source_text, subject=subject))
         )
+        if quantity and subject:
+            explicit = [passage for passage in passages if mentions_subject(passage, subject)]
+            if explicit:
+                # Prefer passages that name the specific thing being measured.
+                # Related accessories on the same page can have different values.
+                passages = dict.fromkeys(explicit)
         ranked = sorted(passages, key=lambda text: len(wanted & _tokens(text)), reverse=True)
         selected = (text for text in ranked if wanted & _tokens(text))
         for text in list(selected)[:4]:
@@ -211,7 +237,7 @@ def evaluate_evidence(
     model: ModelProvider,
 ) -> EvidenceReport:
     """Extract source-backed claims and classify them for later synthesis."""
-    passages = _candidate_passages(request.question, sources)
+    passages = _candidate_passages(request.question, sources, request.subject)
     source_payload = [{
         "source_id": _source_key(source),
         "title": source.title[:200],
@@ -227,6 +253,7 @@ def evaluate_evidence(
                 ModelMessage(role="system", content=_EVALUATION_PROMPT),
                 ModelMessage(role="user", content=json.dumps({
                     "question": request.question, "sources": source_payload,
+                    **({"required_subject": request.subject.label} if request.subject else {}),
                 }, ensure_ascii=False)),
             ),
             max_output_tokens=1200,
@@ -257,7 +284,15 @@ def evaluate_evidence(
                 _is_instruction_like(item.text) for item in candidate.excerpts
             ):
                 continue
+            if request.subject and mentions_other_version(candidate.claim, request.subject):
+                continue
             valid = [item for item in candidate.excerpts if item.source_id in source_map]
+            if request.subject:
+                valid = [item for item in valid if passage_matches_subject(
+                    item.text, source_title=source_map[item.source_id].title,
+                    source_url=str(source_map[item.source_id].url), source_text=source_map[item.source_id].extracted_text or "",
+                    subject=request.subject,
+                )]
             if not valid:
                 continue
             references = [SourceReference(url=source_map[item.source_id].url, source_id=item.source_id) for item in valid]

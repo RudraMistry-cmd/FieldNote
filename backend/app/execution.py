@@ -15,6 +15,7 @@ from app.corpus import ResearchCorpus
 from app.evidence import evaluate_evidence
 from app.evidence_packet import build_evidence_packet
 from app.synthesis import synthesize
+from app.subjects import source_matches_subject, valid_subject_query
 from app.llm import ModelProvider, ModelProviderError, get_configured_model_provider
 from app.models.research import (
     FetchDebug,
@@ -88,9 +89,13 @@ def collect_research(
     """Plan, search, and collect page text without synthesizing an answer."""
     budget = budget or ResearchBudget()
     started = monotonic()
+    if progress and request.subject:
+        progress("context", f"Resolved subject: {request.subject.label}.", request.question, None)
     plan = plan_research(request, model)
     if progress:
         progress("planning", f"Research plan created: {plan.title}.", None, None)
+        if plan.subject_guard_applied:
+            progress("context", "Replaced or removed search phrases that did not match the resolved subject.", None, None)
     corpus = ResearchCorpus()
     queries = _queries(plan)[:budget.max_searches]
     batches: list[list[str]] = []
@@ -115,6 +120,8 @@ def collect_research(
     def search_queries(query_batch: Iterable[str]) -> None:
         nonlocal search_failures, invalid_results, budget_exhausted, retry_attempts
         for query in query_batch:
+            if request.subject and not valid_subject_query(query, request.subject):
+                continue
             if progress:
                 progress("searching", f"Searching for: {query}", query, None)
             if expired():
@@ -187,6 +194,16 @@ def collect_research(
                     progress("retrieving", f"Retrieving {url}", None, url)
                 try:
                     source = fetch(url)
+                    if request.subject and not source_matches_subject(
+                        source.title, str(source.url), source.extracted_text or "", request.subject,
+                    ):
+                        fetch_debug.append(FetchDebug(
+                            url=url, status="subject_mismatch",
+                            reason=f"Source could not be attributed to {request.subject.label}.",
+                        ))
+                        if progress:
+                            progress("retrieving", "Excluded a source that did not match the resolved subject.", None, url)
+                        continue
                     corpus.add_source(source, requested_url=url)
                     fetch_debug.append(FetchDebug(
                         url=url, status="fetched",
@@ -228,7 +245,7 @@ def collect_research(
     fetch_batches()
 
     gaps = tuple(item.query for item in search_debug if item.status != "ok")
-    if retrieval_failures and not gaps:
+    if (retrieval_failures or any(item.status == "subject_mismatch" for item in fetch_debug)) and not gaps:
         gaps = tuple(all_queries)
     follow_ups = (generate_follow_up_queries(request, model, all_queries, gaps)
                   if budget.max_follow_up_searches and not expired() else ())

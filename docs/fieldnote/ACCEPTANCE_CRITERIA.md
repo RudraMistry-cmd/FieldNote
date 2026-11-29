@@ -56,6 +56,14 @@ The [advanced capability specification](ADVANCED_CAPABILITIES.md) provides detai
 | A10 Proactive briefings | F32, phase 31 after F31, AC16 | Deduplicated, justified alerts at evaluation targets. |
 | A11 Specialized workflows | F30, phase 28 after F25 and F26, AC17 | Quantitative views at 30, regulatory monitoring at 31. |
 
+## Manual release checklist for follow-up subjects
+
+- [ ] In a fresh browser conversation, ask for Infinix GT 30 Pro specifications, then send “How much watt charging does it support?”.
+- [ ] Inspect the linked research job. Confirm that the conversation retains the original turn, the trace records the standalone GT 30 Pro question and originating turn, and every dispatched query retains the full model name.
+- [ ] Open the citations and verify that the retained passage attributes the numeric charging rate to GT 30 Pro. Check that GT 20 Pro passages are excluded.
+- [ ] Restart the backend, reopen the conversation, and repeat the follow-up. Verify the same subject and provenance. Say “Now tell me about GT 20 Pro” and confirm the next follow-up switches to GT 20 Pro.
+- [ ] Discuss both models in a fresh conversation and ask “How much watt charging does it support?”. Verify that FieldNote asks which one and creates no job. Check that a separate conversation retains its own subject.
+
 ## Integrated FieldNote vision
 
 Use the solid-state batteries request as a deep acceptance case after the required phases. Select an appropriate user-approved depth. Plan technical, commercial and timeline objectives; obtain primary technical documents and evidence from multiple configured methods; use browser and authorized accounts only where appropriate. Trace technical performance claims to measured contexts, look for independent validation and counterevidence, compare architectures and dated adoption assumptions, label forecasts as inference and expose unresolved claims. Provide an evidence-linked report and useful formats such as an editable comparison workbook and PDF. Relevant media requires documented permission. Save the evidence and demonstrate continuation from the original report without rewriting it. Contrast with AC01's short response and modest effort using the same engine.

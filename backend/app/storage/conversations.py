@@ -7,6 +7,7 @@ from uuid import UUID
 
 from app.models.research import ResearchJob
 from app.storage.research_jobs import SqliteResearchJobStore
+from app.subjects import ResearchSubject
 
 CONVERSATION_SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
@@ -32,7 +33,15 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_conversation_messages_order
     ON conversation_messages(conversation_id, sequence);
+CREATE TABLE IF NOT EXISTS conversation_subjects (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    position INTEGER NOT NULL,
+    label TEXT NOT NULL,
+    origin_message_id TEXT NOT NULL REFERENCES conversation_messages(id),
+    PRIMARY KEY (conversation_id, position)
+);
 INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (3, CURRENT_TIMESTAMP);
+INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (7, CURRENT_TIMESTAMP);
 """
 
 
@@ -51,6 +60,21 @@ class ConversationStore:
 
     def enqueue(self, connection: Connection, job: ResearchJob) -> None:
         self.jobs._write_job(connection, job)
+
+    def subjects(self, connection: Connection, conversation_id: str) -> tuple[ResearchSubject, ...]:
+        rows = connection.execute(
+            "SELECT label, origin_message_id FROM conversation_subjects WHERE conversation_id=? ORDER BY position",
+            (conversation_id,),
+        ).fetchall()
+        return tuple(ResearchSubject.model_validate(dict(row)) for row in rows)
+
+    def set_subjects(self, connection: Connection, conversation_id: str, subjects: tuple[ResearchSubject, ...]) -> None:
+        connection.execute("DELETE FROM conversation_subjects WHERE conversation_id=?", (conversation_id,))
+        connection.executemany(
+            "INSERT INTO conversation_subjects(conversation_id,position,label,origin_message_id) VALUES(?,?,?,?)",
+            [(conversation_id, position, subject.label, str(subject.origin_message_id))
+             for position, subject in enumerate(subjects)],
+        )
 
     def get_job(self, connection: Connection, job_id: str | UUID) -> ResearchJob | None:
         row = connection.execute(
