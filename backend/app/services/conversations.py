@@ -166,7 +166,7 @@ class ConversationService:
             and not any(_is_instruction_like(excerpt) for excerpt in finding.excerpts)
         ]
         summary = fallback_answer(request, result.sources, EvidenceReport(assessments=verified))
-        if not summary or not summary.startswith("## Conservative evidence summary"):
+        if not summary or not summary.startswith("## Deterministic evidence summary"):
             return None
         return summary.replace(
             "Model synthesis was unavailable; this summary contains only directly verified evidence.",
