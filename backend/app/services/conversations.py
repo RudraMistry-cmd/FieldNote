@@ -140,6 +140,7 @@ class ConversationService:
             ).fetchall()
             request = ResearchRequest(
                 question=message.text,
+                project_id=project_id,
                 prior_user_questions=tuple(row["text"][:500] for row in reversed(prior)),
                 project_context=project_context,
             )

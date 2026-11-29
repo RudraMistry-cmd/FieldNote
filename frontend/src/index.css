@@ -428,6 +428,27 @@ kbd { padding: 2px var(--s1); border: 1px solid var(--line); border-radius: var(
 .model-skeleton span:nth-child(2) { max-width: 52%; }
 
 .source-detail { overflow-wrap: anywhere; }
+.evidence-workspace { max-width: 1080px; margin: 0 auto; padding: var(--s10) var(--s6); }
+.evidence-heading h1 { font: 650 clamp(2rem, 1.4rem + 2vw, 3.2rem)/1.05 var(--serif); margin: 0 0 var(--s2); }
+.evidence-heading p { color: var(--muted); }
+.eyebrow { color: var(--accent) !important; font-size: .78rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+.evidence-qa { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s3); margin: var(--s8) 0; }
+.evidence-qa > div { display: grid; grid-template-columns: auto 1fr; column-gap: var(--s2); align-items: center; padding: var(--s4); border-block: 1px solid var(--line); }
+.evidence-qa svg { grid-row: span 2; color: var(--accent); }
+.evidence-qa strong { font-size: 1.4rem; }
+.evidence-qa span { color: var(--muted); font-size: .78rem; }
+.evidence-list { border-block-start: 1px solid var(--line); }
+.evidence-list h2 { font: 650 1.5rem var(--serif); }
+.evidence-list details { border-block-end: 1px solid var(--line); }
+.evidence-list summary { display: grid; grid-template-columns: max-content minmax(0,1fr) auto; gap: var(--s3); align-items: center; padding: var(--s4) 0; cursor: pointer; list-style: none; }
+.evidence-list summary::-webkit-details-marker { display: none; }
+.claim-status { border: 1px solid var(--line-strong); border-radius: 999px; padding: .25rem .5rem; color: var(--accent); font-size: .72rem; font-weight: 750; text-transform: capitalize; }
+.claim-detail { padding: 0 0 var(--s5) 5.8rem; }
+.claim-detail figure { margin: var(--s3) 0; padding-inline-start: var(--s3); border-inline-start: 2px solid var(--accent); }
+.claim-detail blockquote { margin: 0; color: var(--ink); }
+.claim-detail figcaption { margin-top: var(--s2); color: var(--muted); font-size: .78rem; }
+.claim-detail a { color: var(--accent); }
+@media (max-width: 600px) { .evidence-workspace { padding-inline: var(--s4); } .evidence-qa { grid-template-columns: 1fr; } .evidence-list summary { grid-template-columns: 1fr auto; } .claim-status { width: max-content; } .claim-detail { padding-left: 0; } }
 .source-identity { display: inline-flex; align-items: center; gap: var(--s2); color: var(--accent); font-size: .8rem; font-weight: 750; }
 .source-detail h3 { font: 600 clamp(1.7rem, 1.3rem + 1.5vw, 2.4rem)/1.1 var(--serif); letter-spacing: -.03em; margin: var(--s2) 0 var(--s4); }
 .source-meta { font-size: .85rem; margin: 0 0 var(--s4); }

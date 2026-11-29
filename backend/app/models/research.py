@@ -26,6 +26,7 @@ class ResearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(min_length=1)
+    project_id: UUID | None = None
     prior_user_questions: tuple[
         Annotated[str, StringConstraints(min_length=1, max_length=500)], ...
     ] = Field(default=(), max_length=4)

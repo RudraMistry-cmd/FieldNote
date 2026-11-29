@@ -8,6 +8,7 @@ import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/
 import { ModelSettings } from "./ModelSettings"
 import { ConversationWorkspace } from "./ConversationWorkspace"
 import { ProjectWorkspace } from "./ProjectWorkspace"
+import { EvidenceWorkspace } from "./EvidenceWorkspace"
 import { Report } from "./Report"
 import { archiveJob, checkHealth, createJob, deleteJob, listJobs, readHistory, readJob, renameJob, restoreJob, saveHistory } from "./research"
 import type { ResearchJob, ResearchSession } from "./research"
@@ -265,7 +266,7 @@ function CollapsedRail({ busy, health, newResearch, openSearch, openArchives, se
 }
 
 function App() {
-  const [workspaceMode, setWorkspaceMode] = useState<"conversation" | "research" | "projects">("conversation")
+  const [workspaceMode, setWorkspaceMode] = useState<"conversation" | "research" | "projects" | "evidence">("conversation")
   const reduceMotion = useReducedMotion()
   const [theme, setTheme] = useState(currentTheme)
   const [history, setHistory] = useState(readHistory)
@@ -527,6 +528,7 @@ function App() {
                 aria-haspopup="dialog" onClick={() => setDialog("navigation")}><Menu aria-hidden="true" size={20} /></Button>
               <Button aria-pressed={workspaceMode === "conversation"} onClick={() => setWorkspaceMode("conversation")}>Conversations</Button>
               <Button aria-pressed={workspaceMode === "projects"} onClick={() => setWorkspaceMode("projects")}>Projects</Button>
+              <Button aria-pressed={workspaceMode === "evidence"} onClick={() => setWorkspaceMode("evidence")}>Evidence</Button>
               <Button aria-pressed={workspaceMode === "research"} onClick={() => setWorkspaceMode("research")}>Investigations</Button>
             </div>
           </header>
@@ -536,6 +538,8 @@ function App() {
               <ConversationWorkspace key="conversations" openSettings={() => setDialog("model-settings")} />
             ) : workspaceMode === "projects" ? (
               <ProjectWorkspace key="projects" onBack={() => setWorkspaceMode("conversation")} />
+            ) : workspaceMode === "evidence" ? (
+              <EvidenceWorkspace key="evidence" />
             ) : active ? (
               <motion.div key={active.id} className="report-view" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
                 <Report session={active} job={job?.job_id === active.id ? job : null} error={statusError} refresh={() => {

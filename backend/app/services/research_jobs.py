@@ -14,6 +14,7 @@ from app.models.research import (
     ResearchStatus,
 )
 from app.storage import ResearchJobConflictError, SqliteResearchJobStore
+from app.services.graph import GraphService
 
 _LOG = logging.getLogger(__name__)
 
@@ -123,6 +124,7 @@ class ResearchJobService:
     ) -> None:
         self._store = store if store is not None else PersistentResearchJobStore()
         self._runner = runner if runner is not None else ConfiguredResearchRunner()
+        self._graph = GraphService()
         self._start_lock = Lock()
 
     def _commit(self, current: ResearchJob, **updates: object) -> ResearchJob:
@@ -240,6 +242,14 @@ class ResearchJobService:
                 "message": "Research completed." if result.status is ResearchStatus.COMPLETED else (result.error or "Research finished with limitations."),
             }),
         )
+        try:
+            self._graph.ingest_research(
+                result,
+                project_id=running_job.request.project_id,
+                job_id=job_id,
+            )
+        except Exception as exc:
+            _LOG.warning("Evidence graph ingestion was skipped (%s).", type(exc).__name__)
         return finished_job
 
     def pause_job(self, job_id: UUID) -> ResearchJob:
