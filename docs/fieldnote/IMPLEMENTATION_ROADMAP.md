@@ -39,6 +39,8 @@ The numbers in the original capability table are preserved for cross-references.
 
 Phase 7 is implemented in `backend/app/models/analysis.py`, `backend/app/storage/analysis.py`, `backend/app/services/analysis.py`, the `/v1/analysis` routes, and the Analysis workspace. It provides deterministic, citation-linked comparisons and bounded risk, hypothesis, scenario, trend, and artifact outputs; specialized workflows and continuous intelligence remain later phases.
 
+Phase 8 is implemented in `backend/app/models/workflows.py`, `backend/app/storage/workflows.py`, `backend/app/services/workflows.py`, the `/v1/workflows` routes, and the Workflow workspace. Delegation is bounded and complexity-gated; monitoring, recurring schedules, distributed workers, and account access remain later phases.
+
 ## Proposed expansion
 
 | Phase and objective | Features and modules | Dependencies | Testable definition of done | Principal risk |

@@ -20,6 +20,7 @@ from app.models.research import ResearchJob
 from app.storage.projects import ProjectStore
 from app.storage.analysis import AnalysisStore
 from app.storage.graph import GraphStore
+from app.storage.workflows import WorkflowStore
 
 
 class ProjectNotFound(LookupError):
@@ -35,6 +36,7 @@ class ProjectService:
         self.store = store
         self._graph = GraphStore(store.jobs.path)
         self._analysis = AnalysisStore(store.jobs.path)
+        self._workflows = WorkflowStore(store.jobs.path)
 
     @staticmethod
     def _find(connection: Connection, project_id: UUID, *, include_deleted: bool = False) -> Row:
@@ -129,6 +131,7 @@ class ProjectService:
             connection.execute("UPDATE projects SET deleted=1, archived=1, revision=revision+1, updated_at=? WHERE id=?", (datetime.now(UTC).isoformat(), str(project_id)))
         self._graph.delete_project(project_id)
         self._analysis.delete_project(project_id)
+        self._workflows.delete_project(project_id)
 
     def attach_conversation(self, project_id: UUID, body: ProjectAttachConversation) -> ProjectConversationLink:
         with self.store.connection(write=True) as connection:

@@ -10,6 +10,7 @@ import { ConversationWorkspace } from "./ConversationWorkspace"
 import { ProjectWorkspace } from "./ProjectWorkspace"
 import { EvidenceWorkspace } from "./EvidenceWorkspace"
 import { AnalysisWorkspace } from "./AnalysisWorkspace"
+import { WorkflowWorkspace } from "./WorkflowWorkspace"
 import { Report } from "./Report"
 import { archiveJob, checkHealth, createJob, deleteJob, listJobs, readHistory, readJob, renameJob, restoreJob, saveHistory } from "./research"
 import type { ResearchJob, ResearchSession } from "./research"
@@ -267,7 +268,7 @@ function CollapsedRail({ busy, health, newResearch, openSearch, openArchives, se
 }
 
 function App() {
-  const [workspaceMode, setWorkspaceMode] = useState<"conversation" | "research" | "projects" | "evidence" | "analysis">("conversation")
+  const [workspaceMode, setWorkspaceMode] = useState<"conversation" | "research" | "projects" | "evidence" | "analysis" | "workflows">("conversation")
   const reduceMotion = useReducedMotion()
   const [theme, setTheme] = useState(currentTheme)
   const [history, setHistory] = useState(readHistory)
@@ -531,6 +532,7 @@ function App() {
               <Button aria-pressed={workspaceMode === "projects"} onClick={() => setWorkspaceMode("projects")}>Projects</Button>
               <Button aria-pressed={workspaceMode === "evidence"} onClick={() => setWorkspaceMode("evidence")}>Evidence</Button>
               <Button aria-pressed={workspaceMode === "analysis"} onClick={() => setWorkspaceMode("analysis")}>Analysis</Button>
+              <Button aria-pressed={workspaceMode === "workflows"} onClick={() => setWorkspaceMode("workflows")}>Workflows</Button>
               <Button aria-pressed={workspaceMode === "research"} onClick={() => setWorkspaceMode("research")}>Investigations</Button>
             </div>
           </header>
@@ -544,6 +546,8 @@ function App() {
               <EvidenceWorkspace key="evidence" />
             ) : workspaceMode === "analysis" ? (
               <AnalysisWorkspace key="analysis" />
+            ) : workspaceMode === "workflows" ? (
+              <WorkflowWorkspace key="workflows" />
             ) : active ? (
               <motion.div key={active.id} className="report-view" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
                 <Report session={active} job={job?.job_id === active.id ? job : null} error={statusError} refresh={() => {

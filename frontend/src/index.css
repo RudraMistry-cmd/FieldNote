@@ -430,6 +430,21 @@ kbd { padding: 2px var(--s1); border: 1px solid var(--line); border-radius: var(
 .source-detail { overflow-wrap: anywhere; }
 .evidence-workspace { max-width: 1080px; margin: 0 auto; padding: var(--s10) var(--s6); }
 .analysis-workspace { max-width: 1080px; margin: 0 auto; padding: var(--s10) var(--s6); }
+.workflow-workspace { max-width: 1080px; margin: 0 auto; padding: var(--s10) var(--s6); }
+.workflow-workspace h1 { font: 650 clamp(2rem, 1.4rem + 2vw, 3.2rem)/1.05 var(--serif); margin: 0 0 var(--s2); }
+.workflow-workspace header > p:not(.eyebrow), .workflow-plan p { color: var(--muted); }
+.workflow-form { display: grid; gap: var(--s2); max-width: 680px; margin-block: var(--s8); }
+.workflow-form label { color: var(--muted); font-size: .8rem; font-weight: 750; }
+.workflow-form input, .workflow-form select, .workflow-form textarea { width: 100%; padding: var(--s3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; }
+.workflow-form button, .workflow-plan button { justify-self: start; display: inline-flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s4); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--ink); font: inherit; font-weight: 750; cursor: pointer; }
+.workflow-plan { border-block: 1px solid var(--line); padding-block: var(--s5); max-width: 680px; }
+.workflow-plan h2 { font: 650 1.5rem var(--serif); margin: var(--s2) 0; }
+.workflow-status { color: var(--accent); font-size: .75rem; font-weight: 750; text-transform: uppercase; }
+.workflow-decision { display: flex; gap: var(--s2); align-items: flex-start; padding: var(--s3); border-inline-start: 2px solid var(--warning); color: var(--muted); font-size: .85rem; }
+.workflow-decision svg { color: var(--warning); flex: 0 0 auto; }
+.workflow-plan dl { display: flex; gap: var(--s6); margin: var(--s4) 0; }
+.workflow-plan dt { color: var(--muted); font-size: .75rem; }.workflow-plan dd { margin: .25rem 0 0; font-weight: 750; }
+@media (max-width: 600px) { .workflow-workspace { padding-inline: var(--s4); } .workflow-plan dl { gap: var(--s4); } }
 .analysis-workspace h1 { font: 650 clamp(2rem, 1.4rem + 2vw, 3.2rem)/1.05 var(--serif); margin: 0 0 var(--s2); }
 .analysis-workspace header > p:not(.eyebrow) { color: var(--muted); }
 .analysis-form { display: grid; gap: var(--s2); max-width: 640px; margin-block: var(--s8); }
