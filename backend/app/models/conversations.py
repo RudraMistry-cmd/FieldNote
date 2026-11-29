@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.models.research import ResearchStatus
+from app.models.research import ResearchDiagnostic, ResearchStatus
 from app.models.source import SourceReference
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -54,6 +54,7 @@ class ConversationMessage(BaseModel):
     research_run_id: UUID | None
     status: ResearchStatus
     progress: str | None = None
+    diagnostic: ResearchDiagnostic | None = None
     sources: list[SourceReference] = Field(default_factory=list)
     reused: bool = False
 

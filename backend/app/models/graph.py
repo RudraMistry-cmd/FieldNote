@@ -64,6 +64,10 @@ class EvidenceEdge(BaseModel):
     origin_job_id: UUID | None = None
     origin_conversation_id: UUID | None = None
     retrieved_at: datetime | None = None
+    project_id: UUID | None = None
+    workflow_id: UUID | None = None
+    workflow_task_id: UUID | None = None
+    worker_role: str | None = None
 
 
 class SourceLineage(BaseModel):

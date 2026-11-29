@@ -49,3 +49,4 @@ class EvidenceReport(BaseModel):
     source_assessments: list[SourceEvidence] = Field(default_factory=list)
     assessments: list[EvidenceAssessment] = Field(default_factory=list)
     unresolved: list[str] = Field(default_factory=list)
+    provider_error_code: str | None = None

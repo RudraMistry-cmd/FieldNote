@@ -14,6 +14,7 @@ from uuid import UUID
 
 from app.models.research import (
     ResearchJob,
+    ResearchDiagnostic,
     ResearchProgress,
     ResearchResult,
     ResearchStatus,
@@ -246,6 +247,12 @@ class SqliteResearchJobStore:
     def add(self, job: ResearchJob) -> None:
         with self._lock, self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            if job.request.workflow and not connection.execute(
+                """SELECT 1 FROM workflow_runs w WHERE w.id=? AND w.status='running' AND w.project_id IS ?
+                   AND (w.project_id IS NULL OR EXISTS (SELECT 1 FROM projects p WHERE p.id=w.project_id AND p.deleted=0))""",
+                (str(job.request.workflow.workflow_id), str(job.request.project_id) if job.request.project_id else None),
+            ).fetchone():
+                raise KeyError("Workflow no longer accepts research jobs.")
             if connection.execute("SELECT 1 FROM research_jobs WHERE job_id = ?", (str(job.job_id),)).fetchone():
                 connection.rollback()
                 raise ValueError(f"Research job '{job.job_id}' already exists")
@@ -330,6 +337,7 @@ class SqliteResearchJobStore:
                     "stage": "recovered",
                     "message": message,
                     "events": [*job.progress.events, event][-64:],
+                    "diagnostic": ResearchDiagnostic(code="interrupted", stage=job.progress.stage),
                 })
                 updated = job.model_copy(update={
                     "status": status,

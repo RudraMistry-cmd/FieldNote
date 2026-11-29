@@ -11,6 +11,7 @@ export type Message = {
   text: string | null
   status: "queued" | "running" | "completed" | "partial" | "failed" | "paused" | "cancelled"
   progress: string | null
+  diagnostic?: { code: string; stage: string } | null
   reply_to: string | null
   research_run_id: string | null
   sources: { url: string; source_id: string | null }[]

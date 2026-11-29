@@ -1,13 +1,19 @@
 import logging
+import sqlite3
+from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from threading import Event, Lock, Thread, current_thread
+from traceback import extract_tb
 from typing import Protocol
 from uuid import UUID, uuid4
 
 from app.execution import ConfiguredResearchRunner
+from app.llm import ModelProviderError
 
 from app.models.research import (
     ResearchJob,
+    ResearchDiagnostic,
     ResearchProgress,
     ResearchRequest,
     ResearchResult,
@@ -15,8 +21,26 @@ from app.models.research import (
 )
 from app.storage import ResearchJobConflictError, SqliteResearchJobStore
 from app.services.graph import GraphService
+from app.storage.graph import GraphStore
 
 _LOG = logging.getLogger(__name__)
+
+
+def _log_failure(context: str, exc: Exception, *, code: str, stage: str) -> None:
+    frames = extract_tb(exc.__traceback__)
+    locations = " > ".join(f"{Path(frame.filename).name}:{frame.lineno}:{frame.name}" for frame in frames[-8:])
+    _LOG.error("%s code=%s stage=%s type=%s stack=%s", context, code, stage, type(exc).__name__, locations)
+
+
+def _classify(exc: Exception) -> tuple[str, str]:
+    if isinstance(exc, ModelProviderError):
+        return f"provider_{exc.code}", ("The model endpoint timed out." if exc.code == "timeout"
+                                          else "The configured model could not complete this step.")
+    if isinstance(exc, ResearchJobConflictError):
+        return "storage_conflict", "Research encountered a concurrent job update."
+    if isinstance(exc, sqlite3.Error):
+        return "storage_error", "Research could not read or write its local state."
+    return "execution_error", "A backend error stopped research at the recorded stage."
 
 
 class _ResearchPaused(Exception):
@@ -124,7 +148,7 @@ class ResearchJobService:
     ) -> None:
         self._store = store if store is not None else PersistentResearchJobStore()
         self._runner = runner if runner is not None else ConfiguredResearchRunner()
-        self._graph = GraphService()
+        self.graph = GraphService(GraphStore(self._store.path)) if isinstance(self._store, SqliteResearchJobStore) else None
         self._start_lock = Lock()
 
     def _commit(self, current: ResearchJob, **updates: object) -> ResearchJob:
@@ -136,9 +160,15 @@ class ResearchJobService:
         self._store.compare_and_set(updated, current.revision)
         return updated
 
-    def create_job(self, request: ResearchRequest, parent_job_id: UUID | None = None) -> ResearchJob:
-        job = ResearchJob(job_id=uuid4(), request=request, parent_job_id=parent_job_id)
-        self._store.add(job)
+    def create_job(self, request: ResearchRequest, parent_job_id: UUID | None = None, *, job_id: UUID | None = None) -> ResearchJob:
+        job = ResearchJob(job_id=job_id or uuid4(), request=request, parent_job_id=parent_job_id)
+        try:
+            self._store.add(job)
+        except ValueError:
+            existing = self._store.get(job.job_id) if job_id else None
+            if existing is None or existing.request != request:
+                raise
+            return existing
         return job
 
     def get_job(self, job_id: UUID) -> ResearchJob:
@@ -182,11 +212,15 @@ class ResearchJobService:
             except ResearchJobConflictError:
                 return self.get_job(job_id)
 
+        active_stage = "planning"
+
         def report(stage: str, message: str, query: str | None = None, url: str | None = None) -> None:
+            nonlocal active_stage
+            active_stage = stage
             current = self.get_job(job_id)
             if current.status is ResearchStatus.CANCELLED:
                 raise _ResearchCancelled
-            if current.status is ResearchStatus.PAUSED:
+            if current.status is not ResearchStatus.RUNNING:
                 raise _ResearchPaused
             previous = current.progress
             event = {
@@ -216,71 +250,102 @@ class ResearchJobService:
         except (_ResearchPaused, _ResearchCancelled):
             return self.get_job(job_id)
         except Exception as exc:
-            _LOG.error("Research runner failed unexpectedly (%s).", type(exc).__name__)
+            code, message = _classify(exc)
+            _log_failure(f"Research job {job_id}", exc, code=code, stage=active_stage)
             current = self.get_job(job_id)
-            failed_job = self._commit(
-                current,
-                status=ResearchStatus.FAILED,
-                error="Research stopped because of an unexpected backend error.",
-                progress=current.progress.model_copy(update={
-                    "stage": "failed", "message": "Research stopped unexpectedly.",
-                }),
+            if current.status is not ResearchStatus.RUNNING:
+                return current
+            diagnostic = ResearchDiagnostic(code=code, stage=active_stage)
+            result = (
+                current.result.model_copy(update={"status": ResearchStatus.PARTIAL, "error": message, "diagnostic": diagnostic})
+                if current.result else ResearchResult(status=ResearchStatus.FAILED, error=message, diagnostic=diagnostic)
             )
-            return failed_job
 
-        current = self.get_job(job_id)
-        if current.status in {ResearchStatus.CANCELLED, ResearchStatus.PAUSED}:
-            return current
-        finished_job = self._commit(
-            current,
-            status=result.status,
-            task_name=result.task_name,
-            result=result,
-            error=result.error,
-            progress=current.progress.model_copy(update={
-                "stage": "completed" if result.status is ResearchStatus.COMPLETED else result.status.value,
-                "message": "Research completed." if result.status is ResearchStatus.COMPLETED else (result.error or "Research finished with limitations."),
-            }),
-        )
+        for attempt in range(3):
+            current = self.get_job(job_id)
+            if current.status is not ResearchStatus.RUNNING:
+                return current
+            try:
+                finished_job = self._commit(
+                    current, status=result.status, task_name=result.task_name or current.task_name,
+                    result=result, error=result.error,
+                    progress=current.progress.model_copy(update={
+                        "stage": result.status.value, "diagnostic": result.diagnostic,
+                        "message": result.error or ("Research completed." if result.status is ResearchStatus.COMPLETED
+                                                    else "Research finished with limitations."),
+                    }),
+                )
+                break
+            except ResearchJobConflictError:
+                if attempt == 2:
+                    raise
+        return self.index_evidence(finished_job)
+
+    def index_evidence(self, job: ResearchJob) -> ResearchJob:
+        result = job.result
+        if (not self.graph or not result or not result.evidence
+                or job.status not in {ResearchStatus.COMPLETED, ResearchStatus.PARTIAL}):
+            return job
+        job_id = job.job_id
         try:
-            self._graph.ingest_research(
+            if self.graph.store.ingested(job_id):
+                return job
+            self.graph.ingest_research(
                 result,
-                project_id=running_job.request.project_id,
+                project_id=job.request.project_id,
                 job_id=job_id,
+                workflow=job.request.workflow,
             )
+            self.graph.store.mark_ingested(job_id, job.request.project_id)
+            return job
         except Exception as exc:
-            _LOG.warning("Evidence graph ingestion was skipped (%s).", type(exc).__name__)
-        return finished_job
+            _log_failure(f"Research job {job_id}", exc, code="graph_ingestion", stage="graph")
+            if job.progress.diagnostic and job.progress.diagnostic.code == "graph_ingestion":
+                return job
+            current = self.get_job(job_id)
+            message = "Research evidence was retained, but could not be indexed in the evidence graph."
+            if current.error:
+                message = f"{current.error} {message}"
+            diagnostic = ResearchDiagnostic(code="graph_ingestion", stage="graph")
+            return self._commit(
+                current, status=ResearchStatus.PARTIAL, error=message,
+                result=result.model_copy(update={"status": ResearchStatus.PARTIAL, "error": message}),
+                progress=current.progress.model_copy(update={"stage": "partial", "message": message, "diagnostic": diagnostic}),
+            )
+
+    def _change_status(self, job_id: UUID, allowed: set[ResearchStatus], target: ResearchStatus,
+                       message: str) -> ResearchJob:
+        for attempt in range(3):
+            job = self.get_job(job_id)
+            if job.status not in allowed:
+                return job
+            try:
+                return self._commit(
+                    job, status=target, error=message if target is ResearchStatus.CANCELLED else job.error,
+                    progress=job.progress.model_copy(update={"stage": target.value, "message": message}),
+                )
+            except ResearchJobConflictError:
+                if attempt == 2:
+                    raise
+        raise AssertionError("Unreachable lifecycle transition.")
 
     def pause_job(self, job_id: UUID) -> ResearchJob:
-        job = self.get_job(job_id)
-        if job.status not in {ResearchStatus.QUEUED, ResearchStatus.RUNNING}:
-            return job
-        return self._commit(job, status=ResearchStatus.PAUSED, progress=job.progress.model_copy(update={
-            "stage": "paused", "message": "Research is paused.",
-        }))
+        return self._change_status(job_id, {ResearchStatus.QUEUED, ResearchStatus.RUNNING},
+                                   ResearchStatus.PAUSED, "Research is paused.")
 
     def resume_job(self, job_id: UUID) -> ResearchJob:
-        job = self.get_job(job_id)
-        if job.status is not ResearchStatus.PAUSED:
-            return job
-        return self._commit(job, status=ResearchStatus.QUEUED, progress=job.progress.model_copy(update={
-            "stage": "queued", "message": "Research is ready to resume.",
-        }))
+        return self._change_status(job_id, {ResearchStatus.PAUSED}, ResearchStatus.QUEUED,
+                                   "Research is ready to resume.")
 
     def cancel_job(self, job_id: UUID) -> ResearchJob:
-        job = self.get_job(job_id)
-        if job.status in {ResearchStatus.COMPLETED, ResearchStatus.PARTIAL, ResearchStatus.FAILED, ResearchStatus.CANCELLED}:
-            return job
-        return self._commit(job, status=ResearchStatus.CANCELLED, error="Research was cancelled.", progress=job.progress.model_copy(update={
-            "stage": "cancelled", "message": "Research was cancelled.",
-        }))
+        return self._change_status(job_id, {ResearchStatus.QUEUED, ResearchStatus.RUNNING, ResearchStatus.PAUSED},
+                                   ResearchStatus.CANCELLED, "Research was cancelled.")
 
     def continue_job(self, job_id: UUID) -> ResearchJob:
         source = self.get_job(job_id)
         if source.status not in {ResearchStatus.COMPLETED, ResearchStatus.PARTIAL, ResearchStatus.FAILED, ResearchStatus.CANCELLED}:
             raise ValueError("Only a terminal research job can be continued.")
-        return self.create_job(source.request, parent_job_id=source.job_id)
+        return self.create_job(source.request.model_copy(update={"workflow": None}), parent_job_id=source.job_id)
 
     def submit_job(self, request: ResearchRequest) -> ResearchJob:
         job = self.create_job(request)
@@ -290,11 +355,13 @@ class ResearchJobService:
 class ResearchJobWorker:
     """Single local coordinator that drains durable queued jobs after startup."""
 
-    def __init__(self, service: ResearchJobService, *, poll_seconds: float = 0.25) -> None:
+    def __init__(self, service: ResearchJobService, *, poll_seconds: float = 0.25,
+                 advance_workflows: Callable[[], None] | None = None) -> None:
         self._service = service
         self._poll_seconds = max(0.05, poll_seconds)
         self._stop = Event()
         self._thread: Thread | None = None
+        self._advance_workflows = advance_workflows
 
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():
@@ -312,6 +379,11 @@ class ResearchJobWorker:
 
     def _run(self) -> None:
         while not self._stop.is_set():
+            if self._advance_workflows:
+                try:
+                    self._advance_workflows()
+                except Exception as error:
+                    _log_failure("Workflow coordinator", error, code=_classify(error)[0], stage="workflow")
             try:
                 queued = self._service.list_queued_jobs(limit=16)
                 for job in queued:
@@ -319,5 +391,5 @@ class ResearchJobWorker:
                         return
                     self._service.run_job(job.job_id)
             except Exception as error:
-                _LOG.error("Research worker iteration failed (%s).", type(error).__name__)
+                _log_failure("Research worker iteration", error, code=_classify(error)[0], stage="queue")
             self._stop.wait(self._poll_seconds)

@@ -3,11 +3,12 @@ from __future__ import annotations
 import hashlib
 import re
 from datetime import UTC, datetime
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from app.models.evidence import EvidenceStatus
 from app.models.graph import Claim, ClaimStatus, Contradiction, CoverageRecord, EvidenceAudit, EvidenceEdge, Entity, EntityAlias, RelationshipAssertion, SourceLineage, VerificationRecord
-from app.models.research import ResearchResult
+from app.evidence import _is_instruction_like
+from app.models.research import ResearchResult, WorkflowResearchScope
 from app.storage.graph import GraphStore
 
 
@@ -26,7 +27,8 @@ class GraphService:
         body = (source.extracted_text or source.snippet or "").strip().lower()
         return hashlib.sha256(re.sub(r"\s+", " ", body).encode()).hexdigest()[:16]
 
-    def ingest_research(self, result: ResearchResult, *, project_id: UUID | None = None, job_id: UUID | None = None, conversation_id: UUID | None = None) -> EvidenceAudit:
+    def ingest_research(self, result: ResearchResult, *, project_id: UUID | None = None, job_id: UUID | None = None,
+                        conversation_id: UUID | None = None, workflow: WorkflowResearchScope | None = None) -> EvidenceAudit:
         evidence = result.evidence
         if evidence is None:
             return EvidenceAudit(unresolved_gaps=["No evidence report was produced."])
@@ -36,21 +38,26 @@ class GraphService:
         unsupported: list[str] = []
         claims: list[Claim] = []
         for assessment in evidence.assessments:
-            if assessment.status not in {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED} or not assessment.direct_support:
+            if (assessment.status not in {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED}
+                    or not assessment.direct_support or _is_instruction_like(assessment.claim)):
                 continue
-            valid_sources = [s for s in assessment.sources if self._source_id(s) in sources]
-            valid_excerpts = [x for x in assessment.excerpts if any(x and x in (sources[self._source_id(s)].extracted_text or "") for s in valid_sources)]
+            matches = {}
+            for reference in assessment.sources:
+                source = sources.get(self._source_id(reference))
+                if not source or source.url != reference.url:
+                    continue
+                for excerpt in assessment.excerpts:
+                    if excerpt.strip() and excerpt in (source.extracted_text or "") and not _is_instruction_like(excerpt):
+                        matches[(self._source_id(source), excerpt)] = source
             citation_count += len(assessment.sources)
-            if not valid_sources or not valid_excerpts:
+            if not matches:
                 unsupported.append(assessment.claim)
                 continue
             status = ClaimStatus.VERIFIED if assessment.status is EvidenceStatus.VERIFIED else ClaimStatus.CORROBORATED
             claim = Claim(id=uuid4(), project_id=project_id, text=assessment.claim, status=status, confidence=1.0 if status is ClaimStatus.VERIFIED else .8, recorded_at=datetime.now(UTC), provenance="retrieved_evidence", origin_job_id=job_id, origin_conversation_id=conversation_id, revision=1)
             claim, _ = self.store.upsert_claim(claim)
             claims.append(claim)
-            for reference, excerpt in zip(valid_sources, valid_excerpts):
-                source = sources[self._source_id(reference)]
-                source_id = self._source_id(source)
+            for (source_id, excerpt), source in matches.items():
                 group = self._dependency_group(source)
                 self.store.add_lineage(SourceLineage(source_id=source_id, source_url=source.url, dependency_group=group, dependency_kind="repeated_evidence" if any(x.dependency_group == group for x in self.store.lineage()) else "independent"))
                 locator = None
@@ -58,21 +65,28 @@ class GraphService:
                     if excerpt in page.text:
                         locator = f"page {page.page_number}"
                         break
-                self.store.add_edge(EvidenceEdge(id=uuid4(), claim_id=claim.id, source_id=source_id, source_url=source.url, excerpt=excerpt, locator=locator, dependency_group=group, origin_job_id=job_id, origin_conversation_id=conversation_id, retrieved_at=source.retrieved_at))
+                self.store.add_edge(EvidenceEdge(
+                    id=uuid5(job_id, f"{claim.id}:{source_id}:{excerpt}") if job_id else uuid4(),
+                    claim_id=claim.id, source_id=source_id, source_url=source.url, excerpt=excerpt,
+                    locator=locator, dependency_group=group, origin_job_id=job_id, origin_conversation_id=conversation_id,
+                    retrieved_at=source.retrieved_at, project_id=project_id, workflow_id=workflow.workflow_id if workflow else None,
+                    workflow_task_id=workflow.task_id if workflow else None, worker_role=workflow.role if workflow else None,
+                ))
                 valid_count += 1
         # Conservative contradiction signal: opposite negation over shared meaningful terms.
         for i, first in enumerate(claims):
             for second in claims[i + 1:]:
                 a = set(re.findall(r"[a-z0-9]{4,}", first.text.lower()))
                 b = set(re.findall(r"[a-z0-9]{4,}", second.text.lower()))
-                if len(a & b) >= 2 and (" not " in f" {first.text.lower()} " or " not " in f" {second.text.lower()}"):
-                    item = Contradiction(id=uuid4(), project_id=project_id, claim_a=first.id, claim_b=second.id, explanation="Claims share key terms but differ by negation; verify the original sources.", created_at=datetime.now(UTC))
+                opposite = (" not " in f" {first.text.lower()} ") != (" not " in f" {second.text.lower()} ")
+                if len(a & b) >= 2 and opposite:
+                    item = Contradiction(id=uuid5(job_id, f"{first.id}:{second.id}") if job_id else uuid4(), project_id=project_id, claim_a=first.id, claim_b=second.id, explanation="Claims share key terms but differ by negation; verify the original sources.", created_at=datetime.now(UTC))
                     self.store.add_contradiction(item)
         terms = [x for x in re.findall(r"[a-z0-9]{4,}", result.task_name or "")]
         covered = [t for t in terms if any(t in c.text.lower() for c in claims)]
         gaps = [t for t in terms if t not in covered]
         if result.task_name:
-            self.store.add_coverage(CoverageRecord(id=uuid4(), project_id=project_id, question=result.task_name, expected_topics=terms, covered_topics=covered, gaps=gaps, created_at=datetime.now(UTC)))
+            self.store.add_coverage(CoverageRecord(id=uuid5(job_id, "coverage") if job_id else uuid4(), project_id=project_id, question=result.task_name, expected_topics=terms, covered_topics=covered, gaps=gaps, created_at=datetime.now(UTC)))
         return EvidenceAudit(citation_count=citation_count, valid_citation_count=valid_count, unsupported_claims=unsupported, unresolved_gaps=evidence.unresolved, contradictions=self.store.contradictions(project_id))
 
     def claims(self, project_id: UUID | None = None): return self.store.list_claims(project_id)

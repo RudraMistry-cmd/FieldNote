@@ -129,9 +129,9 @@ class ProjectService:
         with self.store.connection(write=True) as connection:
             self._find(connection, project_id)
             connection.execute("UPDATE projects SET deleted=1, archived=1, revision=revision+1, updated_at=? WHERE id=?", (datetime.now(UTC).isoformat(), str(project_id)))
+        self._workflows.delete_project(project_id)
         self._graph.delete_project(project_id)
         self._analysis.delete_project(project_id)
-        self._workflows.delete_project(project_id)
 
     def attach_conversation(self, project_id: UUID, body: ProjectAttachConversation) -> ProjectConversationLink:
         with self.store.connection(write=True) as connection:

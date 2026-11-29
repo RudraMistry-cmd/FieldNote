@@ -84,13 +84,7 @@ def fallback_answer(request: ResearchRequest, sources: Sequence[Source], evidenc
             continue
         page_note = ""
         if reference.pages:
-            wanted = ("table 2", "transformer (big)", "bleu")
-            page = next(
-                (item for item in reference.pages if all(term in item.text.casefold() for term in wanted[:2])),
-                None,
-            )
-            if page is None:
-                page = next((item for item in reference.pages if any(term in item.text.casefold() for term in wanted)), None)
+            page = next((item for item in reference.pages if excerpt in item.text), None)
             if page is not None:
                 page_note = f" (page {page.page_number})"
         cited += 1
@@ -204,7 +198,8 @@ def synthesize_answer(
     except SynthesisError:
         raise
     except ModelProviderError as error:
-        raise SynthesisError("The model returned an invalid synthesized answer.", f"provider_{error.code}") from None
+        message = "The model timed out during answer synthesis." if error.code == "timeout" else "The model provider could not finish answer synthesis."
+        raise SynthesisError(message, f"provider_{error.code}") from None
 
     citations: dict[str, tuple[Source, int, str]] = {}
     for index, citation in enumerate(payload.citations, start=1):

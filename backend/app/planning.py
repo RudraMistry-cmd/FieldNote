@@ -98,11 +98,18 @@ def strip_json_fence(payload: str) -> str:
 
 def plan_research(request: ResearchRequest, provider: ModelProvider) -> ResearchPlan:
     """Generate and validate a plan without executing searches."""
+    prompt_data = request.model_dump(
+        mode="json", exclude_defaults=True, include={"question", "prior_user_questions", "project_context"},
+    )
+    if request.workflow:
+        prompt_data["workflow_scope"] = request.workflow.model_dump(
+            mode="json", include={"role", "scope", "source_types"},
+        )
     response = provider.generate(ModelRequest(
         messages=(
             ModelMessage(role="system", content=_PROMPT),
             ModelMessage(role="user", content=json.dumps(
-                request.model_dump(exclude_defaults=True), ensure_ascii=False,
+                prompt_data, ensure_ascii=False,
             )),
         ),
         max_output_tokens=1600,

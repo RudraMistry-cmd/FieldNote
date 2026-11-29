@@ -77,7 +77,7 @@ class ConversationService:
             values["text"] = result.answer if result else None
         values["revision"] = job.revision
         return ConversationMessage(
-            **values, status=job.status, progress=job.progress.message,
+            **values, status=job.status, progress=job.progress.message, diagnostic=job.progress.diagnostic,
             sources=[SourceReference(url=source.url, source_id=source.source_id)
                      for source in result.sources] if result else [],
         )

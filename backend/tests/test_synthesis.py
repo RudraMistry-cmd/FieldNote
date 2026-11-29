@@ -256,7 +256,7 @@ def test_fallback_answer_preserves_pdf_page_for_table_evidence():
         claim="Transformer (big) reports 28.4 BLEU.",
         status=EvidenceStatus.VERIFIED,
         sources=[SourceReference(url=source.url, source_id=source.source_id)],
-        excerpts=["Transformer (big) reports 28.4 BLEU."],
+        excerpts=["Table 2 Transformer (big) 28.4 BLEU"],
         direct_support=True,
         independent_source_count=1,
         rationale="The table directly supports the claim.",

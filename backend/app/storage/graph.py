@@ -83,7 +83,13 @@ class GraphStore:
               object_id TEXT NOT NULL, evidence_edge_ids TEXT NOT NULL, status TEXT NOT NULL, confidence REAL NOT NULL);
             CREATE INDEX IF NOT EXISTS idx_graph_claim_project ON graph_claims(project_id, updated_at DESC);
             CREATE INDEX IF NOT EXISTS idx_graph_edges_claim ON graph_evidence_edges(claim_id);
+            CREATE INDEX IF NOT EXISTS idx_graph_edges_job ON graph_evidence_edges(origin_job_id);
+            CREATE TABLE IF NOT EXISTS graph_workflow_origins(
+              job_id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, task_id TEXT NOT NULL,
+              worker_role TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS graph_research_ingestions(job_id TEXT PRIMARY KEY);
             INSERT OR IGNORE INTO schema_migrations VALUES(5, CURRENT_TIMESTAMP);
+            INSERT OR IGNORE INTO schema_migrations VALUES(6, CURRENT_TIMESTAMP);
             """)
 
     @staticmethod
@@ -93,6 +99,8 @@ class GraphStore:
     def upsert_claim(self, claim: Claim) -> tuple[Claim, bool]:
         now = _now().isoformat()
         with self._connection() as c:
+            c.execute("BEGIN IMMEDIATE")
+            self._require_retained_project(c, claim.project_id)
             row = c.execute("SELECT * FROM graph_claims WHERE project_id IS ? AND claim_key=?", (str(claim.project_id) if claim.project_id else None, claim.text.casefold().strip())).fetchone()
             if row:
                 if row['text'] == claim.text and row['status'] == claim.status.value and abs(row['confidence'] - claim.confidence) < .0001:
@@ -100,9 +108,12 @@ class GraphStore:
                 revision = int(row['revision']) + 1
                 c.execute("UPDATE graph_claims SET text=?,status=?,confidence=?,recorded_at=?,valid_from=?,valid_to=?,provenance=?,revision=?,updated_at=? WHERE id=?", (claim.text, claim.status.value, claim.confidence, claim.recorded_at.isoformat(), claim.valid_from.isoformat() if claim.valid_from else None, claim.valid_to.isoformat() if claim.valid_to else None, claim.provenance, revision, now, row['id']))
                 c.execute("INSERT INTO graph_claim_revisions VALUES(?,?,?,?,?,?,?,?,?,?,?)", (str(uuid4()), row['id'], revision, claim.text, claim.status.value, claim.confidence, claim.recorded_at.isoformat(), claim.valid_from.isoformat() if claim.valid_from else None, claim.valid_to.isoformat() if claim.valid_to else None, claim.provenance, now))
-                return self._claim(c.execute("SELECT * FROM graph_claims WHERE id=?", (row['id'],)).fetchone()), True
+                updated = self._claim(c.execute("SELECT * FROM graph_claims WHERE id=?", (row['id'],)).fetchone())
+                c.commit()
+                return updated, True
             c.execute("INSERT INTO graph_claims VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (str(claim.id), str(claim.project_id) if claim.project_id else None, claim.text.casefold().strip(), claim.text, claim.status.value, claim.confidence, claim.recorded_at.isoformat(), claim.valid_from.isoformat() if claim.valid_from else None, claim.valid_to.isoformat() if claim.valid_to else None, claim.provenance, str(claim.origin_job_id) if claim.origin_job_id else None, str(claim.origin_conversation_id) if claim.origin_conversation_id else None, 1, claim.visibility, now, now))
             c.execute("INSERT INTO graph_claim_revisions VALUES(?,?,?,?,?,?,?,?,?,?,?)", (str(uuid4()), str(claim.id), 1, claim.text, claim.status.value, claim.confidence, claim.recorded_at.isoformat(), claim.valid_from.isoformat() if claim.valid_from else None, claim.valid_to.isoformat() if claim.valid_to else None, claim.provenance, now))
+            c.commit()
             return claim, True
 
     @staticmethod
@@ -111,7 +122,30 @@ class GraphStore:
 
     def add_edge(self, edge: EvidenceEdge) -> None:
         with self._connection() as c:
+            c.execute("BEGIN IMMEDIATE")
+            self._require_retained_project(c, edge.project_id)
             c.execute("INSERT OR IGNORE INTO graph_evidence_edges VALUES(?,?,?,?,?,?,?,?,?,?,?)", (str(edge.id), str(edge.claim_id), edge.source_id, str(edge.source_url), edge.excerpt, edge.locator, edge.relation.value, edge.dependency_group, str(edge.origin_job_id) if edge.origin_job_id else None, str(edge.origin_conversation_id) if edge.origin_conversation_id else None, edge.retrieved_at.isoformat() if edge.retrieved_at else None,))
+            if edge.origin_job_id and edge.workflow_id and edge.workflow_task_id and edge.worker_role:
+                c.execute("INSERT OR IGNORE INTO graph_workflow_origins VALUES(?,?,?,?)",
+                          (str(edge.origin_job_id), str(edge.workflow_id), str(edge.workflow_task_id), edge.worker_role))
+            c.commit()
+
+    @staticmethod
+    def _require_retained_project(c: sqlite3.Connection, project_id: UUID | None) -> None:
+        if project_id and c.execute("SELECT 1 FROM sqlite_master WHERE name='projects'").fetchone():
+            if c.execute("SELECT 1 FROM projects WHERE id=? AND deleted=1", (str(project_id),)).fetchone():
+                raise KeyError("Evidence project was deleted.")
+
+    def ingested(self, job_id: UUID) -> bool:
+        with self._connection() as c:
+            return c.execute("SELECT 1 FROM graph_research_ingestions WHERE job_id=?", (str(job_id),)).fetchone() is not None
+
+    def mark_ingested(self, job_id: UUID, project_id: UUID | None) -> None:
+        with self._connection() as c:
+            c.execute("BEGIN IMMEDIATE")
+            self._require_retained_project(c, project_id)
+            c.execute("INSERT OR IGNORE INTO graph_research_ingestions VALUES(?)", (str(job_id),))
+            c.commit()
 
     def add_lineage(self, lineage: SourceLineage) -> None:
         with self._connection() as c:
@@ -127,10 +161,16 @@ class GraphStore:
             r = c.execute("SELECT * FROM graph_claims WHERE id=?", (str(claim_id),)).fetchone()
         return self._claim(r) if r else None
 
-    def edges(self, claim_id: UUID | None = None) -> list[EvidenceEdge]:
+    def edges(self, claim_id: UUID | None = None, *, job_id: UUID | None = None) -> list[EvidenceEdge]:
+        predicate, value = ("e.origin_job_id", job_id) if job_id else ("e.claim_id", claim_id)
         with self._connection() as c:
-            rows = c.execute("SELECT * FROM graph_evidence_edges WHERE claim_id IS ?", (str(claim_id) if claim_id else None,)).fetchall()
-        return [EvidenceEdge(id=UUID(r['id']), claim_id=UUID(r['claim_id']), source_id=r['source_id'], source_url=r['source_url'], excerpt=r['excerpt'], locator=r['locator'], relation=r['relation'], dependency_group=r['dependency_group'], origin_job_id=UUID(r['origin_job_id']) if r['origin_job_id'] else None, origin_conversation_id=UUID(r['origin_conversation_id']) if r['origin_conversation_id'] else None, retrieved_at=self._dt(r['retrieved_at'])) for r in rows]
+            rows = c.execute(f"""
+                SELECT e.*, c.project_id, w.workflow_id, w.task_id AS workflow_task_id, w.worker_role
+                FROM graph_evidence_edges e JOIN graph_claims c ON c.id=e.claim_id
+                LEFT JOIN graph_workflow_origins w ON w.job_id=e.origin_job_id
+                WHERE {predicate} IS ?
+            """, (str(value) if value else None,)).fetchall()
+        return [EvidenceEdge.model_validate(dict(row)) for row in rows]
 
     def lineage(self) -> list[SourceLineage]:
         with self._connection() as c: rows = c.execute("SELECT * FROM graph_lineage ORDER BY source_id").fetchall()
@@ -148,7 +188,11 @@ class GraphStore:
         return [Contradiction(id=UUID(r['id']), project_id=UUID(r['project_id']) if r['project_id'] else None, claim_a=UUID(r['claim_a']), claim_b=UUID(r['claim_b']), explanation=r['explanation'], status=r['status'], created_at=datetime.fromisoformat(r['created_at'])) for r in rows]
 
     def add_coverage(self, item: CoverageRecord) -> None:
-        with self._connection() as c: c.execute("INSERT INTO graph_coverage VALUES(?,?,?,?,?,?,?)", (str(item.id), str(item.project_id) if item.project_id else None, item.question, json.dumps(item.expected_topics), json.dumps(item.covered_topics), json.dumps(item.gaps), item.created_at.isoformat()))
+        with self._connection() as c:
+            c.execute("BEGIN IMMEDIATE")
+            self._require_retained_project(c, item.project_id)
+            c.execute("INSERT OR IGNORE INTO graph_coverage VALUES(?,?,?,?,?,?,?)", (str(item.id), str(item.project_id) if item.project_id else None, item.question, json.dumps(item.expected_topics), json.dumps(item.covered_topics), json.dumps(item.gaps), item.created_at.isoformat()))
+            c.commit()
 
     def coverage(self, project_id: UUID | None = None) -> list[CoverageRecord]:
         with self._connection() as c: rows = c.execute("SELECT * FROM graph_coverage WHERE project_id IS ? ORDER BY created_at DESC", (str(project_id) if project_id else None,)).fetchall()

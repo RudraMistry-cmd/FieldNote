@@ -5,8 +5,11 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, s
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.routes.conversations import conversation_router
+from app.api.routes.workflows import workflow_router
 from app.services.conversations import ConversationService
 from app.storage.conversations import ConversationStore
+from app.storage.workflows import WorkflowStore
+from app.services.workflows import WorkflowService
 
 from app.models.research import ResearchProgress, ResearchRequest, ResearchResult, ResearchStatus
 from app.services.research_jobs import (
@@ -20,7 +23,8 @@ router = APIRouter(prefix="/research", tags=["research"])
 
 _research_store = PersistentResearchJobStore()
 _research_job_service = ResearchJobService(store=_research_store)
-_research_worker = ResearchJobWorker(_research_job_service)
+_workflow_service = WorkflowService(WorkflowStore(_research_store.path), _research_job_service)
+_research_worker = ResearchJobWorker(_research_job_service, advance_workflows=_workflow_service.advance_active)
 
 
 @router.on_event("startup")
@@ -92,6 +96,8 @@ def create_research_job(
     background: BackgroundTasks,
     service: ResearchJobService = Depends(get_research_job_service),
 ) -> ResearchJobCreated:
+    if request.workflow is not None:
+        raise HTTPException(422, "Workflow tasks must be submitted through the workflow API.")
     job = service.create_job(request)
     background.add_task(service.run_job, job.job_id)
     return ResearchJobCreated(job_id=job.job_id, status=job.status)
@@ -165,4 +171,5 @@ research_router = router
 router = APIRouter()
 router.include_router(research_router)
 router.include_router(conversation_router(ConversationService(ConversationStore(_research_store))))
+router.include_router(workflow_router(_workflow_service))
 

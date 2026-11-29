@@ -18,6 +18,7 @@ from app.models.research import (
     FetchDebug,
     ModelResponseDebug,
     ResearchDebug,
+    ResearchDiagnostic,
     ResearchRequest,
     ResearchResult,
     ResearchStatus,
@@ -237,7 +238,7 @@ def _debug_response(response) -> ModelResponseDebug:
         provider=response.provider,
         model=response.model,
         finish_reason=response.finish_reason,
-        text=response.text,
+        text=response.text[:20_000],
     )
 
 
@@ -248,6 +249,7 @@ def _failed(
     model_response: ModelResponseDebug | None = None,
     research_debug: ResearchDebug | None = None,
     evidence: EvidenceReport | None = None,
+    diagnostic: ResearchDiagnostic | None = None,
 ) -> ResearchResult:
     return ResearchResult(
         status=ResearchStatus.FAILED,
@@ -256,6 +258,7 @@ def _failed(
         model_response=model_response,
         research_debug=research_debug,
         evidence=evidence,
+        diagnostic=diagnostic,
         completed_at=datetime.now(UTC),
     )
 
@@ -273,7 +276,8 @@ class ConfiguredResearchRunner:
         try:
             settings = load_model_settings()
             if settings.model_provider is None:
-                return _failed("Choose a research model in Fieldnote Settings before starting a job.")
+                return _failed("Choose a research model in Fieldnote Settings before starting a job.",
+                               diagnostic=ResearchDiagnostic(code="provider_configuration", stage="configuration"))
             # Keep planning, evidence evaluation, and synthesis inside the
             # configured research budget instead of allowing one model call to
             # hold a job indefinitely.
@@ -285,32 +289,36 @@ class ConfiguredResearchRunner:
             })
             model = get_configured_model_provider(settings)
         except (OSError, ValidationError):
-            return _failed("Check the saved model settings and backend configuration.")
+            return _failed("Check the saved model settings and backend configuration.",
+                           diagnostic=ResearchDiagnostic(code="provider_configuration", stage="configuration"))
         except ModelProviderError as error:
-            return _failed(str(error))
+            return _failed(str(error), diagnostic=ResearchDiagnostic(code=f"provider_{error.code}", stage="configuration"))
         try:
             search = get_configured_provider(settings)
         except KeyError:
-            return _failed("Select a supported search provider in the backend settings.")
+            return _failed("Select a supported search provider in the backend settings.",
+                           diagnostic=ResearchDiagnostic(code="search_configuration", stage="configuration"))
 
+        allocation = request.workflow.budget_units if request.workflow else None
         try:
             collection = collect_research(
                 request, model, search, WebpageFetcher().fetch,
                 budget=ResearchBudget(
                     timeout_seconds=settings.research_timeout_seconds,
-                    max_searches=settings.research_max_searches,
-                    max_follow_up_searches=settings.research_max_follow_up_searches,
-                    max_page_fetches=settings.research_max_page_fetches,
+                    max_searches=min(settings.research_max_searches, allocation) if allocation else settings.research_max_searches,
+                    max_follow_up_searches=0 if allocation else settings.research_max_follow_up_searches,
+                    max_page_fetches=min(settings.research_max_page_fetches, allocation) if allocation else settings.research_max_page_fetches,
                     retry_attempts=settings.research_retry_attempts,
                 ),
                 progress=progress,
             )
         except ModelProviderError as error:
-            return _failed(str(error))
+            return _failed(str(error), diagnostic=ResearchDiagnostic(code=f"provider_{error.code}", stage="planning"))
         except ResearchPlanningError as error:
             return _failed(
                 str(error),
                 model_response=_debug_response(error.response) if error.response else None,
+                diagnostic=ResearchDiagnostic(code="invalid_plan", stage="planning"),
             )
 
         # Retrieval and the model-backed post-processing stages share one
@@ -328,6 +336,10 @@ class ConfiguredResearchRunner:
             else evaluate_evidence(request, sources, model)
         )
         details = []
+        diagnostic = None
+        if evidence.provider_error_code:
+            diagnostic = ResearchDiagnostic(code=f"provider_{evidence.provider_error_code}", stage="evaluating")
+            details.append("The model could not finish evidence evaluation. Retrieved sources are retained.")
         if collection.search_failures:
             details.append(f"Search requests failed: {collection.search_failures}.")
         if collection.invalid_results:
@@ -347,6 +359,7 @@ class ConfiguredResearchRunner:
                     retry_attempts=collection.retry_attempts,
                 ),
                 evidence=evidence,
+                diagnostic=diagnostic or ResearchDiagnostic(code="no_accessible_sources", stage="retrieval"),
             )
         answer = None
         synthesis_error = None
@@ -362,15 +375,20 @@ class ConfiguredResearchRunner:
         except SynthesisError as error:
             synthesis_error = str(error)
             synthesis_error_code = error.code
-            if progress:
-                progress("synthesizing", f"Strict synthesis failed ({error.code}); attempting one bounded repair.", None, None)
             try:
+                if error.code in {"provider_timeout", "provider_network"} or monotonic() - started >= settings.research_timeout_seconds:
+                    raise error
+                if progress:
+                    progress("synthesizing", f"Strict synthesis failed ({error.code}); attempting one bounded repair.", None, None)
                 answer = synthesize_answer(request, sources, evidence, model, repair=True)
                 synthesis_error = None
                 synthesis_error_code = None
             except SynthesisError as repair_error:
-                synthesis_error = f"{error} Repair attempt: {repair_error}"
-                synthesis_error_code = f"{error.code};repair_{repair_error.code}"
+                if repair_error is not error:
+                    synthesis_error = f"{error} Repair attempt: {repair_error}"
+                    synthesis_error_code = f"{error.code};repair_{repair_error.code}"
+                code = repair_error.code if repair_error.code.startswith("provider_") else error.code
+                diagnostic = diagnostic or ResearchDiagnostic(code=code, stage="synthesizing")
                 answer = fallback_answer(request, sources, evidence)
         if synthesis_error:
             details.append(f"Answer synthesis failed: {synthesis_error}")
@@ -391,6 +409,7 @@ class ConfiguredResearchRunner:
                 synthesis_error_code=synthesis_error_code,
             ),
             evidence=evidence,
+            diagnostic=diagnostic or (ResearchDiagnostic(code="research_deadline", stage="execution") if deadline_exhausted else None),
             error=result_error,
             completed_at=datetime.now(UTC),
         )

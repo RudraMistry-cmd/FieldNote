@@ -94,14 +94,9 @@ def conversation_router(default_service: ConversationService) -> APIRouter:
     from app.services.graph import GraphService
     from app.api.routes.analysis import analysis_router
     from app.services.analysis import AnalysisService
-    from app.api.routes.workflows import workflow_router
-    from app.services.workflows import WorkflowService
-    from app.services.research_jobs import ResearchJobService
+    from app.storage.graph import GraphStore
     container.include_router(router)
     container.include_router(project_router(ProjectService(ProjectStore(default_service.store.jobs))))
-    container.include_router(graph_router(GraphService()))
+    container.include_router(graph_router(GraphService(GraphStore(default_service.store.jobs.path))))
     container.include_router(analysis_router(AnalysisService()))
-    # The application research worker already drains this shared durable store;
-    # workflows enqueue jobs into that same worker rather than starting a second loop.
-    container.include_router(workflow_router(WorkflowService(research=ResearchJobService(store=default_service.store.jobs))))
     return container

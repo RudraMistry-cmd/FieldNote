@@ -29,6 +29,10 @@ function AssistantReply({ message, repeat }: { message: Message; repeat?: (reuse
       </div>
     ) : null}
     {!pending(message) && message.status !== "completed" && message.progress ? <p>{message.progress}</p> : null}
+    {message.diagnostic ? <details>
+      <summary>Research diagnostic</summary>
+      <p>{message.diagnostic.code} · {message.diagnostic.stage}</p>
+    </details> : null}
     {urls.size ? <details><summary>Sources ({urls.size})</summary><ul>
       {[...urls].map((url) => <li key={url}><a href={url} target="_blank" rel="noopener noreferrer">{url}</a></li>)}
     </ul></details> : null}

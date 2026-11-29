@@ -20,6 +20,23 @@ class ResearchStatus(str, Enum):
     CANCELLED = "cancelled"
 
 
+class WorkflowResearchScope(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    workflow_id: UUID
+    task_id: UUID
+    role: str
+    objective: str
+    scope: str
+    source_types: tuple[str, ...] = ()
+    budget_units: int = Field(ge=1)
+
+
+class ResearchDiagnostic(BaseModel):
+    code: str
+    stage: str
+
+
 class ResearchRequest(BaseModel):
     """A question submitted for web research."""
 
@@ -27,6 +44,7 @@ class ResearchRequest(BaseModel):
 
     question: str = Field(min_length=1)
     project_id: UUID | None = None
+    workflow: WorkflowResearchScope | None = None
     prior_user_questions: tuple[
         Annotated[str, StringConstraints(min_length=1, max_length=500)], ...
     ] = Field(default=(), max_length=4)
@@ -93,6 +111,7 @@ class ResearchProgress(BaseModel):
     completed_steps: int = Field(default=0, ge=0)
     total_steps: int | None = Field(default=None, ge=1)
     events: list[ResearchTraceEvent] = Field(default_factory=list, max_length=64)
+    diagnostic: ResearchDiagnostic | None = None
 
 
 class ResearchDebug(BaseModel):
@@ -120,6 +139,7 @@ class ResearchResult(BaseModel):
     research_debug: ResearchDebug | None = None
     evidence: EvidenceReport | None = None
     completed_at: datetime | None = None
+    diagnostic: ResearchDiagnostic | None = None
 
 
 class ResearchJob(BaseModel):

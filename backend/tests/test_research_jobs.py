@@ -145,19 +145,21 @@ def test_jobs_remain_isolated(service: ResearchJobService) -> None:
     assert service.get_job(second.job_id) == completed_second
 
 
-def test_runner_failure_is_recorded() -> None:
+def test_runner_failure_is_recorded(caplog) -> None:
     class FailingRunner:
         def run(self, request: ResearchRequest) -> ResearchResult:
-            raise RuntimeError("runner unavailable")
+            raise RuntimeError("private-test-value")
 
     service = ResearchJobService(runner=FailingRunner())
 
     job = service.submit_job(_request())
 
     assert job.status is ResearchStatus.FAILED
-    assert job.result is None
-    assert job.error is not None
-    assert job.error == "Research stopped because of an unexpected backend error."
+    assert job.result.diagnostic.code == "execution_error"
+    assert job.progress.diagnostic.stage == "planning"
+    assert "type=RuntimeError" in caplog.text
+    assert "test_research_jobs.py" in caplog.text
+    assert "private-test-value" not in caplog.text + job.model_dump_json()
 
 
 def test_worker_drains_durable_queued_jobs() -> None:

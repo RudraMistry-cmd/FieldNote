@@ -4,6 +4,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.models.evidence import EvidenceAssessment
+from app.models.graph import EvidenceEdge
+from app.models.research import ResearchDiagnostic
+
 
 class WorkflowType(StrEnum):
     COMPETITIVE = "competitive_intelligence"
@@ -28,6 +32,7 @@ class TaskStatus(StrEnum):
     QUEUED = "queued"
     PENDING = "pending"
     RUNNING = "running"
+    PAUSED = "paused"
     COMPLETED = "completed"
     PARTIAL = "partial"
     FAILED = "failed"
@@ -50,14 +55,14 @@ class WorkflowPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid")
     max_tasks: int = Field(default=8, ge=1, le=32)
     max_workers: int = Field(default=3, ge=1, le=8)
-    allow_delegation: bool = True
+    allow_delegation: bool = False
     budget_units: int = Field(default=8, ge=1, le=100)
     jurisdiction: str | None = None
     source_types: list[str] = Field(default_factory=list)
 
 
 class WorkflowObjective(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     question: str = Field(min_length=1, max_length=2000)
     scope: str = Field(min_length=1, max_length=2000)
     expected_outputs: list[str] = Field(default_factory=list)
@@ -79,6 +84,10 @@ class WorkflowTask(BaseModel):
     source_scope: list[str] = Field(default_factory=list)
     project_id: UUID | None = None
     revision: int = 1
+    progress: str | None = None
+    diagnostic: ResearchDiagnostic | None = None
+    recovered: bool = False
+    source_count: int = 0
 
 
 class TaskAttempt(BaseModel):
@@ -121,6 +130,11 @@ class WorkflowOutput(BaseModel):
     partial_tasks: list[UUID] = Field(default_factory=list)
     failed_tasks: list[UUID] = Field(default_factory=list)
     unresolved_gaps: list[str] = Field(default_factory=list)
+    cancelled_tasks: list[UUID] = Field(default_factory=list)
+    passages: list[EvidenceEdge] = Field(default_factory=list)
+    contradictions: list[EvidenceAssessment] = Field(default_factory=list)
+    stop_reason: str | None = None
+    budget_used: int = 0
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 

@@ -435,7 +435,9 @@ kbd { padding: 2px var(--s1); border: 1px solid var(--line); border-radius: var(
 .workflow-workspace header > p:not(.eyebrow), .workflow-plan p { color: var(--muted); }
 .workflow-form { display: grid; gap: var(--s2); max-width: 680px; margin-block: var(--s8); }
 .workflow-form label { color: var(--muted); font-size: .8rem; font-weight: 750; }
-.workflow-form input, .workflow-form select, .workflow-form textarea { width: 100%; padding: var(--s3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; }
+.workflow-form select, .workflow-form textarea { width: 100%; min-inline-size: 0; padding: var(--s3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; }
+.workflow-delegation-option { display: flex; gap: var(--s2); align-items: center; padding-block: var(--s2); }
+.workflow-delegation-option input { accent-color: var(--accent); }
 .workflow-form button, .workflow-plan button { justify-self: start; display: inline-flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s4); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--ink); font: inherit; font-weight: 750; cursor: pointer; }
 .workflow-plan { border-block: 1px solid var(--line); padding-block: var(--s5); max-width: 680px; }
 .workflow-plan h2 { font: 650 1.5rem var(--serif); margin: var(--s2) 0; }
@@ -445,8 +447,13 @@ kbd { padding: 2px var(--s1); border: 1px solid var(--line); border-radius: var(
 .workflow-plan dl { display: flex; gap: var(--s6); margin: var(--s4) 0; }
 .workflow-tasks { margin-top: var(--s5); border-top: 1px solid var(--line); }
 .workflow-tasks h3 { font-size: .9rem; }
-.workflow-tasks > div { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
-.workflow-tasks span { color: var(--muted); font-size: .78rem; text-align: right; }
+.workflow-plan { overflow-wrap: anywhere; }
+.workflow-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.workflow-tasks li { margin-block: var(--s2); }
+.workflow-tasks summary { cursor: pointer; padding-block: var(--s2); }
+.workflow-tasks figure { margin-inline: 0; padding-inline-start: var(--s3); border-inline-start: 2px solid var(--line-strong); }
+.workflow-tasks blockquote { margin: 0 0 var(--s2); }
+.workflow-tasks a { color: var(--accent); }
 .workflow-plan dt { color: var(--muted); font-size: .75rem; }.workflow-plan dd { margin: .25rem 0 0; font-weight: 750; }
 @media (max-width: 600px) { .workflow-workspace { padding-inline: var(--s4); } .workflow-plan dl { gap: var(--s4); } }
 .analysis-workspace h1 { font: 650 clamp(2rem, 1.4rem + 2vw, 3.2rem)/1.05 var(--serif); margin: 0 0 var(--s2); }

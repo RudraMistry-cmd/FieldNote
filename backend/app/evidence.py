@@ -235,8 +235,9 @@ def evaluate_evidence(
         if not report.assessments:
             report.unresolved.append("Retrieved sources did not yield a directly supported claim.")
         return report
-    except (ModelProviderError, ValidationError, ValueError, json.JSONDecodeError):
+    except (ModelProviderError, ValidationError, ValueError, json.JSONDecodeError) as error:
         return EvidenceReport(
             source_assessments=source_assessments,
             unresolved=["Evidence evaluation could not verify a model-generated claim; source text is retained for review."],
+            provider_error_code=error.code if isinstance(error, ModelProviderError) else None,
         )
