@@ -38,6 +38,8 @@ AC01–AC03 are separate live scenarios through the local UI. Run each with real
 
 ## Capability release crosswalk
 
+For claim-based synthesis, validate a fresh Ollama answer with completed status and resolving citations. Exercise a Gemini synthesis outage after evidence is available and verify that the cited deterministic answer survives. Record the synthesis mode, claim and citation counts, exact-passage checks, diagnostics and remaining coverage gaps in the [synthesis verification log](SYNTHESIS_SPEC.md).
+
 The [advanced capability specification](ADVANCED_CAPABILITIES.md) provides detailed fixtures. The [evaluation](EVALUATION_AND_BENCHMARKS.md) thresholds are candidate pilot targets pending signoff and belong to the release gates below.
 
 | Capability | Initial gate | Later gate or applicable metric |

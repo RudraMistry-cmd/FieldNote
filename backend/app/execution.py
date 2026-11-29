@@ -1,5 +1,6 @@
 """Execute one research plan against the configured search and retrieval services."""
 
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -12,7 +13,8 @@ from app.core.model_preferences import load_model_settings
 from app.adaptive import generate_follow_up_queries
 from app.corpus import ResearchCorpus
 from app.evidence import evaluate_evidence
-from app.synthesis import SynthesisError, fallback_answer, synthesize_answer
+from app.evidence_packet import build_evidence_packet
+from app.synthesis import synthesize
 from app.llm import ModelProvider, ModelProviderError, get_configured_model_provider
 from app.models.research import (
     FetchDebug,
@@ -35,6 +37,7 @@ _SEARCH_LIMIT = 8
 _RESULTS_PER_QUERY = 3
 _FETCH_LIMIT = 8
 _FOLLOW_UP_SEARCH_LIMIT = 4
+_REQUEST_URL = re.compile(r"https?://[^\s<>\[\]\"']+", re.IGNORECASE)
 ProgressReporter = Callable[[str, str, str | None, str | None], None]
 
 
@@ -91,6 +94,15 @@ def collect_research(
     corpus = ResearchCorpus()
     queries = _queries(plan)[:budget.max_searches]
     batches: list[list[str]] = []
+    # Explicit public documents are part of the user's scope. They still go
+    # through the ordinary corpus, access checks, fetcher, and retrieval budget.
+    for match in list(dict.fromkeys(_REQUEST_URL.findall(request.question)))[:2]:
+        url = match.rstrip(".,;!?)}")
+        try:
+            corpus.add_search_result({"url": url, "title": url, "provider": "user-provided"}, query="User-provided source")
+        except ValueError:
+            continue
+        batches.append([url])
     search_failures = invalid_results = retrieval_failures = 0
     search_debug: list[SearchDebug] = []
     all_queries = list(queries)
@@ -218,7 +230,8 @@ def collect_research(
     gaps = tuple(item.query for item in search_debug if item.status != "ok")
     if retrieval_failures and not gaps:
         gaps = tuple(all_queries)
-    follow_ups = generate_follow_up_queries(request, model, all_queries, gaps)
+    follow_ups = (generate_follow_up_queries(request, model, all_queries, gaps)
+                  if budget.max_follow_up_searches and not expired() else ())
     if follow_ups:
         if progress:
             progress("follow_up", "Planning follow-up searches.", None, None)
@@ -238,7 +251,6 @@ def _debug_response(response) -> ModelResponseDebug:
         provider=response.provider,
         model=response.model,
         finish_reason=response.finish_reason,
-        text=response.text[:20_000],
     )
 
 
@@ -348,6 +360,15 @@ class ConfiguredResearchRunner:
             details.append(f"Page retrievals failed: {collection.retrieval_failures}.")
         if collection.budget_exhausted or deadline_exhausted:
             details.append("Research budget exhausted before all planned work completed.")
+        packet = build_evidence_packet(evidence, sources, request.question)
+        if progress and packet.claims:
+            progress("synthesizing", "Composing the answer from verified claims.", None, None)
+        outcome = synthesize(
+            request, packet, model,
+            can_call_model=lambda: monotonic() - started < settings.research_timeout_seconds,
+            on_repair=(lambda: progress("synthesizing", "Repairing the claim-selection JSON once.", None, None))
+            if progress else None,
+        )
         if not sources:
             return _failed(
                 " ".join(["No accessible webpage text was collected.", *details]),
@@ -360,56 +381,32 @@ class ConfiguredResearchRunner:
                 ),
                 evidence=evidence,
                 diagnostic=diagnostic or ResearchDiagnostic(code="no_accessible_sources", stage="retrieval"),
-            )
-        answer = None
-        synthesis_error = None
-        synthesis_error_code = None
-        try:
-            if deadline_exhausted or monotonic() - started >= settings.research_timeout_seconds:
-                details.append("Answer synthesis skipped because the research deadline was reached.")
-                answer = fallback_answer(request, sources, evidence)
-            else:
-                if progress:
-                    progress("synthesizing", "Writing the evidence-backed answer.", None, None)
-                answer = synthesize_answer(request, sources, evidence, model)
-        except SynthesisError as error:
-            synthesis_error = str(error)
-            synthesis_error_code = error.code
-            try:
-                if error.code in {"provider_timeout", "provider_network"} or monotonic() - started >= settings.research_timeout_seconds:
-                    raise error
-                if progress:
-                    progress("synthesizing", f"Strict synthesis failed ({error.code}); attempting one bounded repair.", None, None)
-                answer = synthesize_answer(request, sources, evidence, model, repair=True)
-                synthesis_error = None
-                synthesis_error_code = None
-            except SynthesisError as repair_error:
-                if repair_error is not error:
-                    synthesis_error = f"{error} Repair attempt: {repair_error}"
-                    synthesis_error_code = f"{error.code};repair_{repair_error.code}"
-                code = repair_error.code if repair_error.code.startswith("provider_") else error.code
-                diagnostic = diagnostic or ResearchDiagnostic(code=code, stage="synthesizing")
-                answer = fallback_answer(request, sources, evidence)
-        if synthesis_error:
-            details.append(f"Answer synthesis failed: {synthesis_error}")
-        result_status = ResearchStatus.COMPLETED if answer and not details else ResearchStatus.PARTIAL
-        result_error = " ".join(details) if details else None
-        if answer is None and result_error is None:
-            result_error = "Answer synthesis did not produce a usable answer."
+            ).model_copy(update={"answer": outcome.answer, "synthesis": outcome.record})
+
+        if not outcome.record.claim_ids:
+            details.append("Retrieved sources were retained, but no directly supported claim could be used in an answer.")
+            diagnostic = diagnostic or ResearchDiagnostic(code="insufficient_verified_evidence", stage="evaluating")
+        details.extend(packet.limitations)
+        if len(outcome.record.claim_ids) < len(packet.claims) and outcome.record.claim_ids:
+            details.append("Some verified claims were omitted from the answer and remain available in the evidence report.")
+        if outcome.diagnostics and diagnostic is None:
+            diagnostic = ResearchDiagnostic(code=outcome.diagnostics[-1], stage="synthesizing")
+        result_status = ResearchStatus.PARTIAL if details else ResearchStatus.COMPLETED
         return ResearchResult(
             status=result_status,
             task_name=task_name,
-            answer=answer,
+            answer=outcome.answer,
             sources=sources,
             model_response=_debug_response(collection.plan.model_response),
             research_debug=ResearchDebug(
                 searches=list(collection.search_debug), fetches=list(collection.fetch_debug),
                 budget_exhausted=collection.budget_exhausted,
                 retry_attempts=collection.retry_attempts,
-                synthesis_error_code=synthesis_error_code,
+                synthesis_error_code=";".join(outcome.diagnostics) or None,
             ),
             evidence=evidence,
+            synthesis=outcome.record,
             diagnostic=diagnostic or (ResearchDiagnostic(code="research_deadline", stage="execution") if deadline_exhausted else None),
-            error=result_error,
+            error=" ".join(details) or None,
             completed_at=datetime.now(UTC),
         )

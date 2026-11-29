@@ -1,0 +1,79 @@
+"""Select exact passages from already evaluated and retained evidence."""
+
+from collections.abc import Iterator, Sequence
+
+from app.evidence import _is_instruction_like, _tokens
+from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus
+from app.models.source import Source
+from app.models.synthesis import EvidencePacket, EvidencePassage, PacketClaim
+
+_ACCEPTED = {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED}
+_MAX_CLAIMS = 6
+_MAX_PASSAGES_PER_CLAIM = 2
+_MAX_CLAIM_CHARS = 360
+_MAX_EXCERPT_CHARS = 900
+
+
+def verified_passages(
+    assessment: EvidenceAssessment, sources: Sequence[Source],
+) -> Iterator[tuple[Source, str, str | None]]:
+    """Recheck the source ID, URL, exact text, and instruction filter for each edge."""
+    if assessment.status not in _ACCEPTED or not assessment.direct_support or _is_instruction_like(assessment.claim):
+        return
+    source_map = {(source.source_id, source.url): source for source in sources}
+    seen = set()
+    for reference in assessment.sources:
+        source = source_map.get((reference.source_id, reference.url))
+        if not source or not source.extracted_text:
+            continue
+        for excerpt in assessment.excerpts:
+            key = (source.url, excerpt)
+            if key in seen or not excerpt.strip() or excerpt not in source.extracted_text or _is_instruction_like(excerpt):
+                continue
+            page = next((page for page in source.pages if excerpt in page.text), None)
+            seen.add(key)
+            yield source, excerpt, f"page {page.page_number}" if page else None
+
+
+def build_evidence_packet(
+    evidence: EvidenceReport, sources: Sequence[Source], question: str = "",
+) -> EvidencePacket:
+    limitations = []
+    if any(a.status is EvidenceStatus.CONFLICTING for a in evidence.assessments):
+        limitations.append("The retained evidence contains unresolved contradictions.")
+    if evidence.unresolved or any(a.status in {EvidenceStatus.WEAKLY_SUPPORTED, EvidenceStatus.UNKNOWN}
+                                  for a in evidence.assessments):
+        limitations.append("Some questions or claims remain unverified. See the evidence report for details.")
+    if evidence.provider_error_code:
+        limitations.append("Evidence evaluation did not complete.")
+
+    # Rank by question relevance, then by strength. Python's stable sort keeps
+    # the evaluator's order for equally relevant claims.
+    question_terms = _tokens(question)
+    ranked = sorted(evidence.assessments, key=lambda item: (
+        len(question_terms & _tokens(item.claim)), item.status is EvidenceStatus.CORROBORATED,
+    ), reverse=True)
+    claims: list[PacketClaim] = []
+    seen_claims: set[str] = set()
+    for assessment in ranked:
+        text = " ".join(assessment.claim.split())
+        if not text or len(text) > _MAX_CLAIM_CHARS or text.casefold() in seen_claims:
+            continue
+        passages = []
+        seen_sources = set()
+        for source, excerpt, locator in verified_passages(assessment, sources):
+            if len(excerpt) > _MAX_EXCERPT_CHARS or not source.source_id or source.source_id in seen_sources:
+                continue
+            passages.append(EvidencePassage(
+                source_id=source.source_id, title=source.title, url=source.url, excerpt=excerpt, locator=locator,
+            ))
+            seen_sources.add(source.source_id)
+            if len(passages) == _MAX_PASSAGES_PER_CLAIM:
+                break
+        if passages:
+            claims.append(PacketClaim(id=f"claim-{len(claims) + 1}", text=text, status=assessment.status,
+                                      passages=tuple(passages)))
+            seen_claims.add(text.casefold())
+        if len(claims) == _MAX_CLAIMS:
+            break
+    return EvidencePacket(claims=tuple(claims), limitations=tuple(limitations))

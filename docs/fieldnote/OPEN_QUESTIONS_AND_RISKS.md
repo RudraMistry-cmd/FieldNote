@@ -21,6 +21,7 @@ Decisions below await product review. Phase numbers identify the latest safe dec
 | --- | --- | --- |
 | Thin discovery or duplicate syndication | Coverage illusion. Benchmark multiple permitted strategies and record lineage. | Low primary recall and absolute novelty. |
 | Exact quote with false entailment | Misleading answer. Enforce method/date alignment and human-adjudicated tests. | Verbatim fixture passes but claim judgment fails. |
+| Incomplete evidence before synthesis | Claim-based fallback can survive malformed JSON or an unavailable provider after verification. Thin retrieval and evidence-selection errors can still leave critical gaps. | Empty or off-topic packets, missing comparison dimensions, inaccessible primary sources. |
 | Deadlines lost across stages | Unexpected time/cost. Enforce one reservation ledger and shared caps. | Stage overrun, unaccounted provider calls. |
 | Sensitive content in tasks or exports | Credential, identity or licensed-document leakage. Control capabilities, logs, storage and generated artifacts. | Redaction/permission fixtures fail. |
 | Windows sandbox gaps | Browser release unsafe. Separate worker and get independent validation before account access. | Worker can reach app files or network outside scope. |

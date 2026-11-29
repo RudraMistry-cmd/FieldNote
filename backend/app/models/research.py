@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from app.models.findings import Finding
 from app.models.evidence import EvidenceReport
 from app.models.source import Source
+from app.models.synthesis import SynthesisRecord
 
 
 class ResearchStatus(str, Enum):
@@ -67,7 +68,13 @@ class ModelResponseDebug(BaseModel):
     provider: str = Field(min_length=1)
     model: str = Field(min_length=1)
     finish_reason: str = Field(min_length=1)
-    text: str = Field(min_length=1, max_length=20_000)
+    text: str = "Raw model output is omitted from research diagnostics."
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def omit_raw_output(cls, _: object) -> str:
+        # Historical job records may contain responses that echoed prompts.
+        return "Raw model output is omitted from research diagnostics."
 
 
 class SearchDebug(BaseModel):
@@ -138,6 +145,7 @@ class ResearchResult(BaseModel):
     model_response: ModelResponseDebug | None = None
     research_debug: ResearchDebug | None = None
     evidence: EvidenceReport | None = None
+    synthesis: SynthesisRecord | None = None
     completed_at: datetime | None = None
     diagnostic: ResearchDiagnostic | None = None
 

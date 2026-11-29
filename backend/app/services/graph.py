@@ -7,7 +7,7 @@ from uuid import UUID, uuid4, uuid5
 
 from app.models.evidence import EvidenceStatus
 from app.models.graph import Claim, ClaimStatus, Contradiction, CoverageRecord, EvidenceAudit, EvidenceEdge, Entity, EntityAlias, RelationshipAssertion, SourceLineage, VerificationRecord
-from app.evidence import _is_instruction_like
+from app.evidence_packet import verified_passages
 from app.models.research import ResearchResult, WorkflowResearchScope
 from app.storage.graph import GraphStore
 
@@ -32,23 +32,14 @@ class GraphService:
         evidence = result.evidence
         if evidence is None:
             return EvidenceAudit(unresolved_gaps=["No evidence report was produced."])
-        sources = {self._source_id(s): s for s in result.sources}
         citation_count = 0
         valid_count = 0
         unsupported: list[str] = []
         claims: list[Claim] = []
         for assessment in evidence.assessments:
-            if (assessment.status not in {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED}
-                    or not assessment.direct_support or _is_instruction_like(assessment.claim)):
+            if assessment.status not in {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED}:
                 continue
-            matches = {}
-            for reference in assessment.sources:
-                source = sources.get(self._source_id(reference))
-                if not source or source.url != reference.url:
-                    continue
-                for excerpt in assessment.excerpts:
-                    if excerpt.strip() and excerpt in (source.extracted_text or "") and not _is_instruction_like(excerpt):
-                        matches[(self._source_id(source), excerpt)] = source
+            matches = list(verified_passages(assessment, result.sources))
             citation_count += len(assessment.sources)
             if not matches:
                 unsupported.append(assessment.claim)
@@ -57,14 +48,10 @@ class GraphService:
             claim = Claim(id=uuid4(), project_id=project_id, text=assessment.claim, status=status, confidence=1.0 if status is ClaimStatus.VERIFIED else .8, recorded_at=datetime.now(UTC), provenance="retrieved_evidence", origin_job_id=job_id, origin_conversation_id=conversation_id, revision=1)
             claim, _ = self.store.upsert_claim(claim)
             claims.append(claim)
-            for (source_id, excerpt), source in matches.items():
+            for source, excerpt, locator in matches:
+                source_id = self._source_id(source)
                 group = self._dependency_group(source)
                 self.store.add_lineage(SourceLineage(source_id=source_id, source_url=source.url, dependency_group=group, dependency_kind="repeated_evidence" if any(x.dependency_group == group for x in self.store.lineage()) else "independent"))
-                locator = None
-                for page in source.pages:
-                    if excerpt in page.text:
-                        locator = f"page {page.page_number}"
-                        break
                 self.store.add_edge(EvidenceEdge(
                     id=uuid5(job_id, f"{claim.id}:{source_id}:{excerpt}") if job_id else uuid4(),
                     claim_id=claim.id, source_id=source_id, source_url=source.url, excerpt=excerpt,

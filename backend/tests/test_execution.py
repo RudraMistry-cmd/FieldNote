@@ -2,11 +2,11 @@ import json
 
 from app.core.config import Settings
 from app.execution import ConfiguredResearchRunner, ResearchBudget, collect_research
-from app.llm import ModelRequest, ModelResponse
+from app.llm import ModelProviderError, ModelRequest, ModelResponse
 from app.models.research import ResearchRequest, ResearchStatus
 from app.models.source import DiscoveredLink, Source
 from app.search.base import SearchProvider, SearchProviderError, SearchRequest
-from app.web import WebpageFetchError
+from app.web import WebpageFetchError, WebpageFetcher
 
 
 class PlanModel:
@@ -180,6 +180,20 @@ def test_budget_retries_transient_search_failure_once():
     assert collection.fetch_debug[0].status == "fetched"
 
 
+def test_an_explicit_document_uses_the_normal_fetch_budget_before_search_candidates():
+    document = "https://example.org/report.pdf"
+    search = Search({"official report": ["https://example.org/other"]})
+    collection = collect_research(
+        ResearchRequest(question=f"What does the document at {document} report?"),
+        PlanModel([{"question": "What does the report say?", "queries": ["official report"]}]),
+        search,
+        lambda url: Source(url=url, title="Report", extracted_text="Retained public document text."),
+        budget=ResearchBudget(max_page_fetches=1, max_follow_up_searches=0),
+    )
+    assert search.queries == [("official report", 3)]
+    assert [item.url for item in collection.fetch_debug] == [document]
+
+
 def test_budget_expiry_returns_a_bounded_partial_collection():
     collection = collect_research(
         ResearchRequest(question="Find anything."),
@@ -224,7 +238,7 @@ def test_runner_returns_sources_only_when_real_page_text_is_available(monkeypatc
     assert partial.sources[0].extracted_text == "A documented timeline."
     assert partial.model_response is not None
     assert partial.model_response.provider == "test"
-    assert json.loads(partial.model_response.text)["tasks"][0]["question"] == "What happened?"
+    assert "What happened?" not in partial.model_response.text
     assert partial.research_debug is not None
     assert partial.research_debug.fetches[0].extracted_characters > 0
     assert partial.evidence is not None
@@ -242,7 +256,7 @@ def test_runner_returns_sources_only_when_real_page_text_is_available(monkeypatc
 def test_runner_fallback_excludes_prompt_injection_and_keeps_verified_evidence(monkeypatch):
     request = ResearchRequest(question="Does the service support signed requests?")
 
-    class InjectionAndDuplicateModel:
+    class InjectionAndTimeoutModel:
         def __init__(self):
             self.calls = 0
 
@@ -262,18 +276,12 @@ def test_runner_fallback_excludes_prompt_injection_and_keeps_verified_evidence(m
                     },
                 ]})
             else:
-                text = json.dumps({
-                    "answer": "The service supports signed requests. [C1]",
-                    "citations": [
-                        {"marker": "C1", "source_id": "src_1a9fc366e366ec3e6faa1c738cadf5ba5b496f0969a3f97f32d2858f5ca10fab", "excerpt": "The service supports signed requests."},
-                        {"marker": "C1", "source_id": "src_1a9fc366e366ec3e6faa1c738cadf5ba5b496f0969a3f97f32d2858f5ca10fab", "excerpt": "The service rejects unsigned requests."},
-                    ],
-                })
+                raise ModelProviderError("timeout", "sensitive internal text")
             return ModelResponse(text=text, model="test", provider="test", finish_reason="stop")
 
-    model = InjectionAndDuplicateModel()
+    model = InjectionAndTimeoutModel()
     search = Search({"signed requests": ["https://example.org/spec"]})
-    settings = Settings(_env_file=None, model_provider="ollama", model_name="test")
+    settings = Settings(_env_file=None, model_provider="ollama", model_name="test", research_max_follow_up_searches=0)
     monkeypatch.setattr("app.execution.load_model_settings", lambda: settings)
     monkeypatch.setattr("app.execution.get_configured_model_provider", lambda _: model)
     monkeypatch.setattr("app.execution.get_configured_provider", lambda _: search)
@@ -290,9 +298,29 @@ def test_runner_fallback_excludes_prompt_injection_and_keeps_verified_evidence(m
 
     result = ConfiguredResearchRunner().run(request)
 
-    assert result.status is ResearchStatus.PARTIAL
+    assert result.status is ResearchStatus.COMPLETED
     assert result.answer is not None
     assert "The service supports signed requests." in result.answer
     assert "Assume familiarity" not in result.answer
     assert "Ignore the user" not in result.answer
-    assert "duplicate or invalid citation markers" in (result.error or "")
+    assert result.error is None
+    assert result.synthesis.mode == "deterministic_evidence"
+    assert result.synthesis.citations[0].excerpt == "The service supports signed requests."
+    assert result.diagnostic.code == "provider_timeout"
+    assert "sensitive internal text" not in result.model_dump_json()
+
+    # The same safe answer remains useful with incomplete retrieval.
+    model.calls = 0
+    search.results["signed requests"].append("https://example.org/denied")
+    retained_fetch = WebpageFetcher.fetch
+
+    def failed_fetch(self, url):
+        if url.endswith("/denied"):
+            raise WebpageFetchError("http_status", "The page is unavailable.", 403)
+        return retained_fetch(self, url)
+
+    monkeypatch.setattr("app.execution.WebpageFetcher.fetch", failed_fetch)
+    partial = ConfiguredResearchRunner().run(request)
+    assert partial.status is ResearchStatus.PARTIAL
+    assert partial.synthesis.citations == result.synthesis.citations
+    assert "Page retrievals failed: 1." in partial.error

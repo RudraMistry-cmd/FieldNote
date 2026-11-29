@@ -102,7 +102,11 @@ def test_pdf_fetch_passes_string_url_to_extractor(monkeypatch):
     monkeypatch.setattr("app.web.fetch.extract_pdf", extractor)
 
     def handler(request):
-        return _response(404) if request.url.path == "/robots.txt" else _response(text="%PDF-1.7", media_type="application/pdf")
+        if request.url.path == "/robots.txt":
+            assert request.headers["Accept"] == "text/plain"
+            return _response(404)
+        assert "application/pdf" in request.headers["Accept"]
+        return _response(text="%PDF-1.7", media_type="application/pdf")
 
     source = _fetcher(handler).fetch("https://example.org/rfc.pdf")
     assert source.extracted_text == "PDF text"

@@ -54,4 +54,6 @@ Pause and cancel are durable service-level requests in Phase 2. A paused job sto
 
 ## Consumers and extensions
 
+New research results include an optional `synthesis` record with a mode, run-local packet, selected claim IDs and resolved citations. Each citation carries the retained source ID, title, URL, exact excerpt and optional locator. Older saved results can omit this field. See the [synthesis contract](SYNTHESIS_SPEC.md) for completion and fallback semantics.
+
 Python supports sync convenience and typed asynchronous client, then streaming/cancellation. TypeScript types generated from stable OpenAPI underpin the UI. CLI supports run, inspect, follow and export using scoped credentials or local OS binding. Ship examples for local inference, partial reports and permission denial. The initial plugin interfaces are versioned in-process adapters owned by the installation. Third-party extension execution requires a reviewed isolation and permission model. No adapter may run arbitrary user/model-supplied commands. Webhooks, if authorized later, sign timestamp plus body, cap retries and reject private/unapproved destinations. Contract tests verify old/new API coexistence and client parity.

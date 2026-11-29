@@ -18,6 +18,7 @@ FieldNote investigates questions, retrieves and tests evidence, and produces tra
 | [System architecture](SYSTEM_ARCHITECTURE.md) | Trace components, data flow and failure boundaries. |
 | [Data model](DATA_MODEL.md) | Read entity, evidence, persistence and provenance contracts. |
 | [Research engine](RESEARCH_ENGINE_SPEC.md) | Implement the research lifecycle and stopping rules. |
+| [Claim-based synthesis](SYNTHESIS_SPEC.md) | Review evidence packets, citation resolution, recovery and live provider verification. |
 | [Understanding and depth](UNDERSTANDING_AND_DEPTH_SPEC.md) | Define presets, overrides and observable progress. |
 | [Browser and account access](BROWSER_AND_ACCOUNT_ACCESS_SPEC.md) | Design public and authorized access, including consent and revocation. |
 | [Documents and media](DOCUMENT_AND_MEDIA_SPEC.md) | Define format support, permissions and export verification. |

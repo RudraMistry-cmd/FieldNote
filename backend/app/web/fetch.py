@@ -194,7 +194,7 @@ class WebpageFetcher:
         headers = {
             "Host": target.netloc.decode("ascii"),
             "User-Agent": f"{_CRAWLER}/0.1 (research webpage retrieval)",
-            "Accept": "text/plain" if robots else "text/html, application/xhtml+xml",
+            "Accept": "text/plain" if robots else "text/html, application/xhtml+xml, application/pdf",
             "Accept-Encoding": "identity",
         }
         for address in addresses:

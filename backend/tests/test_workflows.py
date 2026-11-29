@@ -53,7 +53,7 @@ class ScriptedModel:
     def generate(self, request):
         data = json.loads(request.messages[-1].content)
         system = request.messages[0].content
-        if "sources" not in data:
+        if "sources" not in data and "claims" not in data:
             self.plans.append(data)
             if self.timeout_stage == "planning":
                 raise ModelProviderError("timeout", "The model endpoint timed out.")
@@ -68,8 +68,7 @@ class ScriptedModel:
             payload = {"findings": [{"claim": text, "excerpts": [{"source_id": source, "text": text}]}
                                     for text in (EXCERPT, INJECTION)]}
         else:
-            source = data["sources"][0]["source_id"]
-            payload = {"answer": f"{EXCERPT} [C1]", "citations": [{"marker": "C1", "source_id": source, "excerpt": EXCERPT}]}
+            payload = {"answer": EXCERPT, "claim_ids": ["claim-1"]}
         return ModelResponse(text=json.dumps(payload), model="fixture", provider="ollama", finish_reason="stop")
 
 
