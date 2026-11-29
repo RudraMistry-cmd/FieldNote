@@ -4,6 +4,9 @@ from uuid import UUID, uuid4
 
 from app.models.workflows import CreateWorkflow, TaskStatus, WorkflowObjective, WorkflowOutput, WorkflowRun, WorkflowStatus, WorkflowTask, WorkflowTemplate, WorkflowType
 from app.storage.workflows import WorkflowStore
+from app.models.research import ResearchRequest
+from app.services.research_jobs import ResearchJobService, ResearchJobWorker
+from threading import Thread
 
 
 TEMPLATES = {
@@ -17,7 +20,11 @@ TEMPLATES = {
 
 
 class WorkflowService:
-    def __init__(self, store: WorkflowStore | None = None): self.store = store or WorkflowStore()
+    def __init__(self, store: WorkflowStore | None = None, research: ResearchJobService | None = None, *, start_worker: bool = False):
+        self.store = store or WorkflowStore()
+        self.research = research or ResearchJobService()
+        self.worker = ResearchJobWorker(self.research)
+        if start_worker: self.worker.start()
 
     def templates(self):
         return [WorkflowTemplate(id=kind.value, workflow_type=kind, name=name, description=description, expected_source_types=source_types, evidence_criteria=["direct excerpt", "source provenance"], stopping_criteria=["budget exhausted", "coverage sufficient"]) for kind, (name, description, source_types) in TEMPLATES.items()]
@@ -46,7 +53,7 @@ class WorkflowService:
         tasks = [WorkflowTask(id=uuid4(), workflow_id=run.id, name="Define scope and evidence criteria", role=roles[0], reason="Lead owns scope and stopping decisions.", budget_units=1)]
         previous = tasks[0].id
         for role in roles[1:]:
-            task = WorkflowTask(id=uuid4(), workflow_id=run.id, name=f"{role.replace('_', ' ').title()} observation", role=role, dependencies=[previous], reason=reason, budget_units=2)
+            task = WorkflowTask(id=uuid4(), workflow_id=run.id, name=f"{role.replace('_', ' ').title()} observation", role=role, dependencies=[previous], reason=reason, budget_units=2, objective=body.objective.question, source_scope=body.policy.source_types, project_id=body.project_id)
             tasks.append(task); previous = task.id
         self._validate_dag(tasks)
         self.store.save_run(run)
@@ -56,11 +63,31 @@ class WorkflowService:
     def get(self, workflow_id: UUID):
         run = self.store.get_run(workflow_id)
         if run is None: raise KeyError("Workflow not found.")
-        return run, self.store.tasks(workflow_id), self.store.output(workflow_id)
+        tasks = self.store.tasks(workflow_id)
+        if run.status is WorkflowStatus.RUNNING:
+            by_id = {task.id: task for task in tasks}
+            changed = False
+            for task in tasks:
+                if task.research_job_id is not None or any(by_id[dep].research_job_id is None for dep in task.dependencies): continue
+                dependency_jobs = [self.research.get_job(by_id[dep].research_job_id) for dep in task.dependencies if by_id[dep].research_job_id]
+                if not dependency_jobs or not all(job.status.value in {"completed", "partial", "failed", "cancelled"} for job in dependency_jobs): continue
+                if any(job.status.value in {"failed", "cancelled"} for job in dependency_jobs):
+                    self.store.save_task(task.model_copy(update={"status": TaskStatus.FAILED, "observation": "Dependency failed; lead decision required.", "revision": task.revision + 1})); continue
+                job = self.research.create_job(ResearchRequest(question=task.objective or run.objective.question, project_id=run.project_id))
+                self.store.save_task(task.model_copy(update={"research_job_id": job.job_id, "status": TaskStatus.QUEUED, "revision": task.revision + 1})); changed = True
+            if changed: tasks = self.store.tasks(workflow_id)
+        return run, tasks, self.store.output(workflow_id)
 
     def start(self, workflow_id: UUID):
         run, tasks, _ = self.get(workflow_id)
         if run.status in {WorkflowStatus.CANCELLED, WorkflowStatus.COMPLETED}: return run
+        # Enqueue only the first eligible task. Later tasks are scheduled after
+        # their dependency job reaches a terminal state.
+        for task in tasks:
+            if task.research_job_id is None and not task.dependencies:
+                job = self.research.create_job(ResearchRequest(question=task.objective or run.objective.question, project_id=run.project_id))
+                self.store.save_task(task.model_copy(update={"research_job_id": job.job_id, "status": TaskStatus.QUEUED if hasattr(TaskStatus, 'QUEUED') else TaskStatus.PENDING, "revision": task.revision + 1}))
+                break
         run = run.model_copy(update={"status": WorkflowStatus.RUNNING, "revision": run.revision + 1})
         self.store.save_run(run)
         return run
@@ -75,7 +102,22 @@ class WorkflowService:
 
     def output(self, workflow_id: UUID):
         run, tasks, output = self.get(workflow_id)
-        if output: return output
-        limitations = ["Workflow planning is complete; research observations still require execution through the existing research engine."]
-        report = f"{run.template.name}: {run.objective.question}\n\nLead decision: {'delegation was justified.' if run.delegated else 'single-agent execution was selected.'}\n\nNo claim is verified by the workflow plan alone; the workflow output is not verified evidence."
-        return self.store.save_output(WorkflowOutput(id=uuid4(), workflow_id=workflow_id, status=run.status, report=report, limitations=limitations))
+        if output and run.status in {WorkflowStatus.COMPLETED, WorkflowStatus.PARTIAL, WorkflowStatus.FAILED, WorkflowStatus.CANCELLED}: return output
+        completed, partial, failed, jobs, evidence = [], [], [], [], 0
+        for task in tasks:
+            if not task.research_job_id: continue
+            job = self.research.get_job(task.research_job_id); jobs.append(job.job_id)
+            mapped = {"completed": TaskStatus.COMPLETED, "partial": TaskStatus.PARTIAL, "failed": TaskStatus.FAILED, "cancelled": TaskStatus.CANCELLED, "running": TaskStatus.RUNNING, "queued": TaskStatus.PENDING}.get(job.status.value, TaskStatus.PENDING)
+            self.store.save_task(task.model_copy(update={"status": mapped, "revision": task.revision + 1}))
+            if job.status.value == "completed": completed.append(task.id); evidence += len(job.result.evidence.assessments) if job.result and job.result.evidence else 0
+            elif job.status.value == "partial": partial.append(task.id)
+            elif job.status.value in {"failed", "cancelled"}: failed.append(task.id)
+        if jobs and len(completed) + len(partial) + len(failed) == len(jobs):
+            terminal = WorkflowStatus.COMPLETED if completed and not partial and not failed else WorkflowStatus.PARTIAL if completed or partial else WorkflowStatus.FAILED
+            run = self.store.save_run(run.model_copy(update={"status": terminal, "revision": run.revision + 1, "stop_reason": "All scheduled research tasks reached a terminal state."}))
+        if not completed and not partial and not failed:
+            limitations = ["Workflow is planned but no research job has been started yet."]
+        else:
+            limitations = ["Only evidence retained by the research engine is included; worker plans are not evidence."]
+        report = f"{run.template.name}: {run.objective.question}\n\nLead decision: {'delegation was justified.' if run.delegated else 'single-agent execution was selected.'}\n\nResearch jobs: {', '.join(str(x) for x in jobs) or 'none'}\nCompleted tasks: {len(completed)}; partial: {len(partial)}; failed: {len(failed)}."
+        return self.store.save_output(WorkflowOutput(id=uuid4(), workflow_id=workflow_id, status=run.status, report=report, limitations=limitations, research_job_ids=jobs, evidence_count=evidence, completed_tasks=completed, partial_tasks=partial, failed_tasks=failed, unresolved_gaps=limitations))

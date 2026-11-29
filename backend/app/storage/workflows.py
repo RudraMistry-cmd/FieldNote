@@ -47,6 +47,8 @@ class WorkflowStore:
         with self._connection() as c: rows = c.execute("SELECT payload FROM workflow_tasks WHERE workflow_id=?", (str(workflow_id),)).fetchall()
         from app.models.workflows import WorkflowTask
         return [WorkflowTask.model_validate_json(r['payload']) for r in rows]
+    def save_tasks(self, tasks):
+        for task in tasks: self.save_task(task)
     def save_output(self, output: WorkflowOutput):
         with self._connection() as c: c.execute("INSERT OR REPLACE INTO workflow_outputs VALUES(?,?,?,?)", (str(output.id), str(output.workflow_id), output.model_dump_json(), output.created_at.isoformat()))
         return output

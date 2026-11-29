@@ -443,6 +443,10 @@ kbd { padding: 2px var(--s1); border: 1px solid var(--line); border-radius: var(
 .workflow-decision { display: flex; gap: var(--s2); align-items: flex-start; padding: var(--s3); border-inline-start: 2px solid var(--warning); color: var(--muted); font-size: .85rem; }
 .workflow-decision svg { color: var(--warning); flex: 0 0 auto; }
 .workflow-plan dl { display: flex; gap: var(--s6); margin: var(--s4) 0; }
+.workflow-tasks { margin-top: var(--s5); border-top: 1px solid var(--line); }
+.workflow-tasks h3 { font-size: .9rem; }
+.workflow-tasks > div { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
+.workflow-tasks span { color: var(--muted); font-size: .78rem; text-align: right; }
 .workflow-plan dt { color: var(--muted); font-size: .75rem; }.workflow-plan dd { margin: .25rem 0 0; font-weight: 750; }
 @media (max-width: 600px) { .workflow-workspace { padding-inline: var(--s4); } .workflow-plan dl { gap: var(--s4); } }
 .analysis-workspace h1 { font: 650 clamp(2rem, 1.4rem + 2vw, 3.2rem)/1.05 var(--serif); margin: 0 0 var(--s2); }

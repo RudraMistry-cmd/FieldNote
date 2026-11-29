@@ -25,6 +25,7 @@ class WorkflowStatus(StrEnum):
 
 
 class TaskStatus(StrEnum):
+    QUEUED = "queued"
     PENDING = "pending"
     RUNNING = "running"
     COMPLETED = "completed"
@@ -73,6 +74,11 @@ class WorkflowTask(BaseModel):
     reason: str
     budget_units: int = Field(default=1, ge=1)
     observation: str | None = None
+    research_job_id: UUID | None = None
+    objective: str | None = None
+    source_scope: list[str] = Field(default_factory=list)
+    project_id: UUID | None = None
+    revision: int = 1
 
 
 class TaskAttempt(BaseModel):
@@ -109,6 +115,12 @@ class WorkflowOutput(BaseModel):
     report: str
     claim_ids: list[UUID] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
+    research_job_ids: list[UUID] = Field(default_factory=list)
+    evidence_count: int = 0
+    completed_tasks: list[UUID] = Field(default_factory=list)
+    partial_tasks: list[UUID] = Field(default_factory=list)
+    failed_tasks: list[UUID] = Field(default_factory=list)
+    unresolved_gaps: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
