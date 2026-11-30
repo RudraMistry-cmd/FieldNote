@@ -1,6 +1,6 @@
 from app.coverage import assess_coverage, material_facets, passage_relevant
 from app.models.evidence import EvidenceReport
-from app.models.source import Source
+from app.models.source import Source, SourcePage
 from app.models.synthesis import EvidencePacket, ResolvedCitation, SynthesisRecord
 from app.evidence import _candidate_passages
 from app.web.extract import extract_html
@@ -53,3 +53,32 @@ def test_late_document_section_beats_leading_repetitions_and_site_chrome_is_remo
     <a href="/about/company">About the company</a><footer><a href="/offer">Research offer</a></footer></main>"""
     extracted = extract_html(html, httpx2.URL("https://example.org/manual"), "text/html", datetime.now(UTC), None)
     assert [str(link.url) for link in extracted.discovered_links] == ["https://example.org/reports/concurrency"]
+
+
+def test_function_signature_grounds_the_adjacent_paragraph():
+    question = "Compare api.open and api.reopen for retry behavior."
+    passage = ("api.reopen(resource)\n\nResume a partially open resource.\n\n"
+               "Retry behavior depends on the state of the resource.")
+    source = Source(url="https://example.org/manual", title="Resource functions", source_id="manual",
+                    extracted_text=passage)
+    facets = material_facets(question, [])
+    candidates = _candidate_passages(question, [source], facets=facets)
+    assert any(item.text == passage for item in candidates.values())
+
+
+def test_pdf_page_facet_requires_the_document_version_and_a_physical_locator():
+    question = ("What does Guideline 9 of WCAG 1.0 say about keyboard operation? "
+                "Give the physical page using https://example.org/access.pdf")
+    facets = material_facets(question, [])
+    excerpt = "Keyboard operation must be supported for all interactive functions."
+    body = f"Guideline 9. Keyboard operation\n{excerpt}"
+    source = Source(url="https://example.org/access.pdf", title="Web Guidelines 1.0", source_id="example",
+                    extracted_text=body, pages=[SourcePage(page_number=12, text=body)])
+    citation = ResolvedCitation(source_id="example", title=source.title, url=source.url,
+                                excerpt=excerpt, claim_id="claim-1", number=1)
+    record = SynthesisRecord(packet=EvidencePacket(), citations=(citation,), mode="deterministic_evidence")
+    assert [f.status for f in assess_coverage(facets, EvidenceReport(), record, [source])] == ["supported", "unanswered"]
+    numbered = record.model_copy(update={"citations": (citation.model_copy(update={"locator": "page 12"}),)})
+    assert [f.status for f in assess_coverage(facets, EvidenceReport(), numbered, [source])] == ["supported", "supported"]
+    stale = source.model_copy(update={"title": "Web Guidelines 2.0"})
+    assert all(f.status == "unanswered" for f in assess_coverage(facets, EvidenceReport(), numbered, [stale]))

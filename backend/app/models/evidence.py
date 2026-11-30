@@ -62,5 +62,7 @@ class QuestionFacet(BaseModel):
     section: str | None = None
     version: str | None = None
     item_count: int | None = None
+    requires_pdf: bool = False
+    requires_page: bool = False
     status: Literal["supported", "conflicting", "unanswered"] = "unanswered"
     citation_numbers: list[int] = Field(default_factory=list)

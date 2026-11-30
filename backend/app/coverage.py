@@ -19,6 +19,8 @@ _URL = re.compile(r"https?://[^\s<>]+", re.I)
 _COMPARISON = re.compile(r"(?:\bcompare\s+|\bdifference between\s+)?(.+?)\s+(?:versus|vs\.?|and)\s+(.+?)(?:\s*[:;]\s*|\s+(?:on|for|in terms of|across)\s+)(.+)", re.I)
 _SECTION = re.compile(r"\b(?:section|guideline|chapter)\s+(\d+(?:\.\d+)*)(?![\d.])", re.I)
 _VERSION = re.compile(r"\b(?:v(?:ersion)?\.?\s*|release\s+)(\d+(?:\.\d+)*)(?![\d.])", re.I)
+_DOCUMENT_VERSION = re.compile(r"\b[A-Z][A-Z0-9-]{1,20}\s+(\d+\.\d+(?:\.\d+)*)\b")
+_NUMBERED_VERSION = re.compile(r"\b\d+\.\d+(?:\.\d+)*\b")
 
 
 def terms(value: str) -> set[str]:
@@ -29,7 +31,8 @@ def terms(value: str) -> set[str]:
 
 def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet]:
     question = re.split(r"\n\s*\n(?:Task objective:|Assume familiarity|Explain for someone)", question, maxsplit=1)[0]
-    original = re.split(r"\s+(?:use|cite|give the section)\s+", _URL.sub("", question).strip(), maxsplit=1,
+    original = re.split(r"\s+(?:use|cite|give the (?:section|physical page|page number|page locator))\b",
+                        _URL.sub("", question).strip(), maxsplit=1,
                         flags=re.I)[0].strip(" .?")
     comparison = _COMPARISON.fullmatch(original) if re.search(r"\b(compare|difference|versus|vs)\b", original, re.I) else None
     facets = []
@@ -41,10 +44,15 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
                                             other_subject=other, criterion=dimension))
     else:
         split = [part.strip(" .?") for part in re.split(r"[?;]|\s+and\s+(?=(?:how|what|when|why|where|which|does|is)\b)", original, flags=re.I) if part.strip(" .?")]
-        labels = split if len(split) > 1 else ([original, *planned] if len(planned) > 1 else [original])
+        labels = split or list(planned[:1])
         facets.extend(QuestionFacet(label=label, criterion=label) for label in dict.fromkeys(labels) if label)
     section = _SECTION.search(question)
-    version = _VERSION.search(original)
+    version = _VERSION.search(original) or _DOCUMENT_VERSION.search(original)
+    pdf_requested = bool(re.search(r"\.pdf(?:\b|[?#])|\bPDF\b", question, re.I))
+    page_requested = bool(re.search(r"\b(?:physical page|page number|page locator)\b", question, re.I))
+    if page_requested:
+        facets.append(QuestionFacet(label="Physical page of the requested material", criterion=original,
+                                    requires_page=True))
     count = re.search(r"\b(?:list|name|identify|what(?: are)?)\s+(?:the\s+)?(\d+|"
                       + "|".join(_NUMBERS) + r")\b", original, re.I)
     explicit_items = re.split(r"(?m)(?:^|\s)(?:\d+[.)])\s+", original)
@@ -60,10 +68,13 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
         facet.id = f"facet-{index}"
         facet.section = section[1] if section else None
         facet.version = version[1] if version else None
+        facet.requires_pdf = pdf_requested
     return facets
 
 
 def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context: str = "") -> bool:
+    if facet.requires_pdf and not source.pages:
+        return False
     if facet.section:
         start = re.compile(rf"(?im)^\s*(?:(?:guideline|section|chapter)\s+)?{re.escape(facet.section)}(?:[.)]|\s+)(?!\d)")
         boundary = re.compile(r"(?im)^\s*(?:guideline|section|chapter)\s+\d+")
@@ -73,7 +84,7 @@ def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context
                    for match in start.finditer(body)):
             return False
     if facet.version:
-        versions = _VERSION.findall(f"{source.title} {source.url} {context} {excerpt}")
+        versions = _VERSION.findall(f"{source.title} {context} {excerpt}") or _NUMBERED_VERSION.findall(source.title)
         if facet.version not in versions or any(value != facet.version for value in versions):
             return False
     if facet.subject:
@@ -83,7 +94,8 @@ def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context
         source_identity = terms(source.title)
         if not subject <= text and (not subject <= source_identity or (other and (other <= source_identity or other <= text))):
             return False
-    criterion = terms(_VERSION.sub("", _SECTION.sub("", facet.criterion))) - terms(facet.subject or "") - _NUMBERS.keys()
+    criterion = terms(_DOCUMENT_VERSION.sub("", _VERSION.sub("", _SECTION.sub("", facet.criterion))))
+    criterion -= terms(facet.subject or "") | _NUMBERS.keys()
     matched = criterion & terms(excerpt)
     return bool(criterion) and len(matched) >= max(1, (len(criterion) + 1) // 2)
 
@@ -94,6 +106,8 @@ def assess_coverage(facets: list[QuestionFacet], evidence: EvidenceReport, synth
     results = []
     for facet in facets:
         citations = [citation for citation in synthesis.citations if citation.url in by_url and
+                     (not facet.requires_page or any(citation.locator == f"page {page.page_number}" and citation.excerpt in page.text
+                                                     for page in by_url[citation.url].pages)) and
                      passage_relevant(facet, citation.excerpt, by_url[citation.url])]
         conflicting = any(assessment.status is EvidenceStatus.CONFLICTING and assessment.direct_support and
                           any(reference.url in by_url and passage_relevant(facet, excerpt, by_url[reference.url])

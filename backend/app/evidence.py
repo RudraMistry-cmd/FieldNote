@@ -117,6 +117,16 @@ def _candidate_passages(question: str, sources: Sequence[Source],
         source_text = source.extracted_text or ""
         text = source_text
         segments = [match.group().strip() for match in _PASSAGE_BREAK.finditer(text)]
+        if any(facet.subject for facet in facets):
+            # A function signature or short heading can identify the subject
+            # for the adjoining paragraph. Keep the whole excerpt verbatim.
+            blocks = text.split("\n\n")
+            segments.extend(
+                "\n\n".join(blocks[index:index + width])
+                for index, block in enumerate(blocks) if len(block) <= 140
+                for width in (2, 3) if index + width <= len(blocks)
+                and sum(map(len, blocks[index:index + width])) + 2 * (width - 1) <= 360
+            )
         if any(facet.section for facet in facets):
             segments = [*text.splitlines(), *segments]
         if any(facet.item_count for facet in facets):
