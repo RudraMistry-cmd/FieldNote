@@ -1,15 +1,15 @@
 # FieldNote release bug register
 
-The status and evidence in this register apply to the revision named in the [audit report](FINAL_AUDIT_REPORT.md).
+See the [baseline audit](FINAL_AUDIT_REPORT.md) and [remediation results](REMEDIATION_VERIFICATION.md) for the applicable revisions.
 
 | ID | Classification | Severity and impact | Status | Disposition |
 | --- | --- | --- | --- | --- |
-| FN-01 | Research quality | High. A valid citation may support only a small part of the answer. | Open, release-blocking | Fix before release |
+| FN-01 | Research quality | High. A valid citation may support only a small part of the answer. | Facet checks added. Material gaps remain in live technical, comparison and PDF runs | Fix before release |
 | FN-02 | Search provider limitation | High. Ordinary keyword questions may yield no source under the keyless default. | Open, release-blocking | Fix before release |
-| FN-03 | Link-following quality | High. Low-value navigation can consume the fetch budget and obscure primary evidence. | Open, release-blocking | Fix before release |
+| FN-03 | Link-following quality | High. Low-value navigation can consume the fetch budget and obscure primary evidence. | Structural filtering and ranking added. Some low-value links remain in real traces | Fix before release |
 | FN-04 | Project isolation and analysis lookup | High. Project evidence could be opened without its project scope. | Resolved in `4e1c413` | Fix before release |
-| FN-05 | Research status | High. A single verified claim could label multi-part work complete. | Resolved for a single claim on a multi-task plan in `3abf37d` | Fix before release |
-| FN-06 | Analysis replay | High. A revised claim can change a replay without changing the input checksum. | Open, release-blocking for reproducible analysis | Fix before release |
+| FN-05 | Research status | High. A single verified claim could label multi-part work complete. | Completion uses material facets in `8808c69`. The heading-only PDF false completion was corrected in `ee2e738` and checked against retained live evidence | Fix before release |
+| FN-06 | Analysis replay | High. A revised claim can change a replay without changing the input checksum. | Resolved in `c746de4` for new snapshot-backed analyses. Legacy recipes report unavailable inputs | Fix before release |
 | FN-07 | Monitoring coverage | Medium. Relevant changes beyond retained excerpts or requiring semantic comparison can be missed. | Open | Defer with explicit limitation |
 | FN-08 | Accessibility | Medium. The light-theme sidebar connectivity text is difficult to read. | Open | Fix before wider sharing |
 | FN-09 | Hosted operations | High. Authentication and recovery passed locally. Hosted routing and load remain unverified. | Blocked on infrastructure, release-blocking for sharing | Fix before wider sharing |
@@ -17,11 +17,14 @@ The status and evidence in this register apply to the revision named in the [aud
 | FN-11 | Retention and purge | High for public use. Historical job input snapshots and backups can outlive memory deletion. | Open, release-blocking for public use | Fix before release |
 | FN-12 | Document/source availability | Medium. The first selected NIST publication PDF returned HTTP 404. | Audited as a source failure | Defer with explicit limitation |
 | FN-13 | Live and manual verification | High. Deployed scenarios, the topic-change briefing and the user's acceptance still need evidence. | Unverified, release-blocking | Fix before release |
-| FN-14 | Search and retrieval budget | High. A slow search provider can consume the budget before an explicitly supplied source is fetched. | Open, release-blocking | Fix before release |
+| FN-14 | Search and retrieval budget | High. A slow search provider can consume the budget before an explicitly supplied source is fetched. | Search-before-fetch starvation corrected in `9567279`. Upstream deadline behavior remains transport-dependent | Fix before release |
+| FN-15 | Unsupported analysis capability claims | Medium. Evidence collection could be mistaken for hypothesis evaluation or statistical analysis. | Operation labeling corrected in `c746de4`. Statistical evaluation remains unsupported | Defer with explicit limitation |
 
 ## FN-01 — incomplete answers with grounded excerpts
 
 Submit the technical and comparative questions in the audit report with Ollama `llama3.2:3b`. Expect actual task behavior for both Python mechanisms, and both databases evaluated on the same criteria. At `4e1c413`, the Python answer stated native support. The comparison cited a 2015 SQLite website traffic example. Neither answered its full question. Source and excerpt resolution succeeded. The model-selection diagnostics were `unreferenced_prose` and `unknown_claim_id`; fallback retained exactly the accepted evidence. `evidence.py` ranks and caps candidate passages, and `synthesis.py` can only choose from the resulting packet. The relative contribution of passage ranking, search coverage, and model selection is unmeasured. Add explicit tests for facet coverage, require a checked limitation for each unanswered facet, and add realistic comparison fixtures with uneven evidence. Keep citation validation.
+
+In the remediation, the technical run found a passage about `asyncio.to_thread` while the task facet remained unanswered. One of four comparative facets had support. The accessible PDF yielded a physical locator but no substantive answer. The live research quality gate remains open.
 
 ## FN-02 — keyless default lacks sufficient discovery
 
@@ -68,3 +71,7 @@ Use a corrected summary or project memory in a research job, then delete the ori
 ## FN-14 — search can starve an explicit source
 
 Submit the NIST document question with the default search budget while the search provider is slow. The app should attempt the supplied document within the research budget. At `3abf37d` the run spent about 167.55 seconds on eight timed-out searches and then finished without attempting the explicit URL. `collect_research` builds the direct-source batch but executes search before its first fetch loop. Prioritize guarded direct retrieval and reserve time for evidence evaluation. Add a deterministic slow-search regression with a successful direct fetch and preserve the independent HTTP-404 case.
+
+## FN-15 — evidence is not a hypothesis test
+
+Create a hypothesis operation with one retained claim. Previously `services/analysis.py` marked it testable solely because that selection was nonempty. The expected status is unassessed until an actual testability evaluation occurs. The corrected result records the evidence count and `not_evaluated`, and explains that no test was performed. Comparison and dated-observation operations describe their calculation limits. Retain the regression with a real selected claim. New statistical functionality is outside this correction.

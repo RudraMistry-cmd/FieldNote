@@ -2,6 +2,16 @@
 
 Application revision `3abf37d1826e43834392323ef0b091ace44dd930`. Phases use the ten-phase delivery plan. The original roadmap maps installation, the research loop, citations, the UI, and live acceptance across its 22 core phases. Fixture results and live results appear separately.
 
+The baseline below is preserved. See [remediation verification](REMEDIATION_VERIFICATION.md) for the later runs and exact revisions.
+
+| Baseline requirement | Remediation observation | Status |
+| --- | --- | --- |
+| A28 explicit-source retrieval | Slow-search regression retained the explicit document before search. The browser also recorded a 404 while retaining other cited evidence. | passed |
+| A06 and A07 relevant research and coverage | Main results now identify unanswered facets. A verified PostgreSQL passage covered only one of four comparison facets. | failed |
+| A10 and A12 discovery and subject continuity | Configured Tavily returned sources and the follow-up retained GT 30 Pro charging citations. Keyless keyword discovery returned no source. | blocked for keyless discovery |
+| A16 reproducible analysis | A pinned recipe replays the original result after source and claim changes and backup restoration. Corrupted or unavailable inputs fail before a replay is stored. Legacy recipes lack pinned inputs. | passed for snapshot-backed analyses |
+| A29 substantive PDF answer | The W3C page citation resolved. Its heading alone could not answer the substantive question. The final predicate classifies that facet as unanswered when applied to the two retained live cases. | failed |
+
 | ID and phase | Requirement | Owning implementation and procedure | Expected result | Observed result and evidence | Status | Issue |
 | --- | --- | --- | --- | --- | --- | --- |
 | A01 · 1 | Clean dependency install and backend bootstrap | Backend `pyproject.toml`, fresh Windows environment and `pip install '.[dev]'` | Health responds from a clean checkout | Clean environment and normal Uvicorn startup succeeded | passed | — |
