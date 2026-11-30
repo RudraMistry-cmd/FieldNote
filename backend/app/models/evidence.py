@@ -1,4 +1,5 @@
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -50,3 +51,16 @@ class EvidenceReport(BaseModel):
     assessments: list[EvidenceAssessment] = Field(default_factory=list)
     unresolved: list[str] = Field(default_factory=list)
     provider_error_code: str | None = None
+
+
+class QuestionFacet(BaseModel):
+    id: str = ""
+    label: str
+    criterion: str
+    subject: str | None = None
+    other_subject: str | None = None
+    section: str | None = None
+    version: str | None = None
+    item_count: int | None = None
+    status: Literal["supported", "conflicting", "unanswered"] = "unanswered"
+    citation_numbers: list[int] = Field(default_factory=list)

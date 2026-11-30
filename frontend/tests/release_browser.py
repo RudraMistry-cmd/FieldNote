@@ -12,7 +12,7 @@ from playwright.sync_api import expect, sync_playwright
 BASE = os.getenv("FIELDNOTE_BROWSER_URL", "http://127.0.0.1:5175")
 VIEWPORTS = [(1440, 900), (1280, 800), (768, 1024), (390, 844)]
 SCENARIOS = {
-    "technical": "How do asyncio tasks and asyncio.to_thread inherit Python context variables? "
+    "technical": "Compare asyncio tasks and asyncio.to_thread for context variable propagation. "
                  "Use https://docs.python.org/3/library/asyncio-task.html and https://docs.python.org/3/library/contextvars.html",
     "comparison": "Compare SQLite and PostgreSQL for concurrent writes and operational overhead. "
                   "Use https://sqlite.org/whentouse.html and https://www.postgresql.org/docs/current/mvcc-intro.html",
@@ -22,6 +22,9 @@ SCENARIOS = {
     "document-alternate": "What does Guideline 9 of the original WCAG 1.0 document say about device independence? "
                           "Give the section and the physical page using "
                           "https://www.w3.org/TR/WAI-WEBCONTENT/wai-pageauth.pdf",
+    "unavailable-source": "What are Python context variables? Use https://docs.python.org/3/library/contextvars.html "
+                          "and check https://docs.python.org/3/library/fieldnote-audit-missing.html",
+    "keyword": "Explain what random access memory is and how it differs from long-term storage.",
 }
 
 
@@ -95,6 +98,8 @@ def summarize_job(job):
         "fetch": (result.get("research_debug") or {}).get("fetches", []),
         "citation_details": citations, "answer": result.get("answer"),
         "subject": job["request"].get("subject"), "resolved": job["request"]["question"],
+        "original": job["request"].get("original_question") or job["request"]["question"],
+        "coverage": result.get("coverage", []),
     }
 
 

@@ -91,7 +91,7 @@ class TavilyProvider(SearchProvider):
         }
 
         try:
-            with httpx2.Client(timeout=self.timeout, transport=self.transport) as client:
+            with httpx2.Client(timeout=min(self.timeout, request.timeout_seconds or self.timeout), transport=self.transport) as client:
                 response = client.post(TAVILY_API_URL, headers=headers, json=payload)
         except httpx2.TimeoutException:
             raise TavilyTimeoutError("Tavily request timed out.") from None

@@ -46,7 +46,7 @@ class FirstProvider(SearchProvider):
         self.transport = transport
 
     def search(self, request: SearchRequest) -> list[NormalizedResult]:
-        with httpx2.Client(timeout=self.timeout, transport=self.transport) as client:
+        with httpx2.Client(timeout=min(self.timeout, request.timeout_seconds or self.timeout), transport=self.transport) as client:
             try:
                 response = client.get(
                     DUCKDUCKGO_API_URL,

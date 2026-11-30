@@ -188,7 +188,7 @@ def test_real_job_uses_guarded_searches_and_excludes_wrong_passages(tmp_path, mo
                 {"url": "https://example.org/gt-30-pro", "title": TARGET, "provider": "fixture"},
             ]
 
-    def fetch(self, url):
+    def fetch(self, url, **kwargs):
         return Source(url=url, title=TARGET if "30" in url else OTHER,
                       extracted_text=(f"{wrong} {correct}" if "30" in url else wrong))
 

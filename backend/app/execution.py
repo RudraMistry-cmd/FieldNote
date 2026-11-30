@@ -14,11 +14,13 @@ from app.core.config import Settings
 from app.core.model_preferences import load_model_settings
 from app.adaptive import generate_follow_up_queries
 from app.corpus import ResearchCorpus
+from app.coverage import assess_coverage, material_facets, terms
 from app.evidence import evaluate_evidence
 from app.evidence_packet import build_evidence_packet
 from app.synthesis import synthesize
 from app.subjects import source_matches_subject, valid_subject_query
 from app.llm import ModelProvider, ModelProviderError, get_configured_model_provider
+from app.llm.base import ModelRequest, ModelResponse
 from app.models.research import (
     FetchDebug,
     ModelResponseDebug,
@@ -53,6 +55,19 @@ class ResearchBudget:
     max_follow_up_searches: int = _FOLLOW_UP_SEARCH_LIMIT
     max_page_fetches: int = _FETCH_LIMIT
     retry_attempts: int = 0
+    deadline: float | None = None
+
+
+@dataclass(frozen=True)
+class DeadlineModel:
+    provider: ModelProvider
+    deadline: float
+
+    def generate(self, request: ModelRequest) -> ModelResponse:
+        remaining = self.deadline - monotonic()
+        if remaining <= 0:
+            raise ModelProviderError("timeout", "The research stage reached its deadline.")
+        return self.provider.generate(request.model_copy(update={"timeout_seconds": remaining}))
 
 
 @dataclass
@@ -87,13 +102,16 @@ def collect_research(
     fetch: Callable[[str | HttpUrl], Source],
     budget: ResearchBudget | None = None,
     progress: ProgressReporter | None = None,
+    timed_fetch: Callable[[str, float], Source] | None = None,
 ) -> ResearchCollection:
     """Plan, search, and collect page text without synthesizing an answer."""
     budget = budget or ResearchBudget()
     started = monotonic()
+    deadline = budget.deadline if budget.deadline is not None else started + budget.timeout_seconds
     if progress and request.subject:
         progress("context", f"Resolved subject: {request.subject.label}.", request.question, None)
     plan = plan_research(request, model)
+    facets = material_facets(request.question, [task.question for task in plan.tasks])
     if progress:
         progress("planning", f"Research plan created: {plan.title}.", None, None)
         if plan.subject_guard_applied:
@@ -117,7 +135,7 @@ def collect_research(
     retry_attempts = 0
 
     def expired() -> bool:
-        return monotonic() - started >= budget.timeout_seconds
+        return monotonic() >= deadline
 
     def search_queries(query_batch: Iterable[str]) -> None:
         nonlocal search_failures, invalid_results, budget_exhausted, retry_attempts
@@ -132,7 +150,12 @@ def collect_research(
             results = None
             for attempt in range(budget.retry_attempts + 1):
                 try:
-                    results = search.search(SearchRequest(query=query, limit=_RESULTS_PER_QUERY))
+                    remaining = deadline - monotonic()
+                    if remaining <= 0:
+                        budget_exhausted = True
+                        return
+                    results = search.search(SearchRequest(query=query, limit=_RESULTS_PER_QUERY,
+                                                          timeout_seconds=remaining))
                     break
                 except SearchProviderError as error:
                     if attempt >= budget.retry_attempts or getattr(error, "status_code", None) in (401, 403):
@@ -167,17 +190,15 @@ def collect_research(
             if batch:
                 batches.append(batch)
 
-    search_queries(all_queries)
-
     attempted: set[str] = set()
     fetch_debug: list[FetchDebug] = []
     link_context: dict[str, tuple[str, str]] = {}
-    def fetch_batches() -> None:
+    def fetch_batches(*, explicit_only: bool = False) -> None:
         nonlocal retrieval_failures, budget_exhausted
         rank = 0
         while True:
             active = False
-            for batch in batches:
+            for batch in tuple(batches) if explicit_only else batches:
                 if rank >= len(batch):
                     continue
                 active = True
@@ -195,7 +216,7 @@ def collect_research(
                 if progress:
                     progress("retrieving", f"Retrieving {url}", None, url)
                 try:
-                    source = fetch(url)
+                    source = timed_fetch(url, max(.001, deadline - monotonic())) if timed_fetch else fetch(url)
                     if request.subject and not source_matches_subject(
                         source.title, str(source.url), source.extracted_text or "", request.subject,
                     ):
@@ -215,7 +236,15 @@ def collect_research(
                     ))
                     if source.discovered_links:
                         discovered = []
-                        for link in source.discovered_links[:4]:
+                        ranked = sorted(
+                            source.discovered_links,
+                            key=lambda link: max((len(terms(facet.label) & terms(f"{link.title} {str(link.url).split('/')[-1]}"))
+                                                  for facet in facets), default=0),
+                            reverse=True,
+                        )
+                        for link in ranked[:4]:
+                            if not any(terms(facet.label) & terms(link.title) for facet in facets):
+                                continue
                             destination = str(link.url)
                             if destination not in attempted and destination not in link_context:
                                 link_context[destination] = (url, "Followed from a retrieved page to address an evidence gap.")
@@ -230,7 +259,9 @@ def collect_research(
                         progress("retrieving", f"Retrieved {url}", None, url)
                 except WebpageFetchError as error:
                     retrieval_failures += 1
-                    fetch_debug.append(FetchDebug(url=url, status="failed", error=str(error)))
+                    fetch_debug.append(FetchDebug(url=url, status="failed", error=str(error),
+                                                  parent_url=parent_context[0] if parent_context else None,
+                                                  reason=parent_context[1] if parent_context else None))
                     if progress:
                         progress("retrieving", f"Could not retrieve {url}", None, url)
                 except ValueError:
@@ -244,6 +275,8 @@ def collect_research(
                 break
             rank += 1
 
+    fetch_batches(explicit_only=True)
+    search_queries(all_queries)
     fetch_batches()
 
     gaps = tuple(item.query for item in search_debug if item.status != "ok")
@@ -339,17 +372,23 @@ class ConfiguredResearchRunner:
                            diagnostic=ResearchDiagnostic(code="search_configuration", stage="configuration"))
 
         allocation = request.workflow.budget_units if request.workflow else (2 if request.monitor_id else None)
+        deadline = started + settings.research_timeout_seconds
+        reserve = min(60.0, settings.research_timeout_seconds * .40)
+        collection_deadline = deadline - reserve
+        fetcher = WebpageFetcher()
         try:
             collection = collect_research(
-                request, model, search, WebpageFetcher().fetch,
+                request, DeadlineModel(model, collection_deadline), search, fetcher.fetch,
                 budget=ResearchBudget(
                     timeout_seconds=settings.research_timeout_seconds,
+                    deadline=collection_deadline,
                     max_searches=min(settings.research_max_searches, allocation) if allocation else settings.research_max_searches,
                     max_follow_up_searches=0 if allocation else settings.research_max_follow_up_searches,
                     max_page_fetches=min(settings.research_max_page_fetches, allocation) if allocation else settings.research_max_page_fetches,
                     retry_attempts=0 if request.monitor_id else settings.research_retry_attempts,
                 ),
                 progress=progress,
+                timed_fetch=lambda url, remaining: fetcher.fetch(url, timeout_seconds=remaining),
             )
         except ModelProviderError as error:
             return _failed(str(error), diagnostic=ResearchDiagnostic(code=f"provider_{error.code}", stage="planning"))
@@ -366,13 +405,14 @@ class ConfiguredResearchRunner:
         deadline_exhausted = monotonic() - started >= settings.research_timeout_seconds
 
         task_name = collection.plan.title
+        facets = material_facets(request.question, [task.question for task in collection.plan.tasks])
         sources = [source for source in collection.corpus.sources() if source.extracted_text]
         if progress and not deadline_exhausted:
             progress("evaluating", "Evaluating collected evidence.", None, None)
         evidence = (
             EvidenceReport(unresolved=["Evidence evaluation was skipped because the research deadline was reached."])
             if deadline_exhausted
-            else evaluate_evidence(request, sources, model)
+            else evaluate_evidence(request, sources, DeadlineModel(model, deadline - reserve / 3), facets=facets)
         )
         details = []
         diagnostic = None
@@ -391,11 +431,12 @@ class ConfiguredResearchRunner:
         if progress and packet.claims:
             progress("synthesizing", "Composing the answer from verified claims.", None, None)
         outcome = synthesize(
-            request, packet, model,
+            request, packet, DeadlineModel(model, deadline),
             can_call_model=lambda: monotonic() - started < settings.research_timeout_seconds,
             on_repair=(lambda: progress("synthesizing", "Repairing the claim-selection JSON once.", None, None))
             if progress else None,
         )
+        coverage = assess_coverage(facets, evidence, outcome.record, sources)
         if not sources:
             return _failed(
                 " ".join(["No accessible webpage text was collected.", *details]),
@@ -408,7 +449,7 @@ class ConfiguredResearchRunner:
                 ),
                 evidence=evidence,
                 diagnostic=diagnostic or ResearchDiagnostic(code="no_accessible_sources", stage="retrieval"),
-            ).model_copy(update={"answer": outcome.answer, "synthesis": outcome.record})
+            ).model_copy(update={"answer": outcome.answer, "synthesis": outcome.record, "coverage": coverage})
 
         if not outcome.record.claim_ids:
             details.append("Retrieved sources were retained, but no directly supported claim could be used in an answer.")
@@ -419,6 +460,9 @@ class ConfiguredResearchRunner:
         if len(collection.plan.tasks) > 1 and len(outcome.record.claim_ids) == 1:
             details.append("Only one verified claim was retained for a multi-part investigation. "
                            "Coverage of the other research questions remains unverified.")
+        for facet in coverage:
+            if facet.status != "supported":
+                details.append(f"{facet.status.capitalize()} research facet: {facet.label}.")
         if outcome.diagnostics and diagnostic is None:
             diagnostic = ResearchDiagnostic(code=outcome.diagnostics[-1], stage="synthesizing")
         result_status = ResearchStatus.PARTIAL if details else ResearchStatus.COMPLETED
@@ -435,6 +479,7 @@ class ConfiguredResearchRunner:
                 synthesis_error_code=";".join(outcome.diagnostics) or None,
             ),
             evidence=evidence,
+            coverage=coverage,
             synthesis=outcome.record,
             diagnostic=diagnostic or (ResearchDiagnostic(code="research_deadline", stage="execution") if deadline_exhausted else None),
             error=" ".join(details) or None,

@@ -207,6 +207,35 @@ def test_budget_expiry_returns_a_bounded_partial_collection():
     assert collection.fetch_debug == ()
 
 
+def test_explicit_source_survives_slow_search_and_uses_shared_deadline(monkeypatch):
+    now = [10.0]
+    monkeypatch.setattr("app.execution.monotonic", lambda: now[0])
+    actions = []
+    url = "https://example.org/direct.pdf"
+
+    class SlowSearch(SearchProvider):
+        def search(self, request):
+            actions.append("search")
+            assert request.timeout_seconds == 4
+            now[0] += request.timeout_seconds
+            raise SearchProviderError("search timeout")
+
+    def fetch(value):
+        actions.append("fetch")
+        assert value == url
+        now[0] += 1
+        return Source(url=value, title="Direct", extracted_text="Primary retained document.")
+
+    result = collect_research(
+        ResearchRequest(question=f"Read {url}"),
+        PlanModel([{"question": "What does the direct document say?", "queries": ["direct document"]}]),
+        SlowSearch(), fetch, budget=ResearchBudget(deadline=15, max_follow_up_searches=0),
+    )
+    assert actions == ["fetch", "search"]
+    assert result.search_failures == 1 and result.retrieval_failures == 0
+    assert result.fetch_debug[0].status == "fetched"
+
+
 def test_disabled_model_reports_how_to_configure_it(monkeypatch):
     monkeypatch.setattr("app.execution.load_model_settings", lambda: Settings(_env_file=None, model_provider=None))
     result = ConfiguredResearchRunner().run(ResearchRequest(question="What happened?"))
@@ -223,7 +252,7 @@ def test_runner_returns_sources_only_when_real_page_text_is_available(monkeypatc
     monkeypatch.setattr("app.execution.get_configured_model_provider", lambda _: model)
     monkeypatch.setattr("app.execution.get_configured_provider", lambda _: search)
 
-    def fetch(_self, url):
+    def fetch(_self, url, **kwargs):
         if url.endswith("/denied"):
             raise WebpageFetchError("robots_denied", "The site disallows this page.")
         return Source(url=url, title="Manual", extracted_text="A documented timeline.")
@@ -288,7 +317,7 @@ def test_runner_fallback_excludes_prompt_injection_and_keeps_verified_evidence(m
     monkeypatch.setattr("app.execution.get_configured_provider", lambda _: search)
     monkeypatch.setattr(
         "app.execution.WebpageFetcher.fetch",
-        lambda _self, url: Source(
+        lambda _self, url, **kwargs: Source(
             url=url,
             source_id="src",
             title="Specification",
@@ -325,7 +354,7 @@ def test_runner_fallback_excludes_prompt_injection_and_keeps_verified_evidence(m
     search.results["signed requests"].append("https://example.org/denied")
     retained_fetch = WebpageFetcher.fetch
 
-    def failed_fetch(self, url):
+    def failed_fetch(self, url, **kwargs):
         if url.endswith("/denied"):
             raise WebpageFetchError("http_status", "The page is unavailable.", 403)
         return retained_fetch(self, url)

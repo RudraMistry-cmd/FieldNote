@@ -33,6 +33,7 @@ class ModelRequest(BaseModel):
     messages: tuple[ModelMessage, ...] = Field(min_length=1)
     max_output_tokens: int = Field(default=1024, strict=True, gt=0)
     response_format: Literal["text", "json_object"] = "text"
+    timeout_seconds: float | None = Field(default=None, gt=0)
 
 
 class ModelUsage(BaseModel):

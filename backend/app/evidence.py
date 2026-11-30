@@ -2,9 +2,13 @@
 
 import json
 import re
+from itertools import zip_longest
 from collections.abc import Iterable, Sequence
 from hashlib import sha256
 from urllib.parse import urlsplit
+
+from app.coverage import passage_relevant, terms
+from app.models.evidence import QuestionFacet
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -103,15 +107,20 @@ def _source_assessments(request: ResearchRequest, sources: Sequence[Source]) -> 
 
 
 def _candidate_passages(question: str, sources: Sequence[Source],
-                        subject: ResearchSubject | None = None) -> dict[str, _CandidateExcerpt]:
+                        subject: ResearchSubject | None = None,
+                        facets: Sequence[QuestionFacet] = ()) -> dict[str, _CandidateExcerpt]:
     wanted = _tokens(question)
     quantity = next((re.compile(value, re.IGNORECASE) for intent, value in _MEASUREMENTS
                      if subject and re.search(intent, question, re.IGNORECASE)), None)
     candidates: dict[str, _CandidateExcerpt] = {}
     for source in sources:
         source_text = source.extracted_text or ""
-        text = source_text[:24_000]
+        text = source_text
         segments = [match.group().strip() for match in _PASSAGE_BREAK.finditer(text)]
+        if any(facet.section for facet in facets):
+            segments = [*text.splitlines(), *segments]
+        if any(facet.item_count for facet in facets):
+            segments.extend(re.findall(r"(?m)^\s*\d+[.)]\s+\S[^\n]+", text))
         if quantity and "\n" in text:
             # Spec tables often put a value on its own line.
             segments.extend(line for line in text.splitlines()
@@ -129,9 +138,15 @@ def _candidate_passages(question: str, sources: Sequence[Source],
                 # Prefer passages that name the specific thing being measured.
                 # Related accessories on the same page can have different values.
                 passages = dict.fromkeys(explicit)
-        ranked = sorted(passages, key=lambda text: len(wanted & _tokens(text)), reverse=True)
-        selected = (text for text in ranked if wanted & _tokens(text))
-        for text in list(selected)[:4]:
+        ranked = sorted(passages, key=lambda text: len(terms(question) & terms(text)), reverse=True)
+        if facets:
+            ranked_by_facet = ([text for text in ranked if passage_relevant(facet, text, source)][:2]
+                               for facet in facets)
+            selected = dict.fromkeys(text for group in zip_longest(*ranked_by_facet)
+                                     for text in group if text is not None)
+        else:
+            selected = dict.fromkeys(text for text in ranked if wanted & _tokens(text))
+        for text in list(selected)[:6 if facets else 4]:
             candidates[f"p{len(candidates) + 1}"] = _CandidateExcerpt(source_id=_source_key(source), text=text)
     return candidates
 
@@ -235,9 +250,11 @@ def evaluate_evidence(
     request: ResearchRequest,
     sources: Sequence[Source],
     model: ModelProvider,
+    *,
+    facets: Sequence[QuestionFacet] = (),
 ) -> EvidenceReport:
     """Extract source-backed claims and classify them for later synthesis."""
-    passages = _candidate_passages(request.question, sources, request.subject)
+    passages = _candidate_passages(request.question, sources, request.subject, facets)
     source_payload = [{
         "source_id": _source_key(source),
         "title": source.title[:200],
@@ -253,6 +270,7 @@ def evaluate_evidence(
                 ModelMessage(role="system", content=_EVALUATION_PROMPT),
                 ModelMessage(role="user", content=json.dumps({
                     "question": request.question, "sources": source_payload,
+                    **({"material_facets": [facet.label for facet in facets]} if facets else {}),
                     **({"required_subject": request.subject.label} if request.subject else {}),
                 }, ensure_ascii=False)),
             ),
@@ -294,6 +312,9 @@ def evaluate_evidence(
                     subject=request.subject,
                 )]
             if not valid:
+                continue
+            if facets and not any(passage_relevant(facet, valid[0].text, source_map[valid[0].source_id])
+                                  for facet in facets):
                 continue
             references = [SourceReference(url=source_map[item.source_id].url, source_id=item.source_id) for item in valid]
             candidates.append(Finding(

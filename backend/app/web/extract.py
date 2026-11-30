@@ -1,4 +1,5 @@
 from datetime import datetime
+import re
 
 import httpx2
 from bs4 import BeautifulSoup, NavigableString, Tag
@@ -15,6 +16,8 @@ _BLOCKS = {
     "figcaption", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "li", "main",
     "ol", "p", "pre", "section", "table", "tr", "ul",
 }
+_LINK_CHROME = _EXCLUDED | {"header"}
+_SITE_LINK = re.compile(r"(?:^|/)(?:about|account|auth|careers|community|contact|footer|home|login|logout|privacy|register|signup|terms)(?:[/._-]|$)", re.I)
 
 
 def _reading_text(root: Tag) -> str:
@@ -79,13 +82,17 @@ def extract_html(
     snippet = description.get("content") if description is not None else None
     links: list[DiscoveredLink] = []
     seen: set[str] = set()
-    for anchor in document.find_all("a", href=True):
+    for anchor in body.find_all("a", href=True):
+        if any(parent.name in _LINK_CHROME or parent.get("role") in {"navigation", "banner", "contentinfo"}
+               or parent.has_attr("hidden") or parent.get("aria-hidden") == "true"
+               for parent in (anchor, *anchor.parents) if isinstance(parent, Tag)):
+            continue
         href = anchor.get("href")
         if not isinstance(href, str) or not href.strip():
             continue
         try:
             target = url.join(href).copy_with(fragment=None)
-            if target.scheme not in {"http", "https"} or target.userinfo:
+            if target.scheme not in {"http", "https"} or target.userinfo or target.path in {"", "/", "/index.html"} or _SITE_LINK.search(target.path):
                 continue
             normalized = str(target)
             if normalized in seen or normalized == str(url):

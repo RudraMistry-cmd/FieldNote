@@ -115,10 +115,10 @@ class WebpageFetcher:
         self._max_redirects = max_redirects
         self._transport = transport
 
-    def fetch(self, url: str | HttpUrl) -> Source:
+    def fetch(self, url: str | HttpUrl, *, timeout_seconds: float | None = None) -> Source:
         """Fetch and extract a webpage, or raise WebpageFetchError."""
         target = _parse_url(url)
-        deadline = time.monotonic() + self._timeout
+        deadline = time.monotonic() + min(self._timeout, timeout_seconds or self._timeout)
         policies: dict[tuple[str, bytes], Protego] = {}
         last_response: dict[tuple[str, bytes], float] = {}
         for hop in range(self._max_redirects + 1):

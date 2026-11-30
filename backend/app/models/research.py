@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from app.models.findings import Finding
-from app.models.evidence import EvidenceReport
+from app.models.evidence import EvidenceReport, QuestionFacet
 from app.models.source import Source
 from app.models.context import ConversationContext
 from app.models.synthesis import SynthesisRecord
@@ -151,6 +151,7 @@ class ResearchResult(BaseModel):
     model_response: ModelResponseDebug | None = None
     research_debug: ResearchDebug | None = None
     evidence: EvidenceReport | None = None
+    coverage: list[QuestionFacet] = Field(default_factory=list)
     synthesis: SynthesisRecord | None = None
     completed_at: datetime | None = None
     diagnostic: ResearchDiagnostic | None = None

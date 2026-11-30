@@ -73,7 +73,7 @@ class ChatCompletionProvider:
 
         try:
             with httpx2.Client(
-                timeout=self._timeout, transport=self._transport,
+                timeout=min(self._timeout, request.timeout_seconds or self._timeout), transport=self._transport,
                 follow_redirects=False, trust_env=False,
             ) as client:
                 response = client.post(self._url, json=payload, headers=headers)
@@ -135,7 +135,7 @@ class AnthropicProvider:
         if system:
             payload["system"] = system
         try:
-            with httpx2.Client(timeout=self._timeout, transport=self._transport, follow_redirects=False, trust_env=False) as client:
+            with httpx2.Client(timeout=min(self._timeout, request.timeout_seconds or self._timeout), transport=self._transport, follow_redirects=False, trust_env=False) as client:
                 response = client.post(self._url, json=payload, headers={"x-api-key": self._api_key.get_secret_value(), "anthropic-version": "2023-06-01"})
         except httpx2.TimeoutException:
             raise ModelProviderError("timeout", "The model endpoint timed out.") from None
@@ -168,7 +168,7 @@ class GoogleProvider:
         if system:
             payload["systemInstruction"] = {"parts": [{"text": system}]}
         try:
-            with httpx2.Client(timeout=self._timeout, transport=self._transport, follow_redirects=False, trust_env=False) as client:
+            with httpx2.Client(timeout=min(self._timeout, request.timeout_seconds or self._timeout), transport=self._transport, follow_redirects=False, trust_env=False) as client:
                 response = client.post(self._url, params={"key": self._api_key.get_secret_value()}, json=payload)
         except httpx2.TimeoutException:
             raise ModelProviderError("timeout", "The model endpoint timed out.") from None

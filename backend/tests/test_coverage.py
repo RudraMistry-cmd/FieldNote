@@ -1,0 +1,55 @@
+from app.coverage import assess_coverage, material_facets, passage_relevant
+from app.models.evidence import EvidenceReport
+from app.models.source import Source
+from app.models.synthesis import EvidencePacket, ResolvedCitation, SynthesisRecord
+from app.evidence import _candidate_passages
+from app.web.extract import extract_html
+
+from datetime import UTC, datetime
+import httpx2
+
+
+def test_comparison_requires_both_subjects_on_both_dimensions():
+    facets = material_facets("Compare Engine A and Engine B for concurrent writes and operational overhead.", [])
+    source = Source(url="https://example.org/engine-a", title="Engine A", source_id="one",
+                    extracted_text="Engine A serializes concurrent writes.")
+    citation = ResolvedCitation(source_id="one", title=source.title, url=source.url,
+                                excerpt=source.extracted_text, claim_id="claim-1", number=1)
+    record = SynthesisRecord(packet=EvidencePacket(), citations=(citation,), mode="deterministic_evidence")
+    assert len(facets) == 4
+    assert [item.status for item in assess_coverage(facets, EvidenceReport(), record, [source])] == [
+        "supported", "unanswered", "unanswered", "unanswered",
+    ]
+
+
+def test_exact_pdf_excerpt_from_wrong_section_and_wrong_version_do_not_cover_question():
+    question = "What does section 9 say about concurrent writes in version 3.2?"
+    facet = material_facets(question, [])[0]
+    wrong = "Concurrent writes use a single writer and opt-in waiting."
+    correct = "Concurrent writes use separate queues and a bounded wait."
+    source = Source(url="https://example.org/manual.pdf", title="Manual version 3.2",
+                    content_type="application/pdf", extracted_text=f"Section 2 Setup\n{wrong}\nSection 9 Concurrency\n{correct}")
+    assert not passage_relevant(facet, wrong, source)
+    assert passage_relevant(facet, correct, source)
+    assert not passage_relevant(facet, correct, source.model_copy(update={"title": "Manual version 2.5"}))
+
+
+def test_numbered_request_requires_item_coverage():
+    facets = material_facets("List three isolation levels in the manual.", [])
+    assert facets[-1].item_count == 3
+    assert facets[-1].status == "unanswered"
+
+
+def test_late_document_section_beats_leading_repetitions_and_site_chrome_is_removed():
+    late = "Concurrent writes have a dedicated queue with a bounded transaction wait."
+    source = Source(url="https://example.org/manual.pdf", title="Database manual", source_id="manual",
+                    extracted_text=("Introduction and boilerplate about the manual.\n" * 1000
+                                    + "Section 9 Concurrent writes\n" + late))
+    question = "What does section 9 say about concurrent writes?"
+    passages = _candidate_passages(question, [source], facets=material_facets(question, []))
+    assert any(item.text == late for item in passages.values())
+    html = b"""<nav><a href="/nav">Concurrent writes</a></nav><main>
+    <p>Original report <a href="/reports/concurrency">Concurrent writes analysis</a></p>
+    <a href="/about/company">About the company</a><footer><a href="/offer">Research offer</a></footer></main>"""
+    extracted = extract_html(html, httpx2.URL("https://example.org/manual"), "text/html", datetime.now(UTC), None)
+    assert [str(link.url) for link in extracted.discovered_links] == ["https://example.org/reports/concurrency"]
