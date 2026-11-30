@@ -80,8 +80,11 @@ def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context
         boundary = re.compile(r"(?im)^\s*(?:guideline|section|chapter)\s+\d+")
         # Require the passage inside the referenced section, allowing continuation onto later PDF pages.
         body = source.extracted_text or ""
-        if not any(excerpt in body[match.start():end.start() if (end := boundary.search(body, match.end())) else len(body)]
-                   for match in start.finditer(body)):
+        allow_heading = facet.requires_page or bool(re.search(r"\b(title|heading)\b", facet.criterion, re.I))
+        sections = (body[match.start():end.start() if (end := boundary.search(body, match.end())) else len(body)].lstrip()
+                    for match in start.finditer(body))
+        if not any(excerpt in section and (allow_heading or excerpt not in section.partition("\n")[0])
+                   for section in sections):
             return False
     if facet.version:
         versions = _VERSION.findall(f"{source.title} {context} {excerpt}") or _NUMBERED_VERSION.findall(source.title)

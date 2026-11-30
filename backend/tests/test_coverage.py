@@ -31,6 +31,7 @@ def test_exact_pdf_excerpt_from_wrong_section_and_wrong_version_do_not_cover_que
                     content_type="application/pdf", extracted_text=f"Section 2 Setup\n{wrong}\nSection 9 Concurrency\n{correct}")
     assert not passage_relevant(facet, wrong, source)
     assert passage_relevant(facet, correct, source)
+    assert not passage_relevant(facet, "Section 9 Concurrency", source)
     assert not passage_relevant(facet, correct, source.model_copy(update={"title": "Manual version 2.5"}))
 
 
@@ -78,6 +79,9 @@ def test_pdf_page_facet_requires_the_document_version_and_a_physical_locator():
                                 excerpt=excerpt, claim_id="claim-1", number=1)
     record = SynthesisRecord(packet=EvidencePacket(), citations=(citation,), mode="deterministic_evidence")
     assert [f.status for f in assess_coverage(facets, EvidenceReport(), record, [source])] == ["supported", "unanswered"]
+    heading = citation.model_copy(update={"locator": "page 12", "excerpt": "Guideline 9. Keyboard operation"})
+    heading_record = record.model_copy(update={"citations": (heading,)})
+    assert [f.status for f in assess_coverage(facets, EvidenceReport(), heading_record, [source])] == ["unanswered", "supported"]
     numbered = record.model_copy(update={"citations": (citation.model_copy(update={"locator": "page 12"}),)})
     assert [f.status for f in assess_coverage(facets, EvidenceReport(), numbered, [source])] == ["supported", "supported"]
     stale = source.model_copy(update={"title": "Web Guidelines 2.0"})
