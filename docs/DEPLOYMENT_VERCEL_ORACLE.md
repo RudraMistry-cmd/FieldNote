@@ -15,7 +15,7 @@ cd /opt/fieldnote/backend
 .venv/bin/python -m app.workspace_admin init alice /var/lib/fieldnote/alice
 ```
 
-Create `/etc/fieldnote/alice.env` with root-only permissions. Generate a distinct access key offline with `python -c "import secrets; print(secrets.token_urlsafe(32))"` and deliver it through a trusted private channel. The key grants access to all records within the seat. Rotate it by replacing the environment value and restarting that service.
+Create `/etc/fieldnote/alice.env` with root-only permissions. Generate a distinct URL-safe access key with at least 32 bytes of randomness and deliver it through a trusted private channel. The key grants access to all records within the seat. Rotate it by replacing the environment value and restarting that service.
 
 ```dotenv
 WRA_ENVIRONMENT=production

@@ -1,0 +1,70 @@
+# FieldNote release bug register
+
+The status and evidence in this register apply to the revision named in the [audit report](FINAL_AUDIT_REPORT.md).
+
+| ID | Classification | Severity and impact | Status | Disposition |
+| --- | --- | --- | --- | --- |
+| FN-01 | Research quality | High. A valid citation may support only a small part of the answer. | Open, release-blocking | Fix before release |
+| FN-02 | Search provider limitation | High. Ordinary keyword questions may yield no source under the keyless default. | Open, release-blocking | Fix before release |
+| FN-03 | Link-following quality | High. Low-value navigation can consume the fetch budget and obscure primary evidence. | Open, release-blocking | Fix before release |
+| FN-04 | Project isolation and analysis lookup | High. Project evidence could be opened without its project scope. | Resolved in `4e1c413` | Fix before release |
+| FN-05 | Research status | High. A single verified claim could label multi-part work complete. | Resolved for a single claim on a multi-task plan in `3abf37d` | Fix before release |
+| FN-06 | Analysis replay | High. A revised claim can change a replay without changing the input checksum. | Open, release-blocking for reproducible analysis | Fix before release |
+| FN-07 | Monitoring coverage | Medium. Relevant changes beyond retained excerpts or requiring semantic comparison can be missed. | Open | Defer with explicit limitation |
+| FN-08 | Accessibility | Medium. The light-theme sidebar connectivity text is difficult to read. | Open | Fix before wider sharing |
+| FN-09 | Hosted operations | High. Authentication and recovery passed locally. Hosted routing and load remain unverified. | Blocked on infrastructure, release-blocking for sharing | Fix before wider sharing |
+| FN-10 | Conversation and project UX | Medium. Cross-workspace ownership is isolated, but project conversations appear in the same seat's global list. | Open | Fix before wider sharing |
+| FN-11 | Retention and purge | High for public use. Historical job input snapshots and backups can outlive memory deletion. | Open, release-blocking for public use | Fix before release |
+| FN-12 | Document/source availability | Medium. The first selected NIST publication PDF returned HTTP 404. | Audited as a source failure | Defer with explicit limitation |
+| FN-13 | Live and manual verification | High. Deployed scenarios, the topic-change briefing and the user's acceptance still need evidence. | Unverified, release-blocking | Fix before release |
+| FN-14 | Search and retrieval budget | High. A slow search provider can consume the budget before an explicitly supplied source is fetched. | Open, release-blocking | Fix before release |
+
+## FN-01 — incomplete answers with grounded excerpts
+
+Submit the technical and comparative questions in the audit report with Ollama `llama3.2:3b`. Expect actual task behavior for both Python mechanisms, and both databases evaluated on the same criteria. At `4e1c413`, the Python answer stated native support. The comparison cited a 2015 SQLite website traffic example. Neither answered its full question. Source and excerpt resolution succeeded. The model-selection diagnostics were `unreferenced_prose` and `unknown_claim_id`; fallback retained exactly the accepted evidence. `evidence.py` ranks and caps candidate passages, and `synthesis.py` can only choose from the resulting packet. The relative contribution of passage ranking, search coverage, and model selection is unmeasured. Add explicit tests for facet coverage, require a checked limitation for each unanswered facet, and add realistic comparison fixtures with uneven evidence. Keep citation validation.
+
+## FN-02 — keyless default lacks sufficient discovery
+
+With the keyless DuckDuckGo adapter, submit “Infinix GT 30 Pro specifications”, then “How much watt charging does it support?” Expect an eligible source or a clear failure. Both runs kept the exact device and returned no usable source. The follow-up issued queries including “Infinix GT 30 Pro watt charging”. No evidence was available to validate a charging number. `backend/app/search/providers` implements the available adapters and the default is the Instant Answer path. Validate an authorized search configuration with query-level coverage on several product and technical questions. Keep keyless failure explicit and add an empty-provider regression if a new fallback is introduced.
+
+## FN-03 — irrelevant followed links
+
+Give the Python task documentation and context-variable documentation URLs in the technical question. Expect a relevant original reference and a cited passage from it. The observed chain visited the Python homepage, the foundation page, and unrelated library pages. `web/extract.py` scans page anchors in document order. `execution.py` takes the first four links per retained page and stores parent provenance. Add relevance and navigation filtering, then regress with a page containing navigation links ahead of an original study or release note. Verify the deeper passage is actually used.
+
+## FN-04 and FN-05 — resolved during the audit
+
+- **FN-04.** With an existing project claim, call the graph detail URL without a project ID. The original endpoint returned 200 and exposed that claim within the current seat's global scope. Project analysis also failed to reopen because its lookup searched only global records. `4e1c413` validates graph scope, filters lineage, and looks up analysis by ID and scope. The regression tests check global, wrong-project, and correct-project requests. The workflow integration fixture now includes the required project scope.
+- **FN-05.** In the technical and comparative baseline, a single citation-backed claim produced a completed status on work with several planned facets. `3abf37d` reports partial when a multi-task plan retains only one verified claim. The regression preserves citations and verifies the explicit limitation. Full task-by-task coverage still needs FN-01.
+
+## FN-06 — replay can use newer versions of the inputs
+
+Create an analysis from a verified claim. Update the evidence status for the same claim, then replay the analysis. The expected behavior is to use the original claim revision or report revised inputs. A temporary SQLite probe reproduced changed result values after revision 1 became revision 2 while the checksum stayed the same. `services/analysis.py` hashes claim IDs and parameters, while replay reads current claims. Store immutable input revision IDs and digests. Regress replay after a claim update and after backup restoration.
+
+## FN-07 — bounded monitor snapshots
+
+Activate a selected-source monitor, establish a baseline, then make a change after its first 60 retained passages. The code compares that bounded excerpt sample. A change outside the sample is invisible. A different search result set can also change a topic snapshot even when the underlying subject has not changed. No semantic materiality analysis or second investigation runs after a source change. Add controlled change/noise fixtures and label coverage before expanding unattended follow-up.
+
+## FN-08 — low-contrast sidebar status
+
+Switch to the light theme, open the expanded sidebar, and inspect “API connected” on the dark forest rail. The renderer uses the light-theme success color `#236347` on `#1d3529`. Measure the palette in the affected component, then use a contrast-appropriate status token for the rail and test connected, offline, and warning states. The main surface and theme direction remain consistent with FieldNote.
+
+## FN-09 — deployment and capacity validation
+
+Use two test seats against deployed HTTPS on the Oracle VM from the actual Vercel frontend. Expect preflight, credentials, isolation, restart, restored citations, and bounded service behavior. The local tests cover the backend contracts and the frontend build. The audit environment had no deployed test endpoint or configured operator credentials. Validate Caddy and the systemd unit on the target OS. Run a multi-seat load and recovery drill before sharing.
+
+## FN-10 — same-seat conversation navigation
+
+Start a conversation from a project and open the global Conversations list. The workspace list is populated without a project predicate in `services/conversations.py`, so the project conversation is visible alongside unscoped conversations. This is within one authenticated seat. Project memories still require project scope. Provide scoped lists and direct project conversation navigation, then test that global discovery and scoped continuation behave as intended.
+
+## FN-11 — historical copies after memory deletion
+
+Use a corrected summary or project memory in a research job, then delete the original. The old job input and earlier backups can retain copies for historical traceability. `ConversationService` stores the assembled context in the research request. The operator guide documents retention and private backup expiry, which still require operator action. Define a user-facing scrub/export contract for released public accounts and test all affected records, artifacts, and restoration.
+
+## FN-12 and FN-13 — remaining acceptance
+
+- **FN-12.** Submit the NIST PDF URL recorded in the audit. At `4e1c413` it returned HTTP 404, with an explicit retrieval failure and zero citations. An alternate accessible W3C PDF supplied a page-bearing case. The separate Python unavailable-source scenario retained four citations alongside a live HTTP 404. Keep both as regression probes.
+- **FN-13.** The audit exercised a live delegated workflow and upgrade from a seeded pre-Phase 9 database. A live topic-change briefing, migration of reviewed real-world data, deployed reliability, comprehensive assistive-tech testing, and independent user acceptance have no recorded results. Use [the manual guide](MANUAL_UAT_GUIDE.md) and record exact evidence for each tested path.
+
+## FN-14 — search can starve an explicit source
+
+Submit the NIST document question with the default search budget while the search provider is slow. The app should attempt the supplied document within the research budget. At `3abf37d` the run spent about 167.55 seconds on eight timed-out searches and then finished without attempting the explicit URL. `collect_research` builds the direct-source batch but executes search before its first fetch loop. Prioritize guarded direct retrieval and reserve time for evidence evaluation. Add a deterministic slow-search regression with a successful direct fetch and preserve the independent HTTP-404 case.

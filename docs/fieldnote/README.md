@@ -31,6 +31,9 @@ FieldNote investigates questions, retrieves and tests evidence, and produces tra
 | [Open questions and risks](OPEN_QUESTIONS_AND_RISKS.md) | Review unresolved choices and their owners and gates. |
 | [ADR recommendations](ADR_RECOMMENDATIONS.md) | Compare proposed choices and revision triggers. |
 | [Repository audit](REPOSITORY_AUDIT.md) | Find observed code, history, check results and documentation drift. |
+| [Final audit report](FINAL_AUDIT_REPORT.md) | Review the tested release candidate, evidence, and release blockers. |
+| [Acceptance matrix](FINAL_ACCEPTANCE_MATRIX.md) | Track procedure, observed behavior, and issue IDs by phase. |
+| [Bug register](BUG_REGISTER.md) and [manual acceptance](MANUAL_UAT_GUIDE.md) | Review triaged issues and record an independent acceptance run. |
 
 ## How to read the package
 

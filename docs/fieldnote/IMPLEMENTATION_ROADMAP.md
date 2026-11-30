@@ -10,9 +10,9 @@ The approved delivery plan groups the original capability milestones below.
 Delivery Phase 4 is the [global conversational assistant](CONVERSATIONS.md).
 The numbers in the original capability table are preserved for cross-references.
 
-## Original phases
+Delivery Phase 9 added bounded memory, scoped context, and [durable monitoring](CONTINUOUS_RESEARCH_SPEC.md). Delivery Phase 10 prepared [authenticated private deployment](../DEPLOYMENT_VERCEL_ORACLE.md). The [final audit](FINAL_AUDIT_REPORT.md) records the observed behavior and remaining release gates.
 
-The current delivery plan's Phase 9 implementation is described in [context assembly](CONTEXT_ASSEMBLY_SPEC.md), [continuous research](CONTINUOUS_RESEARCH_SPEC.md), and [proactive intelligence](PROACTIVE_INTELLIGENCE_SPEC.md). See each document for the implemented limits.
+## Original phases
 
 | Phase and objective | Scope and likely owner | Prerequisites | Test and exit criteria | Risk or status |
 | --- | --- | --- | --- | --- |

@@ -54,6 +54,14 @@ Pause and cancel are durable service-level requests in Phase 2. A paused job sto
 
 ## Consumers and extensions
 
+### Implemented workspace routes
+
+Conversation memory uses `POST /v1/conversations/{id}/context`, `GET /v1/conversations/{id}/summaries`, `POST /v1/conversations/{id}/summaries/rebuild`, and `PATCH` or `DELETE /v1/conversations/{id}/summary`. Send `use_memory: false` with a conversation message to omit its saved planning references. A summary edit or delete supplies the latest revision. Project memory mutation routes live under `/v1/projects/{id}/memory`.
+
+`GET` and `POST /v1/monitors` list and create monitors. A monitor requires consent. Use `PATCH /v1/monitors/{id}` for pause or alert threshold changes, and `DELETE` to remove it. `GET /v1/monitors/{id}/checks` includes retained occurrences, baselines, changes, and briefing data. `POST /v1/monitors/{id}/checks/{check_id}/read` marks a change read.
+
+Project graph detail, lineage, analysis detail, replay, and artifact routes take `project_id` as a query parameter. An omitted project ID selects global scope. Hosted seats require `Authorization: Bearer …` and `X-Fieldnote-Workspace` on data routes. See the [private deployment guide](../DEPLOYMENT_VERCEL_ORACLE.md).
+
 New research results include an optional `synthesis` record with a mode, run-local packet, selected claim IDs and resolved citations. Each citation carries the retained source ID, title, URL, exact excerpt and optional locator. Older saved results can omit this field. See the [synthesis contract](SYNTHESIS_SPEC.md) for completion and fallback semantics.
 
 Python supports sync convenience and typed asynchronous client, then streaming/cancellation. TypeScript types generated from stable OpenAPI underpin the UI. CLI supports run, inspect, follow and export using scoped credentials or local OS binding. Ship examples for local inference, partial reports and permission denial. The initial plugin interfaces are versioned in-process adapters owned by the installation. Third-party extension execution requires a reviewed isolation and permission model. No adapter may run arbitrary user/model-supplied commands. Webhooks, if authorized later, sign timestamp plus body, cap retries and reject private/unapproved destinations. Contract tests verify old/new API coexistence and client parity.
