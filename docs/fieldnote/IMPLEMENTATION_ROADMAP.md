@@ -12,6 +12,8 @@ The numbers in the original capability table are preserved for cross-references.
 
 ## Original phases
 
+The current delivery plan's Phase 9 implementation is described in [context assembly](CONTEXT_ASSEMBLY_SPEC.md), [continuous research](CONTINUOUS_RESEARCH_SPEC.md), and [proactive intelligence](PROACTIVE_INTELLIGENCE_SPEC.md). See each document for the implemented limits.
+
 | Phase and objective | Scope and likely owner | Prerequisites | Test and exit criteria | Risk or status |
 | --- | --- | --- | --- | --- |
 | 1 Scaffold and dev workflow | F01. Backend pyproject, frontend package/Vite, ignore rules and setup. | Existing Git checkout. | Start and health check from clean Windows setup and build frontend. | Present. Lock and clean installation still need proof. |

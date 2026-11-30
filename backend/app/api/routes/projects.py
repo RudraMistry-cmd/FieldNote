@@ -9,10 +9,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.models.projects import (
     Project, ProjectAttachConversation, ProjectConversion, ProjectConversionRequest,
     ProjectCreate, ProjectDetail, ProjectFinding, ProjectFindingCreate, ProjectInstructions,
-    ProjectLinkResearch, ProjectMemory, ProjectMemoryCreate, ProjectNote, ProjectNoteCreate,
+    ProjectLinkResearch, ProjectMemory, ProjectMemoryCorrection, ProjectMemoryCreate, ProjectNote, ProjectNoteCreate,
     ProjectPatch, ProjectPinSource, ProjectSource,
 )
 from app.services.projects import ProjectInvalidLink, ProjectNotFound, ProjectService
+from app.services.context import SummaryConflict
 
 T = TypeVar("T")
 
@@ -32,6 +33,8 @@ def project_router(default_service: ProjectService) -> APIRouter:
             raise HTTPException(404, "Project not found.") from None
         except ProjectInvalidLink as error:
             raise HTTPException(422, str(error)) from None
+        except SummaryConflict:
+            raise HTTPException(409, "Memory changed. Reload before editing.") from None
 
     @router.post("", status_code=201)
     def create(body: ProjectCreate, service: ProjectService = dependency) -> Project:
@@ -109,6 +112,11 @@ def project_router(default_service: ProjectService) -> APIRouter:
     @router.delete("/{project_id}/memory/{memory_id}", status_code=204)
     def delete_memory(project_id: UUID, memory_id: UUID, service: ProjectService = dependency) -> None:
         return existing(lambda: service.delete_memory(project_id, memory_id))
+
+    @router.patch("/{project_id}/memory/{memory_id}")
+    def correct_memory(project_id: UUID, memory_id: UUID, body: ProjectMemoryCorrection,
+                       service: ProjectService = dependency) -> ProjectMemory:
+        return existing(lambda: service.correct_memory(project_id, memory_id, body))
 
     @router.post("/{project_id}/convert", status_code=201)
     def convert(project_id: UUID, body: ProjectConversionRequest, service: ProjectService = dependency) -> ProjectConversion:

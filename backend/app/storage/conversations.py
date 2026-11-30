@@ -40,8 +40,15 @@ CREATE TABLE IF NOT EXISTS conversation_subjects (
     origin_message_id TEXT NOT NULL REFERENCES conversation_messages(id),
     PRIMARY KEY (conversation_id, position)
 );
+CREATE TABLE IF NOT EXISTS conversation_summaries (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY (conversation_id, revision)
+);
 INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (3, CURRENT_TIMESTAMP);
 INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (7, CURRENT_TIMESTAMP);
+INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (8, CURRENT_TIMESTAMP);
 """
 
 

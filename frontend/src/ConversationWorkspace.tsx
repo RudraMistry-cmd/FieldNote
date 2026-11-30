@@ -3,6 +3,7 @@ import type { FormEvent } from "react"
 import { conversationRequest } from "./conversations"
 import type { Conversation, ConversationDetail, Message } from "./conversations"
 import { Button, Dialog } from "./ui"
+import { ContextContents, ConversationMemory } from "./ConversationMemory"
 import "./conversations.css"
 
 const Markdown = lazy(() => import("react-markdown"))
@@ -36,6 +37,10 @@ function AssistantReply({ message, repeat }: { message: Message; repeat?: (reuse
     {urls.size ? <details><summary>Sources ({urls.size})</summary><ul>
       {[...urls].map((url) => <li key={url}><a href={url} target="_blank" rel="noopener noreferrer">{url}</a></li>)}
     </ul></details> : null}
+    {message.context_used ? <details>
+      <summary>Context used for planning</summary>
+      <ContextContents context={message.context_used} />
+    </details> : null}
     {repeat && !pending(message) ? <div className="conversation-actions">
       <Button onClick={() => repeat(false)}>Research again</Button>
       {urls.size ? <Button onClick={() => repeat(true)}>Reuse verified evidence</Button> : null}
@@ -57,6 +62,8 @@ export function ConversationWorkspace({ openSettings }: { openSettings: () => vo
   const [action, setAction] = useState<"rename" | "delete" | null>(null)
   const [title, setTitle] = useState("")
   const [invalid, setInvalid] = useState(false)
+  const [memoryOpen, setMemoryOpen] = useState(false)
+  const [useMemory, setUseMemory] = useState(true)
   const questionId = useId()
   const draftInput = useRef<HTMLTextAreaElement>(null)
   const active = detail?.id === selected ? detail : null
@@ -94,6 +101,8 @@ export function ConversationWorkspace({ openSettings }: { openSettings: () => vo
     setDraft("")
     setInvalid(false)
     setError("")
+    setMemoryOpen(false)
+    setUseMemory(true)
     if (id) localStorage.setItem(selectionKey, id)
     else localStorage.removeItem(selectionKey)
   }
@@ -124,7 +133,7 @@ export function ConversationWorkspace({ openSettings }: { openSettings: () => vo
       const conversation = active ?? await create()
       if (!active) setDraft(text)
       const next = await conversationRequest<ConversationDetail>(`/${conversation.id}/messages`, {
-        method: "POST", body: JSON.stringify({ text, reuse_verified: reuse }),
+        method: "POST", body: JSON.stringify({ text, reuse_verified: reuse, use_memory: useMemory }),
       })
       setDetail(next)
       setDraft("")
@@ -171,8 +180,11 @@ export function ConversationWorkspace({ openSettings }: { openSettings: () => vo
           <Button disabled={busy} onClick={() => { setTitle(active.title); setAction("rename") }}>Rename</Button>
           <Button disabled={busy} onClick={() => update(active.archived ? "restore" : "archive")}>{active.archived ? "Restore" : "Archive"}</Button>
           <Button disabled={busy} onClick={() => setAction("delete")}>Delete</Button>
+          <Button aria-expanded={memoryOpen} onClick={() => setMemoryOpen((open) => !open)}>Memory</Button>
         </div> : null}
       </header>
+      {active && memoryOpen ? <ConversationMemory key={active.id} id={active.id} question={draft}
+        enabled={useMemory} close={() => setMemoryOpen(false)} /> : null}
       <div aria-live="polite">{error ? <p className="model-error">{error} <Button onClick={() => { setError(""); setRefresh((value) => value + 1) }}>Retry connection</Button></p> : null}</div>
       {selected && !active && !error ? <p role="status">Loading conversation…</p> : null}
       {active?.messages.length ? <ol className="conversation-messages">
@@ -192,6 +204,8 @@ export function ConversationWorkspace({ openSettings }: { openSettings: () => vo
             aria-describedby={invalid ? `${questionId}-error` : undefined}
             onChange={(event) => { setDraft(event.target.value); setInvalid(false) }} />
           {invalid ? <p id={`${questionId}-error`} className="model-error">Enter a research question.</p> : null}
+          {active?.messages.length ? <label className="context-check"><input type="checkbox" checked={useMemory}
+            onChange={(event) => setUseMemory(event.target.checked)} /> Use saved context for this question</label> : null}
           <div className="conversation-actions">
             <Button variant="primary" type="submit" disabled={busy || researching || (!!selected && !active)}>Send question</Button>
             <Button onClick={openSettings}>Model settings</Button>

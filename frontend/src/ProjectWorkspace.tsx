@@ -5,6 +5,7 @@ import type { Project, ProjectDetail } from "./projects"
 import { conversationRequest } from "./conversations"
 import type { Conversation } from "./conversations"
 import { Button } from "./ui"
+import { ProjectMemory } from "./ProjectMemory"
 import "./projects.css"
 
 type Tab = "overview" | "conversations" | "sources" | "findings" | "notes" | "memory"
@@ -22,6 +23,7 @@ export function ProjectWorkspace({ onBack }: { onBack: () => void }) {
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [convertId, setConvertId] = useState("")
   const [projectQuestion, setProjectQuestion] = useState("")
+  const [useProjectMemory, setUseProjectMemory] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
@@ -74,7 +76,9 @@ export function ProjectWorkspace({ onBack }: { onBack: () => void }) {
     if (!detail || !projectQuestion.trim()) return
     await action(async () => {
       const conversation = await conversationRequest<Conversation>("", { method: "POST", body: JSON.stringify({ title: `${detail.title} conversation` }) })
-      await conversationRequest(`/${conversation.id}/messages`, { method: "POST", body: JSON.stringify({ text: projectQuestion.trim(), project_id: detail.id }) })
+      await conversationRequest(`/${conversation.id}/messages`, { method: "POST", body: JSON.stringify({
+        text: projectQuestion.trim(), project_id: detail.id, use_memory: useProjectMemory,
+      }) })
       setProjectQuestion("")
     }, "Project conversation started.")
   }
@@ -120,7 +124,9 @@ export function ProjectWorkspace({ onBack }: { onBack: () => void }) {
           {tab === "sources" ? <section className="project-section"><h3><BookOpen aria-hidden="true" size={18} /> Pinned sources</h3>{detail.sources.length ? <ul className="project-artifact-list">{detail.sources.map((item) => <li key={item.id}><a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a><small>{item.domain}</small>{item.excerpt ? <blockquote>{item.excerpt}</blockquote> : null}</li>)}</ul> : <p className="project-empty">No pinned sources yet. Pin evidence from a linked research result.</p>}</section> : null}
           {tab === "findings" ? <section className="project-section"><h3><FileText aria-hidden="true" size={18} /> Saved findings</h3>{detail.findings.length ? <ul className="project-artifact-list">{detail.findings.map((item) => <li key={item.id}><strong>{item.claim}</strong><span className={`evidence-badge evidence-${item.status}`}>{item.status}</span><small>{item.provenance}</small></li>)}</ul> : <p className="project-empty">No saved findings yet.</p>}</section> : null}
           {tab === "notes" ? <section className="project-section"><h3>Project notes</h3><form className="project-note-form" onSubmit={(event) => { event.preventDefault(); void addNote() }}><label htmlFor={noteId}>New note<textarea id={noteId} rows={4} maxLength={20000} value={noteText} onChange={(event) => setNoteText(event.target.value)} placeholder="Capture a user-authored note…" /></label><Button type="submit" variant="primary" disabled={busy || !noteText.trim()}><Plus aria-hidden="true" size={16} /> Add note</Button></form>{detail.notes.length ? <ul className="project-artifact-list">{detail.notes.map((item) => <li key={item.id}><strong>{item.title}</strong><p>{item.text}</p><small>User-authored · updated {new Date(item.updated_at).toLocaleString()}</small></li>)}</ul> : <p className="project-empty">No notes yet.</p>}</section> : null}
-          {tab === "memory" ? <section className="project-section"><h3>Project memory inspection</h3><p>Memory is intentionally inspectable and provenance-labeled. Nothing becomes verified evidence automatically.</p>{detail.memory.length ? <ul className="project-artifact-list">{detail.memory.map((item) => <li key={item.id}><strong>{item.kind}</strong><p>{item.text}</p><small>{item.provenance}</small></li>)}</ul> : <p className="project-empty">No project memory records yet.</p>}</section> : null}
+          {tab === "conversations" ? <label className="project-memory-check"><input type="checkbox" checked={useProjectMemory}
+            onChange={(event) => setUseProjectMemory(event.target.checked)} /> Use saved project context for new research</label> : null}
+          {tab === "memory" ? <ProjectMemory key={detail.id} project={detail} busy={busy} run={action} /> : null}
         </>}
         {confirmDelete && detail ? <div className="project-confirm" role="alertdialog" aria-modal="true" aria-labelledby="delete-project-heading"><h3 id="delete-project-heading">Delete this project?</h3><p>Project memory, notes, pins, findings, and links will be removed. Research runs remain in global history.</p><div><Button variant="primary" onClick={() => void deleteProject()} disabled={busy}>Delete project</Button><Button onClick={() => setConfirmDelete(false)}>Cancel</Button></div></div> : null}
       </main>

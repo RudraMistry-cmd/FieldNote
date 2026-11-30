@@ -356,12 +356,14 @@ class ResearchJobWorker:
     """Single local coordinator that drains durable queued jobs after startup."""
 
     def __init__(self, service: ResearchJobService, *, poll_seconds: float = 0.25,
-                 advance_workflows: Callable[[], None] | None = None) -> None:
+                 advance_workflows: Callable[[], None] | None = None,
+                 advance_monitors: Callable[[], None] | None = None) -> None:
         self._service = service
         self._poll_seconds = max(0.05, poll_seconds)
         self._stop = Event()
         self._thread: Thread | None = None
         self._advance_workflows = advance_workflows
+        self._advance_monitors = advance_monitors
 
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():
@@ -384,6 +386,11 @@ class ResearchJobWorker:
                     self._advance_workflows()
                 except Exception as error:
                     _log_failure("Workflow coordinator", error, code=_classify(error)[0], stage="workflow")
+            if self._advance_monitors and not self._stop.is_set():
+                try:
+                    self._advance_monitors()
+                except Exception as error:
+                    _log_failure("Monitor coordinator", error, code=_classify(error)[0], stage="monitor")
             try:
                 queued = self._service.list_queued_jobs(limit=16)
                 for job in queued:

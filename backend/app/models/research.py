@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from app.models.findings import Finding
 from app.models.evidence import EvidenceReport
 from app.models.source import Source
+from app.models.context import ConversationContext
 from app.models.synthesis import SynthesisRecord
 from app.subjects import ResearchSubject
 
@@ -47,8 +48,10 @@ class ResearchRequest(BaseModel):
     question: str = Field(min_length=1)
     original_question: str | None = Field(default=None, max_length=2000)
     subject: ResearchSubject | None = None
+    context: ConversationContext | None = None
     project_id: UUID | None = None
     workflow: WorkflowResearchScope | None = None
+    monitor_id: UUID | None = None
     prior_user_questions: tuple[
         Annotated[str, StringConstraints(min_length=1, max_length=500)], ...
     ] = Field(default=(), max_length=4)

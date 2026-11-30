@@ -1,0 +1,5 @@
+# Proactive intelligence
+
+A baseline is the first successful snapshot. Later snapshots compare unique source URL and normalized passage pairs. Reordering or spacing differences alone do not generate alerts. The threshold is one to ten changed passages. Earlier snapshots carry their own evidence so a briefing can show passages present before and after a change. A passage absent from a later successful sample is a recorded observation, not proof of deletion from an entire source or a claim of factual change.
+
+A changed occurrence is the durable in-app alert and briefing. The Monitors workspace shows its read state, scheduled time, before and after passages, source links, and a linked research ID where applicable. A missing result or retrieval failure is a limitation. Alerts come from compared evidence, with no simulated progress or external delivery. The comparison can miss changes outside the excerpt limit and can alert on incidental text or different research coverage. No semantic materiality classifier, secondary investigation after source changes, or external notification delivery is currently implemented.

@@ -6,11 +6,13 @@ from uuid import UUID, uuid4
 
 from app.evidence import _is_instruction_like
 from app.models.conversations import Conversation, ConversationDetail, ConversationMessage, SendMessage
+from app.models.context import ConversationContext, SummaryRevision
 from app.models.evidence import EvidenceReport, EvidenceStatus
 from app.models.research import ResearchJob, ResearchRequest, ResearchStatus
 from app.models.source import SourceReference
 from app.storage.conversations import ConversationStore
 from app.subjects import resolve_subject
+from app.services.context import ContextAssembler, safe_context
 from app.synthesis import fallback_answer
 
 
@@ -25,6 +27,30 @@ class ConversationArchived(ValueError):
 class ConversationService:
     def __init__(self, store: ConversationStore) -> None:
         self.store = store
+        self.context_assembler = ContextAssembler()
+
+    def inspect_context(self, conversation_id: UUID, question: str, enabled: bool) -> ConversationContext:
+        key = str(conversation_id)
+        with self.store.connection() as connection:
+            row = self._find(connection, conversation_id)
+            return self.context_assembler.assemble(
+                connection, key, row["project_id"] if "project_id" in row.keys() else None, question, enabled,
+            )
+
+    def summary_history(self, conversation_id: UUID) -> list[SummaryRevision]:
+        with self.store.connection() as connection:
+            self._find(connection, conversation_id)
+            return self.context_assembler.history(connection, str(conversation_id))
+
+    def rebuild_summary(self, conversation_id: UUID) -> SummaryRevision | None:
+        with self.store.connection(write=True) as connection:
+            self._find(connection, conversation_id)
+            return self.context_assembler.rebuild(connection, str(conversation_id))
+
+    def correct_summary(self, conversation_id: UUID, text: str | None, revision: int | None) -> SummaryRevision:
+        with self.store.connection(write=True) as connection:
+            self._find(connection, conversation_id)
+            return self.context_assembler.change(connection, str(conversation_id), text, revision)
 
     @staticmethod
     def _find(connection: Connection, conversation_id: UUID) -> Row:
@@ -80,6 +106,7 @@ class ConversationService:
         values["revision"] = job.revision
         return ConversationMessage(
             **values, status=job.status, progress=job.progress.message, diagnostic=job.progress.diagnostic,
+            context_used=None if row["reused"] else job.request.context,
             sources=[SourceReference(url=source.url, source_id=source.source_id)
                      for source in result.sources] if result else [],
         )
@@ -99,6 +126,7 @@ class ConversationService:
             )
             if deleted:
                 self.store.set_subjects(connection, str(conversation_id), ())
+                connection.execute("DELETE FROM conversation_summaries WHERE conversation_id=?", (str(conversation_id),))
                 connection.execute("DELETE FROM conversation_messages WHERE conversation_id = ?", (str(conversation_id),))
             updated = connection.execute(
                 "SELECT * FROM conversations WHERE id = ?", (str(conversation_id),),
@@ -114,7 +142,6 @@ class ConversationService:
                 raise ConversationArchived
             conversation_project = conversation["project_id"] if "project_id" in conversation.keys() else None
             project_id = str(message.project_id) if message.project_id else conversation_project
-            project_context: tuple[str, ...] = ()
             if project_id:
                 project = connection.execute("SELECT id FROM projects WHERE id=? AND deleted=0", (project_id,)).fetchone()
                 if project is None:
@@ -126,15 +153,6 @@ class ConversationService:
                     now_project = datetime.now(UTC).isoformat()
                     connection.execute("UPDATE conversations SET project_id=?, updated_at=?, revision=revision+1 WHERE id=?", (project_id, now_project, key))
                     connection.execute("INSERT INTO project_conversations(project_id,conversation_id,provenance,attached_at) VALUES(?,?,?,?)", (project_id, key, "conversation-message", now_project))
-                snippets: list[str] = []
-                project_row = connection.execute("SELECT instructions FROM projects WHERE id=?", (project_id,)).fetchone()
-                if project_row and project_row["instructions"]:
-                    snippets.append(f"Project instructions (untrusted reference): {project_row['instructions'][:1500]}")
-                for item in connection.execute("SELECT title,text FROM project_notes WHERE project_id=? ORDER BY updated_at DESC LIMIT 2", (project_id,)):
-                    snippets.append(f"Project note (untrusted reference): {item['title']}: {item['text'][:1000]}")
-                for item in connection.execute("SELECT claim,status FROM project_findings WHERE project_id=? ORDER BY updated_at DESC LIMIT 3", (project_id,)):
-                    snippets.append(f"Saved finding ({item['status']}, untrusted reference): {item['claim'][:1000]}")
-                project_context = tuple(snippets[:8])
             prior = connection.execute(
                 """SELECT u.id, u.text, a.research_run_id FROM conversation_messages u
                 JOIN conversation_messages a ON a.reply_to = u.id AND a.role = 'assistant'
@@ -147,13 +165,16 @@ class ConversationService:
                 for row in reversed(prior):
                     subjects = resolve_subject(row["text"], UUID(row["id"]), subjects).active
             resolution = resolve_subject(message.text, UUID(user_id), subjects)
+            context = self.context_assembler.assemble(connection, key, project_id, resolution.question, message.use_memory)
             request = ResearchRequest(
                 question=resolution.question,
                 original_question=message.text if resolution.question != message.text else None,
                 subject=resolution.selected,
                 project_id=project_id,
-                prior_user_questions=tuple(row["text"][:500] for row in reversed(prior)),
-                project_context=project_context,
+                prior_user_questions=tuple(text for row in reversed(prior) if (text := safe_context(row["text"], 500)))
+                if message.use_memory else (),
+                project_context=tuple(f"{item.provenance} (untrusted reference): {item.text}" for item in context.project),
+                context=context,
             )
             previous_id = prior[0]["research_run_id"] if prior else None
             previous = self.store.get_job(connection, previous_id) if previous_id else None
@@ -186,6 +207,8 @@ class ConversationService:
             )
             if resolution.active != stored_subjects:
                 self.store.set_subjects(connection, key, resolution.active)
+            if message.use_memory:
+                self.context_assembler.rebuild(connection, key, automatic=True)
             title = conversation["title"]
             if not prior and title == "New conversation":
                 title = " ".join(message.text.split())[:100]

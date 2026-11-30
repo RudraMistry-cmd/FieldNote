@@ -53,3 +53,5 @@
 @media (max-width: 900px) { .project-layout { grid-template-columns: 1fr; } .project-index { border-bottom: 1px solid var(--line); padding-bottom: var(--s4); } .project-index ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 620px) { .project-workspace { padding: var(--s4); } .project-header, .project-panels { display: grid; grid-template-columns: 1fr; } .project-header-actions { justify-content: start; } .project-stats { grid-template-columns: repeat(2, 1fr); } .project-index ul { grid-template-columns: 1fr; } .project-tabs { overflow-x: auto; flex-wrap: nowrap; } .project-tabs .button { flex: 0 0 auto; } }
 @media (prefers-reduced-motion: reduce) { .project-workspace *, .project-workspace *::before, .project-workspace *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; } }
+.project-memory-check { display: inline-flex; gap: .5rem; align-items: center; margin-block: 1rem; }
+.project-memory-check input { accent-color: var(--accent); }

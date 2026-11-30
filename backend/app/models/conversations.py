@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.models.research import ResearchDiagnostic, ResearchStatus
+from app.models.context import ConversationContext
 from app.models.source import SourceReference
 from app.subjects import ResearchSubject
 
@@ -31,6 +32,7 @@ class SendMessage(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: MessageText
     reuse_verified: bool = False
+    use_memory: bool = True
     project_id: UUID | None = None
 
 
@@ -58,6 +60,7 @@ class ConversationMessage(BaseModel):
     diagnostic: ResearchDiagnostic | None = None
     sources: list[SourceReference] = Field(default_factory=list)
     reused: bool = False
+    context_used: ConversationContext | None = None
 
 
 class ConversationDetail(Conversation):

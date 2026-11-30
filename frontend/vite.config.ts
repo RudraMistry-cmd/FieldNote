@@ -9,7 +9,7 @@ export default defineConfig(({ mode }) => {
     rewrite: (path: string) => path.replace(/^\/api/, ""),
   }
   const proxy: Record<string, ProxyOptions> = {
-    "^/api/(?:health$|research(?:/|$)|v1/(?:conversations|projects|graph|analysis|workflows)(?:[/?]|$))": backend,
+    "^/api/(?:health$|research(?:/|$)|v1/(?:conversations|projects|graph|analysis|workflows|monitors)(?:[/?]|$))": backend,
     "^/api/settings/model(?:/|$)": {
       ...backend,
       bypass: (request) => {

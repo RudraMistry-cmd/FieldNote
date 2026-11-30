@@ -304,6 +304,11 @@ class ConfiguredResearchRunner:
         started = monotonic()
         try:
             settings = load_model_settings()
+            if request.monitor_id and settings.model_provider != "ollama":
+                return _failed("Recurring topic research requires a locally configured Ollama model.",
+                               diagnostic=ResearchDiagnostic(code="monitor_local_model_required", stage="configuration"))
+            if request.monitor_id:
+                settings = settings.model_copy(update={"search_provider": "duckduckgo", "tavily_api_key": None})
             if settings.model_provider is None:
                 return _failed("Choose a research model in Fieldnote Settings before starting a job.",
                                diagnostic=ResearchDiagnostic(code="provider_configuration", stage="configuration"))
@@ -328,7 +333,7 @@ class ConfiguredResearchRunner:
             return _failed("Select a supported search provider in the backend settings.",
                            diagnostic=ResearchDiagnostic(code="search_configuration", stage="configuration"))
 
-        allocation = request.workflow.budget_units if request.workflow else None
+        allocation = request.workflow.budget_units if request.workflow else (2 if request.monitor_id else None)
         try:
             collection = collect_research(
                 request, model, search, WebpageFetcher().fetch,
@@ -337,7 +342,7 @@ class ConfiguredResearchRunner:
                     max_searches=min(settings.research_max_searches, allocation) if allocation else settings.research_max_searches,
                     max_follow_up_searches=0 if allocation else settings.research_max_follow_up_searches,
                     max_page_fetches=min(settings.research_max_page_fetches, allocation) if allocation else settings.research_max_page_fetches,
-                    retry_attempts=settings.research_retry_attempts,
+                    retry_attempts=0 if request.monitor_id else settings.research_retry_attempts,
                 ),
                 progress=progress,
             )

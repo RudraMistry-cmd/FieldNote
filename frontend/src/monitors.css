@@ -1,0 +1,16 @@
+.monitor-workspace {
+  max-width: 60rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 4vw, 3rem);
+  overflow-wrap: anywhere;
+}
+.monitor-workspace h1 { font-size: clamp(1.8rem, 4vw, 3.2rem); }
+.monitor-form { max-width: 34rem; margin-block: 1rem 2rem; }
+.monitor-form p { margin: 0; color: var(--muted); }
+.monitor-list { margin-block: 1rem; }
+.monitor-list [aria-pressed="true"] { background: var(--accent-soft); }
+.monitor-excerpts h3 { font: inherit; font-weight: 700; }
+.monitor-excerpts ul { padding-inline-start: 1rem; }
+.monitor-excerpts blockquote { margin: .5rem 0; }
+.monitor-excerpts a { color: var(--accent); text-decoration: underline; }
+.monitor-job { color: var(--muted); }

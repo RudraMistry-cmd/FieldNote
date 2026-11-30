@@ -13,10 +13,12 @@ from app.models.projects import (
     Project, ProjectAttachConversation, ProjectContext, ProjectConversion,
     ProjectConversionRequest, ProjectConversationLink, ProjectCreate, ProjectDetail,
     ProjectFinding, ProjectFindingCreate, ProjectInstructions, ProjectLinkResearch,
-    ProjectMemory, ProjectMemoryCreate, ProjectNote, ProjectNoteCreate, ProjectPatch,
+    ProjectMemory, ProjectMemoryCorrection, ProjectMemoryCreate, ProjectNote, ProjectNoteCreate, ProjectPatch,
     ProjectResearchLink, ProjectSource,
 )
 from app.models.research import ResearchJob
+from app.services.context import SummaryConflict, contains_credential
+from app.models.monitors import MonitorCheck
 from app.storage.projects import ProjectStore
 from app.storage.analysis import AnalysisStore
 from app.storage.graph import GraphStore
@@ -126,9 +128,25 @@ class ProjectService:
             return self._project(connection, self._find(connection, project_id))
 
     def delete(self, project_id: UUID) -> None:
+        monitor_jobs = []
         with self.store.connection(write=True) as connection:
             self._find(connection, project_id)
             connection.execute("UPDATE projects SET deleted=1, archived=1, revision=revision+1, updated_at=? WHERE id=?", (datetime.now(UTC).isoformat(), str(project_id)))
+            connection.execute("DELETE FROM project_memory WHERE project_id=?", (str(project_id),))
+            if connection.execute("SELECT 1 FROM sqlite_master WHERE name='monitors'").fetchone():
+                checks = connection.execute("""SELECT c.payload FROM monitor_checks c JOIN monitors m ON m.id=c.monitor_id
+                    WHERE m.project_id=? AND c.status IN ('queued','running')""", (str(project_id),))
+                monitor_jobs = [key for row in checks if (key := MonitorCheck.model_validate_json(row[0]).job_id)]
+                connection.execute("DELETE FROM monitors WHERE project_id=?", (str(project_id),))
+        if monitor_jobs:
+            from app.services.research_jobs import ResearchJobNotFoundError, ResearchJobService
+
+            jobs = ResearchJobService(store=self.store.jobs)
+            for job in monitor_jobs:
+                try:
+                    jobs.cancel_job(job)
+                except ResearchJobNotFoundError:
+                    pass
         self._workflows.delete_project(project_id)
         self._graph.delete_project(project_id)
         self._analysis.delete_project(project_id)
@@ -211,6 +229,8 @@ class ProjectService:
             self._find(connection, project_id); connection.execute("DELETE FROM project_notes WHERE project_id=? AND id=?", (str(project_id), str(note_id)))
 
     def save_memory(self, project_id: UUID, body: ProjectMemoryCreate) -> ProjectMemory:
+        if contains_credential(body.text) or contains_credential(body.provenance):
+            raise ProjectInvalidLink("Remove credentials before saving project memory.")
         with self.store.connection(write=True) as connection:
             self._find(connection, project_id); now = datetime.now(UTC).isoformat(); memory_id = uuid4()
             connection.execute("INSERT INTO project_memory(id,project_id,kind,text,provenance,created_at,updated_at) VALUES(?,?,?,?,?,?,?)", (str(memory_id), str(project_id), body.kind, body.text, body.provenance, now, now))
@@ -219,6 +239,23 @@ class ProjectService:
     def delete_memory(self, project_id: UUID, memory_id: UUID) -> None:
         with self.store.connection(write=True) as connection:
             self._find(connection, project_id); connection.execute("DELETE FROM project_memory WHERE project_id=? AND id=?", (str(project_id), str(memory_id)))
+
+    def correct_memory(self, project_id: UUID, memory_id: UUID, body: ProjectMemoryCorrection) -> ProjectMemory:
+        if contains_credential(body.text):
+            raise ProjectInvalidLink("Remove credentials before saving project memory.")
+        with self.store.connection(write=True) as connection:
+            self._find(connection, project_id)
+            params = (str(project_id), str(memory_id))
+            query = "SELECT * FROM project_memory WHERE project_id=? AND id=?"
+            row = connection.execute(query, params).fetchone()
+            if row is None:
+                raise ProjectNotFound
+            current = ProjectMemory.model_validate(dict(row))
+            if current.updated_at != body.updated_at:
+                raise SummaryConflict
+            connection.execute("""UPDATE project_memory SET text=?, provenance='user correction', updated_at=?
+                                  WHERE project_id=? AND id=?""", (body.text, datetime.now(UTC).isoformat(), *params))
+            return ProjectMemory.model_validate(dict(connection.execute(query, params).fetchone()))
 
     def context(self, project_id: UUID) -> ProjectContext:
         with self.store.connection() as connection:

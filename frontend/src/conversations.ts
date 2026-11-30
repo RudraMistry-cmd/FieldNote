@@ -16,9 +16,14 @@ export type Message = {
   research_run_id: string | null
   sources: { url: string; source_id: string | null }[]
   reused: boolean
+  context_used?: PlanningContext | null
 }
 
 export type ConversationDetail = Conversation & { messages: Message[] }
+export type ContextItem = { id: string; kind: string; text: string; provenance: string; source_urls: string[];
+  recorded_at: string | null; status: string | null; run_id: string | null }
+export type PlanningContext = { recent: ContextItem[]; project: ContextItem[]; evidence: ContextItem[]; summary: ContextItem | null }
+export type SummaryRevision = { revision: number; items: ContextItem[]; mode: "generated" | "corrected" | "deleted"; created_at: string }
 
 const base = (import.meta.env.VITE_RESEARCH_API_URL ?? "").replace(/\/+$/, "") || "/api"
 

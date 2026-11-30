@@ -7,6 +7,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 
 from app.models.conversations import Conversation, ConversationDetail, ConversationTitle, CreateConversation, SendMessage
+from app.models.context import ContextPreview, ConversationContext, SummaryCorrection, SummaryRevision
+from app.services.context import SummaryConflict
 from app.services.conversations import ConversationArchived, ConversationNotFound, ConversationService
 
 T = TypeVar("T")
@@ -42,6 +44,8 @@ def conversation_router(default_service: ConversationService) -> APIRouter:
             raise HTTPException(404, "Conversation not found.") from None
         except ConversationArchived:
             raise HTTPException(409, "Restore this conversation before sending a message.") from None
+        except SummaryConflict:
+            raise HTTPException(409, "The summary changed. Reload it before editing.") from None
 
     @router.post("", status_code=201)
     def create(body: CreateConversation, service: ConversationService = service_dependency) -> Conversation:
@@ -75,6 +79,30 @@ def conversation_router(default_service: ConversationService) -> APIRouter:
     @router.post("/{conversation_id}/archive")
     def archive(conversation_id: UUID, service: ConversationService = service_dependency) -> Conversation:
         return existing(lambda: service.update(conversation_id, archived=True))
+
+    @router.post("/{conversation_id}/context")
+    def preview(conversation_id: UUID, body: ContextPreview, service: ConversationService = service_dependency) -> ConversationContext:
+        return existing(lambda: service.inspect_context(conversation_id, body.question, body.use_memory))
+
+    @router.get("/{conversation_id}/summaries")
+    def summaries(conversation_id: UUID, service: ConversationService = service_dependency) -> list[SummaryRevision]:
+        return existing(lambda: service.summary_history(conversation_id))
+
+    @router.post("/{conversation_id}/summaries/rebuild")
+    def rebuild(conversation_id: UUID, service: ConversationService = service_dependency) -> SummaryRevision | None:
+        return existing(lambda: service.rebuild_summary(conversation_id))
+
+    @router.patch("/{conversation_id}/summary")
+    def correct(conversation_id: UUID, body: SummaryCorrection, service: ConversationService = service_dependency) -> SummaryRevision:
+        try:
+            return existing(lambda: service.correct_summary(conversation_id, body.text, body.revision))
+        except ValueError:
+            raise HTTPException(422, "This correction cannot be retained as context.") from None
+
+    @router.delete("/{conversation_id}/summary")
+    def clear_summary(conversation_id: UUID, revision: Annotated[int, Query(ge=1)],
+                      service: ConversationService = service_dependency) -> SummaryRevision:
+        return existing(lambda: service.correct_summary(conversation_id, None, revision))
 
     @router.post("/{conversation_id}/restore")
     def restore(conversation_id: UUID, service: ConversationService = service_dependency) -> Conversation:

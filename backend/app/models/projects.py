@@ -92,6 +92,12 @@ class ProjectMemory(ProjectMemoryCreate):
     updated_at: datetime
 
 
+class ProjectMemoryCorrection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: ProjectText
+    updated_at: datetime
+
+
 class ProjectSource(BaseModel):
     id: UUID
     project_id: UUID
