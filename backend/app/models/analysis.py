@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.models.graph import ClaimRevision, EvidenceEdge
+
 
 class AnalysisKind(StrEnum):
     COMPARISON = "comparison"
@@ -26,6 +28,20 @@ class AnalysisRequest(BaseModel):
     question: str | None = Field(default=None, max_length=1000)
 
 
+class PinnedAnalysisClaim(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    revision: ClaimRevision
+    evidence: tuple[EvidenceEdge, ...] = ()
+
+
+class AnalysisInputs(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    request: AnalysisRequest
+    claims: tuple[PinnedAnalysisClaim, ...] = ()
+
+
 class AnalysisRecipe(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: UUID
@@ -35,6 +51,7 @@ class AnalysisRecipe(BaseModel):
     input_revision_ids: list[UUID] = Field(default_factory=list)
     input_checksum: str
     calculation_version: str = "1"
+    inputs: AnalysisInputs | None = None
 
 
 class AnalysisResult(BaseModel):

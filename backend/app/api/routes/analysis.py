@@ -11,7 +11,11 @@ def analysis_router(service: AnalysisService | None = None) -> APIRouter:
     router = APIRouter(prefix="/v1/analysis", tags=["analysis"])
 
     @router.post("", status_code=201)
-    def create(body: AnalysisRequest): return service.create(body)
+    def create(body: AnalysisRequest):
+        try:
+            return service.create(body)
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from None
 
     @router.get("")
     def list_results(project_id: UUID | None = None): return service.store.list(project_id)
