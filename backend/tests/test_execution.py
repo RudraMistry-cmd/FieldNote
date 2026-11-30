@@ -346,7 +346,7 @@ def test_runner_fallback_excludes_prompt_injection_and_keeps_verified_evidence(m
     )
     assert multi_part.status is ResearchStatus.PARTIAL
     assert multi_part.synthesis.citations == result.synthesis.citations
-    assert "other research questions remains unverified" in multi_part.error
+    assert "Unanswered research facet: how are signature keys rotated." in multi_part.error
     model.tasks.pop()
 
     # The same safe answer remains useful with incomplete retrieval.

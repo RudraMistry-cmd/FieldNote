@@ -457,9 +457,6 @@ class ConfiguredResearchRunner:
         details.extend(packet.limitations)
         if len(outcome.record.claim_ids) < len(packet.claims) and outcome.record.claim_ids:
             details.append("Some verified claims were omitted from the answer and remain available in the evidence report.")
-        if len(collection.plan.tasks) > 1 and len(outcome.record.claim_ids) == 1:
-            details.append("Only one verified claim was retained for a multi-part investigation. "
-                           "Coverage of the other research questions remains unverified.")
         for facet in coverage:
             if facet.status != "supported":
                 details.append(f"{facet.status.capitalize()} research facet: {facet.label}.")
