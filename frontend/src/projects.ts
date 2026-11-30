@@ -26,18 +26,12 @@ export type ProjectDetail = Project & {
   conversions: { id: string; project_id: string; conversation_id: string; selected: Record<string, unknown>; created_at: string }[]
 }
 
-const base = (import.meta.env.VITE_RESEARCH_API_URL ?? "").replace(/\/+$/, "") || "/api"
-
 export async function projectRequest<T>(path = "", options: RequestInit = {}): Promise<T> {
-  const timeout = AbortSignal.timeout(12_000)
-  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
-  let response: Response
   try {
-    response = await fetch(`${base}/v1/projects${path}`, { ...options, signal, cache: "no-store", headers: options.body ? { "Content-Type": "application/json" } : undefined })
-  } catch {
-    throw new Error(timeout.aborted ? "The project request timed out." : "Cannot reach the project API.")
+    return await apiJson<T>(`/v1/projects${path}`, options)
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) throw new Error("This project is no longer available.")
+    throw error
   }
-  if (response.status === 404) throw new Error("This project is no longer available.")
-  if (!response.ok) throw new Error(`The project API returned HTTP ${response.status}.`)
-  return response.status === 204 ? undefined as T : await response.json() as T
 }
+import { ApiError, apiJson } from "./api"

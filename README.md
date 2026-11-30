@@ -122,7 +122,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 With the backend virtual environment active, from the `backend` directory:
 
 ```powershell
-uvicorn app.main:app --reload
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 The API is available at <http://127.0.0.1:8000>. Verify the health endpoint:

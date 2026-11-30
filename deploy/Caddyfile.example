@@ -1,0 +1,31 @@
+api.example.org {
+	header {
+		Cache-Control "no-store"
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+	}
+
+	request_body {
+		max_size 64KB
+	}
+
+	@public method OPTIONS
+	handle @public {
+		reverse_proxy 127.0.0.1:8101
+	}
+	handle /health {
+		reverse_proxy 127.0.0.1:8101
+	}
+	@alice header X-Fieldnote-Workspace alice
+	handle @alice {
+		reverse_proxy 127.0.0.1:8101
+	}
+	@bob header X-Fieldnote-Workspace bob
+	handle @bob {
+		reverse_proxy 127.0.0.1:8102
+	}
+	handle {
+		header Content-Type application/json
+		respond "{\"detail\":\"Enter a valid workspace name and access key.\"}" 401
+	}
+}

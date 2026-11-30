@@ -9,6 +9,8 @@ from time import monotonic
 
 from pydantic import HttpUrl, ValidationError
 
+from app.core.config import Settings
+
 from app.core.model_preferences import load_model_settings
 from app.adaptive import generate_follow_up_queries
 from app.corpus import ResearchCorpus
@@ -295,6 +297,9 @@ def _failed(
 class ConfiguredResearchRunner:
     """Collect source evidence using the current backend settings."""
 
+    def __init__(self, settings: Settings | None = None) -> None:
+        self._settings = settings
+
     def run(self, request: ResearchRequest) -> ResearchResult:
         return self.run_with_progress(request)
 
@@ -303,7 +308,7 @@ class ConfiguredResearchRunner:
     ) -> ResearchResult:
         started = monotonic()
         try:
-            settings = load_model_settings()
+            settings = self._settings or load_model_settings()
             if request.monitor_id and settings.model_provider != "ollama":
                 return _failed("Recurring topic research requires a locally configured Ollama model.",
                                diagnostic=ResearchDiagnostic(code="monitor_local_model_required", stage="configuration"))

@@ -33,13 +33,33 @@ class ResearchJobConflictError(RuntimeError):
 class SqliteResearchJobStore:
     """Persist jobs, progress and bounded events in a local SQLite database."""
 
-    def __init__(self, path: Path | None = None) -> None:
+    def __init__(self, path: Path | None = None, *, migrate_legacy: bool = True,
+                 recover: bool = True) -> None:
         self.path = Path(path or database_path())
         self._lock = RLock()
         self._prepare_path()
         self._initialize()
-        self._migrate_legacy_json()
-        self.recover_interrupted_jobs()
+        if migrate_legacy:
+            self._migrate_legacy_json()
+        if recover:
+            self.recover_interrupted_jobs()
+
+    def limit_inflight(self, limit: int) -> None:
+        if not 1 <= limit <= 16:
+            raise ValueError("Invalid queue capacity.")
+        with self._connection() as connection:
+            connection.executescript(f"""
+                BEGIN IMMEDIATE;
+                DROP TRIGGER IF EXISTS limit_inflight;
+                CREATE TRIGGER limit_inflight BEFORE INSERT ON research_jobs
+                WHEN NEW.status IN ('queued','running','paused')
+                  AND NOT EXISTS (SELECT 1 FROM research_jobs WHERE job_id=NEW.job_id)
+                  AND (SELECT count(*) FROM research_jobs WHERE status IN ('queued','running','paused')) >= {limit}
+                BEGIN
+                    SELECT RAISE(ABORT, 'workspace_queue_full');
+                END;
+                COMMIT;
+            """)
 
     def _prepare_path(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

@@ -27,6 +27,7 @@ pnpm-debug.log*
 
 # Build outputs
 dist/
+dist-hosted/
 build/
 
 # Local environment files
@@ -38,6 +39,10 @@ build/
 .research-jobs.json
 .research-jobs-*.tmp
 .research-jobs.sqlite3*
+.fieldnote-workspace
+*.sqlite3
+*.sqlite3-*
+*.sqlite3.json
 
 # Editors and operating system files
 .vscode/

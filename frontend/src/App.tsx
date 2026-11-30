@@ -12,6 +12,8 @@ import { EvidenceWorkspace } from "./EvidenceWorkspace"
 import { AnalysisWorkspace } from "./AnalysisWorkspace"
 import { WorkflowWorkspace } from "./WorkflowWorkspace"
 import { MonitorWorkspace } from "./MonitorWorkspace"
+import { WorkspaceAccess } from "./WorkspaceAccess"
+import { isRemoteWorkspace, setWorkspaceAccess } from "./api"
 import { Report } from "./Report"
 import { archiveJob, checkHealth, createJob, deleteJob, listJobs, readHistory, readJob, renameJob, restoreJob, saveHistory } from "./research"
 import type { ResearchJob, ResearchSession } from "./research"
@@ -268,7 +270,7 @@ function CollapsedRail({ busy, health, newResearch, openSearch, openArchives, se
   )
 }
 
-function App() {
+function App({ signOut }: { signOut?: () => void }) {
   const [workspaceMode, setWorkspaceMode] = useState<"conversation" | "research" | "projects" | "evidence" | "analysis" | "workflows" | "monitors">("conversation")
   const reduceMotion = useReducedMotion()
   const [theme, setTheme] = useState(currentTheme)
@@ -536,6 +538,7 @@ function App() {
               <Button aria-pressed={workspaceMode === "workflows"} onClick={() => setWorkspaceMode("workflows")}>Workflows</Button>
               <Button aria-pressed={workspaceMode === "monitors"} onClick={() => setWorkspaceMode("monitors")}>Monitors</Button>
               <Button aria-pressed={workspaceMode === "research"} onClick={() => setWorkspaceMode("research")}>Investigations</Button>
+              {signOut ? <Button onClick={signOut}>Sign out</Button> : null}
             </div>
           </header>
           <main ref={main} id="workspace" tabIndex={-1}>
@@ -689,4 +692,11 @@ function App() {
   )
 }
 
-export default App
+export default function FieldNote() {
+  const [signedIn, setSignedIn] = useState(!isRemoteWorkspace)
+  if (!signedIn) return <WorkspaceAccess onOpen={() => setSignedIn(true)} />
+  return <App signOut={isRemoteWorkspace ? () => {
+    setWorkspaceAccess(null)
+    setSignedIn(false)
+  } : undefined} />
+}

@@ -4,6 +4,7 @@ import { conversationRequest } from "./conversations"
 import type { Conversation, ConversationDetail, Message } from "./conversations"
 import { Button, Dialog } from "./ui"
 import { ContextContents, ConversationMemory } from "./ConversationMemory"
+import { isRemoteWorkspace } from "./api"
 import "./conversations.css"
 
 const Markdown = lazy(() => import("react-markdown"))
@@ -49,7 +50,7 @@ function AssistantReply({ message, repeat }: { message: Message; repeat?: (reuse
 }
 
 export function ConversationWorkspace({ openSettings }: { openSettings: () => void }) {
-  const [selected, setSelected] = useState(() => localStorage.getItem(selectionKey))
+  const [selected, setSelected] = useState(() => isRemoteWorkspace ? null : localStorage.getItem(selectionKey))
   const [detail, setDetail] = useState<ConversationDetail | null>(null)
   const [items, setItems] = useState<Conversation[]>([])
   const [query, setQuery] = useState("")
@@ -103,8 +104,10 @@ export function ConversationWorkspace({ openSettings }: { openSettings: () => vo
     setError("")
     setMemoryOpen(false)
     setUseMemory(true)
-    if (id) localStorage.setItem(selectionKey, id)
-    else localStorage.removeItem(selectionKey)
+    if (!isRemoteWorkspace) {
+      if (id) localStorage.setItem(selectionKey, id)
+      else localStorage.removeItem(selectionKey)
+    }
   }
 
   async function perform(operation: () => Promise<void>) {

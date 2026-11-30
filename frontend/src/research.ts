@@ -1,4 +1,5 @@
 import { questionDetails } from "./presentation"
+import { ApiError, apiJson, isRemoteWorkspace } from "./api"
 
 export type ResearchStatus = "queued" | "running" | "completed" | "failed" | "partial"
 
@@ -133,28 +134,15 @@ export interface ResearchJob extends JobCreated {
 const statuses = new Set(["queued", "running", "completed", "failed", "partial"])
 const historyKey = "fieldnote.research-history.v1"
 const placeholderAnswer = "Placeholder result: research execution is not implemented yet."
-
 async function request<T>(path: string, options: RequestInit = {}, timeout = 12_000): Promise<T> {
-  const timer = AbortSignal.timeout(timeout)
-  const signal = options.signal ? AbortSignal.any([options.signal, timer]) : timer
-  let response: Response
   try {
-    response = await fetch(`/api${path}`, { ...options, signal, cache: "no-store" })
-  } catch {
-    if (options.signal?.aborted) throw options.signal.reason
-    throw new Error(timer.aborted ? "The request timed out." : "Cannot reach the research API.")
-  }
-
-  if (response.status === 404 && path.startsWith("/research/")) {
-    throw new Error("This job is no longer on the server. Restarting the backend clears its jobs.")
-  }
-  if (response.status === 422) throw new Error("The server could not accept this question.")
-  if (!response.ok) throw new Error(`The research API returned HTTP ${response.status}.`)
-
-  try {
-    return await response.json() as T
-  } catch {
-    throw new Error("The research API returned an unreadable response.")
+    return await apiJson<T>(path, options, timeout)
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404 && path.startsWith("/research/")) {
+      throw new Error("This job is no longer available in the workspace.")
+    }
+    if (error instanceof ApiError && error.status === 422) throw new Error("The server could not accept this question.")
+    throw error
   }
 }
 
@@ -215,8 +203,7 @@ export async function restoreJob(id: string): Promise<ResearchJob> {
 }
 
 export async function deleteJob(id: string): Promise<void> {
-  const response = await fetch(`/api/research/${encodeURIComponent(id)}`, { method: "DELETE", cache: "no-store" })
-  if (!response.ok) throw new Error(response.status === 404 ? "This task is already gone." : `The research API returned HTTP ${response.status}.`)
+  await request<void>(`/research/${encodeURIComponent(id)}`, { method: "DELETE" })
 }
 
 export function isPlaceholder(job: ResearchJob): boolean {
@@ -226,6 +213,7 @@ export function isPlaceholder(job: ResearchJob): boolean {
 }
 
 export function readHistory(): ResearchSession[] {
+  if (isRemoteWorkspace) return []
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(historyKey) ?? "[]")
     if (!Array.isArray(saved)) return []
@@ -241,6 +229,7 @@ export function readHistory(): ResearchSession[] {
 }
 
 export function saveHistory(history: ResearchSession[]): void {
+  if (isRemoteWorkspace) return
   try {
     localStorage.setItem(historyKey, JSON.stringify(history))
   } catch {

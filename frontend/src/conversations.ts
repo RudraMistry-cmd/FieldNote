@@ -25,22 +25,16 @@ export type ContextItem = { id: string; kind: string; text: string; provenance: 
 export type PlanningContext = { recent: ContextItem[]; project: ContextItem[]; evidence: ContextItem[]; summary: ContextItem | null }
 export type SummaryRevision = { revision: number; items: ContextItem[]; mode: "generated" | "corrected" | "deleted"; created_at: string }
 
-const base = (import.meta.env.VITE_RESEARCH_API_URL ?? "").replace(/\/+$/, "") || "/api"
-
 export async function conversationRequest<T>(path = "", options: RequestInit = {}): Promise<T> {
-  const timeout = AbortSignal.timeout(12_000)
-  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
-  let response: Response
   try {
-    response = await fetch(`${base}/v1/conversations${path}`, {
-      ...options, signal, cache: "no-store",
-      headers: options.body ? { "Content-Type": "application/json" } : undefined,
-    })
-  } catch {
-    throw new Error(timeout.aborted ? "The conversation request timed out." : "Cannot reach the conversation API.")
+    return await apiJson<T>(`/v1/conversations${path}`, options)
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) throw new Error("This conversation is no longer available.")
+    if (error instanceof ApiError && error.status === 409) {
+      throw new Error(path.endsWith("/messages") ? "Restore this conversation before sending a question."
+        : "The saved conversation changed. Reload before editing.")
+    }
+    throw error
   }
-  if (response.status === 404) throw new Error("This conversation is no longer available.")
-  if (response.status === 409) throw new Error("Restore this conversation before sending a question.")
-  if (!response.ok) throw new Error(`The conversation API returned HTTP ${response.status}.`)
-  return response.status === 204 ? undefined as T : await response.json() as T
 }
+import { ApiError, apiJson } from "./api"

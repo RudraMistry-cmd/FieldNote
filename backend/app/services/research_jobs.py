@@ -372,12 +372,13 @@ class ResearchJobWorker:
         self._thread = Thread(target=self._run, name="fieldnote-research-worker", daemon=True)
         self._thread.start()
 
-    def stop(self) -> None:
+    def stop(self, *, wait_seconds: float = 2) -> None:
         self._stop.set()
         thread = self._thread
         if thread is not None and thread is not current_thread():
-            thread.join(timeout=2)
-        self._thread = None
+            thread.join(timeout=wait_seconds)
+        if thread is None or not thread.is_alive():
+            self._thread = None
 
     def _run(self) -> None:
         while not self._stop.is_set():

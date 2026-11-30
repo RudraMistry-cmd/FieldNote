@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     environment: Environment = Environment.DEVELOPMENT
     host: str = Field(default="127.0.0.1", min_length=1)
     port: int = Field(default=8000, ge=1, le=65535)
+    cors_origins: str = Field(default="")
+    shared_workspace: str | None = None
+    shared_data_dir: Path | None = None
+    shared_token: SecretStr | None = None
     search_provider: str | None = None
     model_provider: ModelProviderName | None = None
     model_name: str | None = None

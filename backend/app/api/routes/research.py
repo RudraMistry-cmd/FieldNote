@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.routes.conversations import conversation_router
@@ -13,6 +13,7 @@ from app.storage.monitors import MonitorStore
 from app.storage.workflows import WorkflowStore
 from app.services.workflows import WorkflowService
 from app.services.monitors import MonitorService
+from app.execution import ConfiguredResearchRunner
 
 from app.models.research import ResearchProgress, ResearchRequest, ResearchResult, ResearchStatus
 from app.services.research_jobs import (
@@ -24,27 +25,8 @@ from app.services.research_jobs import (
 
 router = APIRouter(prefix="/research", tags=["research"])
 
-_research_store = PersistentResearchJobStore()
-_research_job_service = ResearchJobService(store=_research_store)
-_workflow_service = WorkflowService(WorkflowStore(_research_store.path), _research_job_service)
-_monitor_service = MonitorService(MonitorStore(_research_store), _research_job_service)
-_research_worker = ResearchJobWorker(_research_job_service, advance_workflows=_workflow_service.advance_active,
-                                    advance_monitors=_monitor_service.advance)
-
-
-@router.on_event("startup")
-def _start_research_worker() -> None:
-    """Resume queued work whenever the API process starts."""
-    _research_worker.start()
-
-
-@router.on_event("shutdown")
-def _stop_research_worker() -> None:
-    _research_worker.stop()
-
-
-def get_research_job_service() -> ResearchJobService:
-    return _research_job_service
+def get_research_job_service(request: Request) -> ResearchJobService:
+    return request.app.state.research_service
 
 
 class ResearchJobCreated(BaseModel):
@@ -67,14 +49,17 @@ class ResearchJobResponse(BaseModel):
     updated_at: datetime
 
 
-def _response(job) -> ResearchJobResponse:
+def _response(job, shared: bool = False) -> ResearchJobResponse:
+    result = job.result
+    if shared and result:
+        result = result.model_copy(update={"model_response": None})
     return ResearchJobResponse(
         job_id=job.job_id,
         request=job.request,
         task_name=job.task_name,
         archived=job.archived,
         status=job.status,
-        result=job.result,
+        result=result,
         error=job.error,
         progress=job.progress,
         created_at=job.created_at,
@@ -84,11 +69,12 @@ def _response(job) -> ResearchJobResponse:
 
 @router.get("", response_model=list[ResearchJobResponse])
 def list_research_jobs(
+    request: Request,
     limit: int = Query(default=50, ge=1, le=100),
     include_archived: bool = Query(default=False),
     service: ResearchJobService = Depends(get_research_job_service),
 ) -> list[ResearchJobResponse]:
-    return [_response(job) for job in service.list_jobs(limit, include_archived)]
+    return [_response(job, request.app.state.shared) for job in service.list_jobs(limit, include_archived)]
 
 
 @router.post(
@@ -98,19 +84,22 @@ def list_research_jobs(
 )
 def create_research_job(
     request: ResearchRequest,
+    http: Request,
     background: BackgroundTasks,
     service: ResearchJobService = Depends(get_research_job_service),
 ) -> ResearchJobCreated:
     if request.workflow is not None or request.monitor_id is not None:
         raise HTTPException(422, "Workflow and monitor jobs must use their respective APIs.")
     job = service.create_job(request)
-    background.add_task(service.run_job, job.job_id)
+    if not http.app.state.shared:
+        background.add_task(service.run_job, job.job_id)
     return ResearchJobCreated(job_id=job.job_id, status=job.status)
 
 
 @router.get("/{job_id}", response_model=ResearchJobResponse)
 def get_research_job(
     job_id: UUID,
+    request: Request,
     service: ResearchJobService = Depends(get_research_job_service),
 ) -> ResearchJobResponse:
     try:
@@ -120,7 +109,7 @@ def get_research_job(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Research job not found",
         ) from None
-    return _response(job)
+    return _response(job, request.app.state.shared)
 
 
 class ResearchJobRename(BaseModel):
@@ -131,10 +120,11 @@ class ResearchJobRename(BaseModel):
 def update_research_job(
     job_id: UUID,
     payload: ResearchJobRename,
+    request: Request,
     service: ResearchJobService = Depends(get_research_job_service),
 ) -> ResearchJobResponse:
     try:
-        return _response(service.rename_job(job_id, payload.task_name))
+        return _response(service.rename_job(job_id, payload.task_name), request.app.state.shared)
     except ResearchJobNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Research job not found") from None
 
@@ -142,10 +132,11 @@ def update_research_job(
 @router.post("/{job_id}/archive", response_model=ResearchJobResponse)
 def archive_research_job(
     job_id: UUID,
+    request: Request,
     service: ResearchJobService = Depends(get_research_job_service),
 ) -> ResearchJobResponse:
     try:
-        return _response(service.archive_job(job_id))
+        return _response(service.archive_job(job_id), request.app.state.shared)
     except ResearchJobNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Research job not found") from None
 
@@ -153,10 +144,11 @@ def archive_research_job(
 @router.post("/{job_id}/restore", response_model=ResearchJobResponse)
 def restore_research_job(
     job_id: UUID,
+    request: Request,
     service: ResearchJobService = Depends(get_research_job_service),
 ) -> ResearchJobResponse:
     try:
-        return _response(service.restore_job(job_id))
+        return _response(service.restore_job(job_id), request.app.state.shared)
     except ResearchJobNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Research job not found") from None
 
@@ -172,10 +164,15 @@ def delete_research_job(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Research job not found") from None
 
 
-research_router = router
-router = APIRouter()
-router.include_router(research_router)
-router.include_router(conversation_router(ConversationService(ConversationStore(_research_store))))
-router.include_router(workflow_router(_workflow_service))
-router.include_router(monitor_router(_monitor_service))
+def workspace_routes(store: PersistentResearchJobStore, runner: ConfiguredResearchRunner) -> tuple[APIRouter, ResearchJobService, ResearchJobWorker]:
+    container = APIRouter()
+    jobs = ResearchJobService(store=store, runner=runner)
+    workflow = WorkflowService(WorkflowStore(store.path), jobs)
+    monitors = MonitorService(MonitorStore(store), jobs)
+    container.include_router(router)
+    container.include_router(conversation_router(ConversationService(ConversationStore(store))))
+    container.include_router(workflow_router(workflow))
+    container.include_router(monitor_router(monitors))
+    worker = ResearchJobWorker(jobs, advance_workflows=workflow.advance_active, advance_monitors=monitors.advance)
+    return container, jobs, worker
 

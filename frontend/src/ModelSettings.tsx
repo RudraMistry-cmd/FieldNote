@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import type { FormEvent } from "react"
 import { CheckCircle2, ChevronDown } from "lucide-react"
 import { Button } from "./ui"
+import { apiBase, isRemoteWorkspace } from "./api"
 
 type Provider = "ollama" | "openai" | "anthropic" | "google" | "openai-compatible"
 interface SavedSettings {
@@ -13,7 +14,7 @@ interface SavedSettings {
   cloud_model_endpoint: string | null
   csrf_token: string
 }
-const url = "/api/settings/model"
+const url = `${apiBase}/settings/model`
 const endpointFor = (provider: Provider | "") => provider === "ollama" ? "http://127.0.0.1:11434" : provider === "openai" ? "https://api.openai.com/v1" : provider === "anthropic" ? "https://api.anthropic.com/v1" : provider === "google" ? "https://generativelanguage.googleapis.com" : ""
 
 async function requestSettings(options: RequestInit): Promise<SavedSettings> {
@@ -48,6 +49,7 @@ export function ModelSettings() {
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
+    if (isRemoteWorkspace) return
     const controller = new AbortController()
     requestSettings({ signal: controller.signal }).then((data) => {
       if (controller.signal.aborted) return
@@ -60,6 +62,11 @@ export function ModelSettings() {
 
   const savedEndpoint = provider === "ollama" ? settings?.local_model_endpoint ?? endpointFor("ollama") : settings?.cloud_model_endpoint ?? ""
   const changed = settings && ((provider || null) !== settings.model_provider || (provider ? modelName.trim() : null) !== settings.model_name || endpoint.trim() !== savedEndpoint || Number(timeout) !== settings.model_timeout_seconds || Boolean(apiKey.trim()))
+
+  if (isRemoteWorkspace) return <section className="model-settings" aria-labelledby="model-settings-heading">
+    <h3 id="model-settings-heading">Research model</h3>
+    <p className="settings-hint">This hosted workspace uses the model configured on the Oracle API server. Provider keys stay on that server and are never sent to the browser.</p>
+  </section>
 
   async function discoverModels() {
     if (!settings || !provider || fetchingModels) return

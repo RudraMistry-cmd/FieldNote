@@ -1,0 +1,24 @@
+[Unit]
+Description=FieldNote private workspace %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=fieldnote-%i
+Group=fieldnote-%i
+WorkingDirectory=/opt/fieldnote/backend
+EnvironmentFile=/etc/fieldnote/%i.env
+ExecStart=/opt/fieldnote/backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port ${WRA_PORT} --limit-concurrency 24 --no-access-log
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=50
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/fieldnote/%i
+
+[Install]
+WantedBy=multi-user.target

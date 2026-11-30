@@ -45,7 +45,7 @@ class ResearchRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    question: str = Field(min_length=1)
+    question: str = Field(min_length=1, max_length=12000)
     original_question: str | None = Field(default=None, max_length=2000)
     subject: ResearchSubject | None = None
     context: ConversationContext | None = None
