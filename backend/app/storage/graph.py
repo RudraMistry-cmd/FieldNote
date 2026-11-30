@@ -172,8 +172,12 @@ class GraphStore:
             """, (str(value) if value else None,)).fetchall()
         return [EvidenceEdge.model_validate(dict(row)) for row in rows]
 
-    def lineage(self) -> list[SourceLineage]:
-        with self._connection() as c: rows = c.execute("SELECT * FROM graph_lineage ORDER BY source_id").fetchall()
+    def lineage(self, project_id: UUID | None = None, *, scoped: bool = False) -> list[SourceLineage]:
+        with self._connection() as c:
+            rows = c.execute("""SELECT l.* FROM graph_lineage l WHERE ? = 0 OR EXISTS (
+                SELECT 1 FROM graph_evidence_edges e JOIN graph_claims g ON g.id=e.claim_id
+                WHERE e.source_id=l.source_id AND e.source_url=l.source_url AND g.project_id IS ?
+            ) ORDER BY l.source_id""", (scoped, str(project_id) if project_id else None)).fetchall()
         return [SourceLineage(source_id=r['source_id'], source_url=r['source_url'], dependency_group=r['dependency_group'], dependency_kind=r['dependency_kind'], parent_source_id=r['parent_source_id'], parent_url=r['parent_url']) for r in rows]
 
     def revisions(self, claim_id: UUID) -> list[ClaimRevision]:

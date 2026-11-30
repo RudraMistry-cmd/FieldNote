@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from secrets import token_urlsafe
 from time import monotonic, sleep
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
@@ -148,3 +149,23 @@ def test_shared_worker_restarts_queued_job_and_enforces_exclusive_lifespan(tmp_p
         else:
             pytest.fail("The worker did not complete the persisted queued job")
     assert calls == ["Preserve queued work"]
+
+
+def test_project_graph_detail_requires_scope_and_analysis_reopens(tmp_path):
+    profile, headers = make_profile(tmp_path, "alice")
+    application = create_app(profile)
+    client = TestClient(application, headers=headers)
+    first = client.post("/v1/projects", json={"title": "First project"}).json()["id"]
+    second = client.post("/v1/projects", json={"title": "Second project"}).json()["id"]
+    application.state.research_service.graph.ingest_research(recorded_evidence(), project_id=UUID(first))
+    claim = client.get("/v1/graph/claims", params={"project_id": first}).json()[0]["id"]
+    assert client.get(f"/v1/graph/claims/{claim}").status_code == 404
+    assert client.get(f"/v1/graph/claims/{claim}/evidence", params={"project_id": second}).status_code == 404
+    assert client.get(f"/v1/graph/claims/{claim}", params={"project_id": first}).status_code == 200
+    assert not client.get("/v1/graph/lineage").json()
+    assert len(client.get("/v1/graph/lineage", params={"project_id": first}).json()) == 1
+    item = client.post("/v1/analysis", json={"title": "First project comparison", "kind": "comparison",
+                                            "project_id": first, "claim_ids": [claim]}).json()
+    assert client.get(f"/v1/analysis/{item['id']}").status_code == 404
+    assert client.get(f"/v1/analysis/{item['id']}", params={"project_id": second}).status_code == 404
+    assert client.get(f"/v1/analysis/{item['id']}", params={"project_id": first}).status_code == 200

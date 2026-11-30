@@ -48,10 +48,23 @@ class AnalysisStore:
 
     def list(self, project_id: UUID | None = None) -> list[AnalysisResult]:
         with self._connection() as c: rows = c.execute("SELECT * FROM analysis_results WHERE project_id IS ? ORDER BY created_at DESC", (str(project_id) if project_id else None,)).fetchall()
-        return [AnalysisResult(id=UUID(r['id']), kind=r['kind'], title=r['title'], project_id=UUID(r['project_id']) if r['project_id'] else None, status=r['status'], values=json.loads(r['values_json']), citations=[UUID(x) for x in json.loads(r['citations_json'])], limitations=json.loads(r['limitations_json']), assumptions=json.loads(r['assumptions_json']), recipe=AnalysisRecipe.model_validate_json(r['recipe_json']), created_at=datetime.fromisoformat(r['created_at']), revision=r['revision']) for r in rows]
+        return [self._result(row) for row in rows]
 
-    def get(self, analysis_id: UUID) -> AnalysisResult | None:
-        return next((x for x in self.list() if x.id == analysis_id), None)
+    @staticmethod
+    def _result(row: sqlite3.Row) -> AnalysisResult:
+        return AnalysisResult(
+            id=row["id"], kind=row["kind"], title=row["title"], project_id=row["project_id"], status=row["status"],
+            values=json.loads(row["values_json"]), citations=json.loads(row["citations_json"]),
+            limitations=json.loads(row["limitations_json"]), assumptions=json.loads(row["assumptions_json"]),
+            recipe=AnalysisRecipe.model_validate_json(row["recipe_json"]), created_at=datetime.fromisoformat(row["created_at"]),
+            revision=row["revision"],
+        )
+
+    def get(self, analysis_id: UUID, project_id: UUID | None = None) -> AnalysisResult | None:
+        with self._connection() as c:
+            row = c.execute("SELECT * FROM analysis_results WHERE id=? AND project_id IS ?",
+                            (str(analysis_id), str(project_id) if project_id else None)).fetchone()
+        return self._result(row) if row else None
 
     def save_artifact(self, artifact: KnowledgeArtifact) -> KnowledgeArtifact:
         with self._connection() as c: c.execute("INSERT OR REPLACE INTO analysis_artifacts VALUES(?,?,?,?,?,?,?,?)", (str(artifact.id), str(artifact.project_id) if artifact.project_id else None, artifact.title, artifact.artifact_type, artifact.content, json.dumps([str(x) for x in artifact.source_claim_ids]), json.dumps(artifact.limitations), artifact.revision))

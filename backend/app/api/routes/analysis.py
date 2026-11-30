@@ -20,19 +20,21 @@ def analysis_router(service: AnalysisService | None = None) -> APIRouter:
     def artifacts(project_id: UUID | None = None): return service.store.artifacts(project_id)
 
     @router.get("/{analysis_id}")
-    def get(analysis_id: UUID):
-        try: return service.store.get(analysis_id) or (_ for _ in ()).throw(KeyError())
-        except KeyError: raise HTTPException(404, "Analysis not found.") from None
+    def get(analysis_id: UUID, project_id: UUID | None = None):
+        result = service.store.get(analysis_id, project_id)
+        if result is None:
+            raise HTTPException(404, "Analysis not found.")
+        return result
 
     @router.post("/{analysis_id}/replay")
-    def replay(analysis_id: UUID):
-        try: return service.replay(analysis_id)
+    def replay(analysis_id: UUID, project_id: UUID | None = None):
+        try: return service.replay(analysis_id, project_id)
         except KeyError: raise HTTPException(404, "Analysis not found.") from None
         except ValueError as exc: raise HTTPException(409, str(exc)) from None
 
     @router.post("/{analysis_id}/artifacts", status_code=201)
-    def artifact(analysis_id: UUID, artifact_type: str = "markdown"):
-        result = service.store.get(analysis_id)
+    def artifact(analysis_id: UUID, artifact_type: str = "markdown", project_id: UUID | None = None):
+        result = service.store.get(analysis_id, project_id)
         if result is None: raise HTTPException(404, "Analysis not found.")
         return service.artifact(result, artifact_type)
 

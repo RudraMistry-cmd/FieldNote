@@ -14,21 +14,30 @@ def graph_router(service: GraphService | None = None) -> APIRouter:
     def claims(project_id: UUID | None = None):
         return service.claims(project_id)
 
-    @router.get("/claims/{claim_id}")
-    def claim(claim_id: UUID):
+    def scoped_claim(claim_id: UUID, project_id: UUID | None):
         item = service.claim(claim_id)
-        if item is None:
+        if item is None or item.project_id != project_id:
             raise HTTPException(404, "Claim not found.")
+        return item
+
+    @router.get("/claims/{claim_id}")
+    def claim(claim_id: UUID, project_id: UUID | None = None):
+        item = scoped_claim(claim_id, project_id)
         return {"claim": item, "revisions": service.revisions(claim_id), "evidence": service.edges(claim_id)}
 
     @router.get("/claims/{claim_id}/revisions")
-    def revisions(claim_id: UUID): return service.revisions(claim_id)
+    def revisions(claim_id: UUID, project_id: UUID | None = None):
+        scoped_claim(claim_id, project_id)
+        return service.revisions(claim_id)
 
     @router.get("/claims/{claim_id}/evidence")
-    def evidence(claim_id: UUID): return service.edges(claim_id)
+    def evidence(claim_id: UUID, project_id: UUID | None = None):
+        scoped_claim(claim_id, project_id)
+        return service.edges(claim_id)
 
     @router.get("/lineage")
-    def lineage(): return service.lineage()
+    def lineage(project_id: UUID | None = None):
+        return service.store.lineage(project_id, scoped=True)
 
     @router.get("/audits")
     def audit(project_id: UUID | None = None) -> EvidenceAudit: return service.audit(project_id)

@@ -48,8 +48,8 @@ class AnalysisService:
         result = AnalysisResult(id=recipe.analysis_id, kind=request.kind, title=request.title, project_id=request.project_id, values=values, citations=ids, limitations=limitations, assumptions=request.assumptions, recipe=recipe, created_at=datetime.now(UTC))
         return self.store.save(result)
 
-    def replay(self, analysis_id: UUID) -> AnalysisResult:
-        existing = self.store.get(analysis_id)
+    def replay(self, analysis_id: UUID, project_id: UUID | None = None) -> AnalysisResult:
+        existing = self.store.get(analysis_id, project_id)
         if existing is None: raise KeyError("Analysis not found.")
         dimensions = [x for x in str(existing.recipe.parameters.get("dimensions", "")).split(",") if x]
         request = AnalysisRequest(kind=existing.kind, title=existing.title, project_id=existing.project_id, claim_ids=existing.recipe.input_revision_ids, assumptions=existing.assumptions, dimensions=dimensions)
