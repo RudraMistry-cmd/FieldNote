@@ -136,7 +136,7 @@ def test_project_conversation_and_workflow_share_the_worker_and_graph(runtime):
     assert output["research_job_ids"] == [task["research_job_id"]] != [queued_job]
     assert output["evidence_count"] == 1
     assert INJECTION not in json.dumps(output)
-    graph = client.get(f"/v1/graph/claims/{output['claim_ids'][0]}").json()
+    graph = client.get(f"/v1/graph/claims/{output['claim_ids'][0]}", params=scope).json()
     edge = next(item for item in graph["evidence"] if item["workflow_id"] == planned["id"])
     assert edge["excerpt"] == EXCERPT
     assert edge["workflow_task_id"] == task["id"]
@@ -145,7 +145,7 @@ def test_project_conversation_and_workflow_share_the_worker_and_graph(runtime):
     assert edge["worker_role"] == "lead_coordinator"
     assert client.delete(f"/v1/projects/{project}").status_code == 204
     assert client.get(run, params=scope).status_code == 404
-    assert client.get(f"/v1/graph/claims/{output['claim_ids'][0]}").status_code == 404
+    assert client.get(f"/v1/graph/claims/{output['claim_ids'][0]}", params=scope).status_code == 404
 
 
 def test_delegation_runs_in_order_and_completes_without_status_requests(runtime):

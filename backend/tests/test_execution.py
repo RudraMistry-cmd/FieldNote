@@ -259,11 +259,12 @@ def test_runner_fallback_excludes_prompt_injection_and_keeps_verified_evidence(m
     class InjectionAndTimeoutModel:
         def __init__(self):
             self.calls = 0
+            self.tasks = [{"question": "Does it support signed requests?", "queries": ["signed requests"]}]
 
         def generate(self, model_request):
             self.calls += 1
             if self.calls == 1:
-                text = json.dumps({"tasks": [{"question": "Does it support signed requests?", "queries": ["signed requests"]}]})
+                text = json.dumps({"tasks": self.tasks})
             elif self.calls == 2:
                 text = json.dumps({"findings": [
                     {
@@ -308,6 +309,16 @@ def test_runner_fallback_excludes_prompt_injection_and_keeps_verified_evidence(m
     assert result.synthesis.citations[0].excerpt == "The service supports signed requests."
     assert result.diagnostic.code == "provider_timeout"
     assert "sensitive internal text" not in result.model_dump_json()
+
+    model.calls = 0
+    model.tasks.append({"question": "How are signature keys rotated?", "queries": ["signature key rotation"]})
+    multi_part = ConfiguredResearchRunner().run(
+        ResearchRequest(question="Does the service support signed requests, and how are signature keys rotated?"),
+    )
+    assert multi_part.status is ResearchStatus.PARTIAL
+    assert multi_part.synthesis.citations == result.synthesis.citations
+    assert "other research questions remains unverified" in multi_part.error
+    model.tasks.pop()
 
     # The same safe answer remains useful with incomplete retrieval.
     model.calls = 0

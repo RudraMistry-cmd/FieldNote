@@ -19,6 +19,9 @@ SCENARIOS = {
     "document": "What five essential characteristics of cloud computing does NIST define? "
                 "Use the exact definitions and document page in "
                 "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-145.pdf",
+    "document-alternate": "What does Guideline 9 of the original WCAG 1.0 document say about device independence? "
+                          "Give the section and the physical page using "
+                          "https://www.w3.org/TR/WAI-WEBCONTENT/wai-pageauth.pdf",
 }
 
 
@@ -49,7 +52,7 @@ def browser_checks(browser, output):
         expect(page.get_by_label("Allow unattended checks while the backend runs")).not_to_be_checked()
         page.get_by_label("Name", exact=True).focus()
         page.keyboard.press("Tab")
-        expect(page.get_by_label("Scope", exact=True)).to_be_focused()
+        expect(page.get_by_role("combobox", name="Scope", exact=True)).to_be_focused()
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         page.screenshot(path=output / f"monitor-{width}x{height}.png", full_page=True)
         page.get_by_role("button", name="Conversations", exact=True).click()
@@ -117,7 +120,11 @@ def live_check(browser, output, scenario):
     errors, failures = diagnostics(page)
     page.goto(BASE)
     page.get_by_role("button", name="Investigations", exact=True).click()
-    page.get_by_label("Research question", exact=True).fill(question)
+    draft = page.get_by_role("textbox", name="Research question", exact=True)
+    draft.click()
+    page.keyboard.insert_text(question)
+    expect(draft).to_have_value(question)
+    expect(page.get_by_role("button", name="Start research")).to_be_enabled()
     start = monotonic()
     with page.expect_response(lambda r: r.request.method == "POST" and urlsplit(r.url).path == "/api/research") as call:
         page.get_by_role("button", name="Start research").click()
@@ -128,10 +135,67 @@ def live_check(browser, output, scenario):
     return {"question": question, **report, "browser_errors": errors, "failed_responses": failures}
 
 
+def followup_check(browser, output):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    errors, failures = diagnostics(page)
+    page.goto(BASE)
+    page.get_by_role("button", name="New conversation", exact=True).click()
+    reports = []
+    for label, question in [("Research question", "Infinix GT 30 Pro specifications"),
+                            ("Follow-up question", "How much watt charging does it support?")]:
+        page.get_by_role("textbox", name=label, exact=True).click()
+        page.keyboard.insert_text(question)
+        start = monotonic()
+        with page.expect_response(lambda r: r.request.method == "POST" and
+                                  urlsplit(r.url).path.endswith("/messages")) as call:
+            page.get_by_role("button", name="Send question", exact=True).click()
+        assert call.value.ok, call.value.status
+        reply = call.value.json()["messages"][-1]
+        if reply["research_run_id"]:
+            report = wait_job(page, reply["research_run_id"], start)
+        else:
+            report = {"status": "clarification", "answer": reply["text"]}
+        reports.append({"question": question, **report})
+    page.screenshot(path=output / "subject-follow-up.png", full_page=True)
+    page.close()
+    return {"turns": reports, "browser_errors": errors, "failed_responses": failures}
+
+
+def monitor_check(browser, output):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    errors, failures = diagnostics(page)
+    page.goto(BASE)
+    page.get_by_role("button", name="Monitors", exact=True).click()
+    page.get_by_role("button", name="New monitor", exact=True).click()
+    for label, value in [("Name", "SQLite source audit"), ("Source URL", "https://sqlite.org/whentouse.html")]:
+        page.get_by_role("textbox", name=label, exact=True).click()
+        page.keyboard.insert_text(value)
+    page.get_by_label("Allow unattended checks while the backend runs").check()
+    start = monotonic()
+    with page.expect_response(lambda r: r.request.method == "POST" and urlsplit(r.url).path == "/api/v1/monitors") as call:
+        page.get_by_role("button", name="Start monitoring", exact=True).click()
+    assert call.value.ok, call.value.status
+    monitor = call.value.json()
+    checks = []
+    while monotonic() - start < 35:
+        response = page.request.get(f"{BASE}/api/v1/monitors/{monitor['id']}/checks")
+        assert response.ok, response.status
+        checks = response.json()
+        if checks and checks[0]["status"] not in {"queued", "running"}:
+            break
+        page.wait_for_timeout(1000)
+    page.screenshot(path=output / "monitor-live.png", full_page=True)
+    page.close()
+    return {"monitor": monitor, "checks": checks, "elapsed": round(monotonic() - start, 2),
+            "browser_errors": errors, "failed_responses": failures}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--live", choices=SCENARIOS)
+    parser.add_argument("--followup", action="store_true")
+    parser.add_argument("--monitor", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as playwright:
@@ -139,6 +203,12 @@ def main():
         if args.live:
             file = f"research-{args.live}.json"
             report = live_check(browser, args.output, args.live)
+        elif args.followup:
+            file = "subject-follow-up.json"
+            report = followup_check(browser, args.output)
+        elif args.monitor:
+            file = "monitor-live.json"
+            report = monitor_check(browser, args.output)
         else:
             file = "browser.json"
             report = browser_checks(browser, args.output)
@@ -146,6 +216,12 @@ def main():
     (args.output / file).write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     if args.live:
         report = {key: report[key] for key in ["id", "status", "sources", "citations", "mode", "elapsed", "diagnostic"]}
+    elif args.followup:
+        report = [{key: turn.get(key) for key in ("id", "status", "sources", "citations", "elapsed", "subject")}
+                  for turn in report["turns"]]
+    elif args.monitor:
+        report = {"id": report["monitor"]["id"], "elapsed": report["elapsed"],
+                  "states": [check["status"] for check in report["checks"]]}
     print(json.dumps(report, ensure_ascii=True))
 
 
