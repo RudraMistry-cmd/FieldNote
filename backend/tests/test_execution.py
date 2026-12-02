@@ -46,6 +46,20 @@ class Search(SearchProvider):
         return [dict(url=url, title="Candidate", provider="test", snippet="Snippet") for url in result]
 
 
+def test_malformed_simple_plan_recovers_with_one_guarded_search():
+    question = "What is flash memory?"
+    searches = Search({"What is flash memory": ["https://example.org/memory"]})
+    events = []
+    result = collect_research(
+        ResearchRequest(question=question), PlanModel([]), searches,
+        lambda url: Source(url=url, title="Memory", extracted_text="Flash memory retains data without power."),
+        budget=ResearchBudget(max_follow_up_searches=0), progress=lambda *event: events.append(event),
+    )
+    assert searches.queries == [("What is flash memory", 3)]
+    assert result.corpus.documents()
+    assert any("Recovered an invalid model plan" in event[1] for event in events)
+
+
 def test_collects_pages_with_provenance_and_retains_partial_failures():
     request = ResearchRequest(question="Compare product details and supporting documentation.")
     model = PlanModel([

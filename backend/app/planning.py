@@ -37,6 +37,7 @@ _FENCE = re.compile(
     re.DOTALL | re.IGNORECASE,
 )
 _URL = re.compile(r"(?:^|\s)(?:https?://|www\.)", re.IGNORECASE)
+_EMBEDDED_URL = re.compile(r"(?:https?://|www\.)[^\s<>]+", re.IGNORECASE)
 
 Subquestion = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 SearchPhrase = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240)]
@@ -173,3 +174,16 @@ def plan_research(request: ResearchRequest, provider: ModelProvider) -> Research
         title = f"Research on {request.subject.label}"[:80]
     return ResearchPlan(question=request.question, title=title, tasks=tuple(tasks), model_response=response,
                         subject_guard_applied=guard_applied)
+
+
+def recover_simple_plan(request: ResearchRequest, response: ModelResponse | None) -> ResearchPlan | None:
+    """Derive one bounded search phrase when structured planning fails on a narrow request."""
+    question = " ".join(_EMBEDDED_URL.sub("", request.question).split()).strip(" .?!")
+    if (response is None or request.workflow or len(question) > 220 or len(question.split()) < 2
+            or request.question.count("?") > 1
+            or re.search(r"\b(?:compare|versus|vs\.?|and|also)\b", question, re.I)):
+        return None
+    if request.subject and not valid_subject_query(question, request.subject):
+        return None
+    return ResearchPlan(question=request.question, tasks=(ResearchTask(question=question, queries=(question,)),),
+                        model_response=response)

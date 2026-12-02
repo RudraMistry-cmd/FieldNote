@@ -113,12 +113,24 @@ def _escape_text(text: str) -> str:
 
 
 def _render(packet: EvidencePacket, claims: Sequence[PacketClaim], mode: SynthesisMode,
-            diagnostics: tuple[str, ...] = ()) -> SynthesisOutcome:
+            diagnostics: tuple[str, ...] = (), *, facet_claims: Sequence[tuple[str, frozenset[str]]] = ()) -> SynthesisOutcome:
     if not claims:
         return SynthesisOutcome(_LIMITATION, SynthesisRecord(mode=SynthesisMode.LIMITATION, packet=packet), diagnostics)
     lines = ["## Deterministic evidence synthesis", ""] if mode is SynthesisMode.DETERMINISTIC else []
     citations = []
-    for claim in claims:
+    remaining = {claim.id: claim for claim in claims}
+    headings: dict[str, str] = {}
+    ordered = []
+    for label, ids in facet_claims:
+        group = [remaining.pop(claim_id) for claim_id in tuple(remaining) if claim_id in ids]
+        if group:
+            headings[group[0].id] = label
+            ordered.extend(group)
+    if remaining and ordered:
+        headings[next(iter(remaining))] = "Other retained findings"
+    for claim in [*ordered, *remaining.values()]:
+        if claim.id in headings:
+            lines.extend(("", f"### {_escape_text(headings[claim.id])}", ""))
         links = []
         passages = []
         for passage in claim.passages:
@@ -144,12 +156,13 @@ def _render(packet: EvidencePacket, claims: Sequence[PacketClaim], mode: Synthes
 def synthesize(
     request: ResearchRequest, packet: EvidencePacket, model: ModelProvider,
     *, can_call_model: Callable[[], bool], on_repair: Callable[[], None] | None = None,
+    facet_claims: Sequence[tuple[str, frozenset[str]]] = (),
 ) -> SynthesisOutcome:
     """Choose the safe answer and bound the model to one optional repair attempt."""
     if not packet.claims:
         return _render(packet, (), SynthesisMode.LIMITATION)
     if not can_call_model():
-        return _render(packet, packet.claims, SynthesisMode.DETERMINISTIC, ("research_deadline",))
+        return _render(packet, packet.claims, SynthesisMode.DETERMINISTIC, ("research_deadline",), facet_claims=facet_claims)
     try:
         selected = _select(request, packet, model)
     except SynthesisError as error:
@@ -162,9 +175,21 @@ def synthesize(
             except SynthesisError as repair_error:
                 codes += (repair_error.code,)
             else:
-                return _render(packet, selected, SynthesisMode.MODEL, codes)
-        return _render(packet, packet.claims, SynthesisMode.DETERMINISTIC, codes)
-    return _render(packet, selected, SynthesisMode.MODEL)
+                return _render_selected(packet, selected, facet_claims, codes)
+        return _render(packet, packet.claims, SynthesisMode.DETERMINISTIC, codes, facet_claims=facet_claims)
+    return _render_selected(packet, selected, facet_claims)
+
+
+def _render_selected(packet: EvidencePacket, selected: Sequence[PacketClaim],
+                     facet_claims: Sequence[tuple[str, frozenset[str]]],
+                     codes: tuple[str, ...] = ()) -> SynthesisOutcome:
+    selected_ids = {claim.id for claim in selected}
+    if any(ids - selected_ids for _, ids in facet_claims):
+        # The backend already checked these claims against the facets. Keep all
+        # of them, including separately cited items needed for a requested list.
+        return _render(packet, packet.claims, SynthesisMode.DETERMINISTIC,
+                       (*codes, "omitted_verified_facet_evidence"), facet_claims=facet_claims)
+    return _render(packet, selected, SynthesisMode.MODEL, codes, facet_claims=facet_claims)
 
 
 def fallback_answer(request: ResearchRequest, sources: Sequence[Source], evidence: EvidenceReport) -> str | None:

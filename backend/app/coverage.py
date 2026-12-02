@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Sequence
+from urllib.parse import urlsplit
 
 from app.models.evidence import EvidenceReport, EvidenceStatus, QuestionFacet
 from app.models.source import Source
@@ -27,6 +28,52 @@ def terms(value: str) -> set[str]:
     return {word.removesuffix("s") if len(word) > 4 else word
             for word in re.findall(r"[a-z0-9_]+", _URL.sub("", value).lower())
             if word not in _STOP}
+
+
+def _concepts(value: str) -> set[str]:
+    value = re.sub(r"\bcontextvars\b", "context variable", value, flags=re.I)
+    value = re.sub(r"\b(?:simultaneous(?:ly)?|concurr\w*)\b", "concurrent", value, flags=re.I)
+    value = re.sub(r"\b(?:writ(?:e|er|ing)s?)\b", "write", value, flags=re.I)
+    value = re.sub(r"\bpropagat\w*\b", "propagate", value, flags=re.I)
+    return terms(value)
+
+
+def _matches_criterion(facet: QuestionFacet, text: str) -> bool:
+    criterion = _concepts(_DOCUMENT_VERSION.sub("", _VERSION.sub("", _SECTION.sub("", facet.criterion))))
+    criterion -= _concepts(facet.subject or "") | _NUMBERS.keys()
+    if not criterion:
+        return False
+    concepts = _concepts(text)
+    if criterion == {"concurrent", "write"}:
+        return bool(re.search(
+            r"\b(?:one|single|only one|multiple|parallel|concurrent|simultaneous)\s+writers?\b"
+            r"|\bserializ\w*\s+(?:all\s+)?writes\b"
+            r"|\b(?:concurrent|simultaneous|parallel)\s+(?:write|writing|update|insert|delete)\w*\b"
+            r"|\b(?:transactions|sessions|writers)\s+(?:\w+\s+){0,4}(?:write|update|insert)\w*\s+"
+            r"(?:\w+\s+){0,8}(?:concurrently|simultaneously|in parallel)\b"
+            r"|\bconcurrent\s+transactions\s+(?:\w+\s+){0,3}(?:write|update|insert)\b", text, re.I,
+        ))
+    if criterion == {"operational", "overhead"}:
+        return bool(re.search(
+            r"\b(?:requires?\s+no\s+administration|zero[- ]configuration|no\s+(?:separate\s+)?server\s+process|"
+            r"(?:requires?|must|need(?:s|ed)?)\s+(?:\w+\s+){0,6}(?:administration|server|configuration)|"
+            r"(?:start|run|install|configure|maintain)\s+(?:\w+\s+){0,6}(?:database\s+cluster|server\s+process|database\s+server))\b",
+            text, re.I,
+        ))
+    matched = criterion & concepts
+    if {"context", "variable", "propagate"} <= criterion:
+        return "context" in concepts and ("propagate" in concepts or bool(
+            re.search(r"\b(?:cop(?:y|ies|ied)|inherit\w*)\s+(?:\w+\s+){0,4}context\b", text, re.I)
+        ))
+    return len(matched) >= (len(criterion) if facet.subject and len(criterion) <= 2
+                           else max(1, (len(criterion) + 1) // 2))
+
+
+def document_sections(body: str, section: str) -> list[str]:
+    start = re.compile(rf"(?im)^\s*(?:(?:guideline|section|chapter)\s+)?{re.escape(section)}(?:[.)]|\s+)(?!\d)")
+    boundary = re.compile(r"(?im)^\s*(?:guideline|section|chapter)\s+\d+")
+    return [body[match.start():end.start() if (end := boundary.search(body, match.end())) else len(body)].lstrip()
+            for match in start.finditer(body)]
 
 
 def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet]:
@@ -75,17 +122,17 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
 def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context: str = "") -> bool:
     if facet.requires_pdf and not source.pages:
         return False
+    section_topic = False
     if facet.section:
-        start = re.compile(rf"(?im)^\s*(?:(?:guideline|section|chapter)\s+)?{re.escape(facet.section)}(?:[.)]|\s+)(?!\d)")
-        boundary = re.compile(r"(?im)^\s*(?:guideline|section|chapter)\s+\d+")
         # Require the passage inside the referenced section, allowing continuation onto later PDF pages.
         body = source.extracted_text or ""
         allow_heading = facet.requires_page or bool(re.search(r"\b(title|heading)\b", facet.criterion, re.I))
-        sections = (body[match.start():end.start() if (end := boundary.search(body, match.end())) else len(body)].lstrip()
-                    for match in start.finditer(body))
-        if not any(excerpt in section and (allow_heading or excerpt not in section.partition("\n")[0])
-                   for section in sections):
+        sections = document_sections(body, facet.section)
+        matching_sections = [section for section in sections
+                             if excerpt in section and (allow_heading or excerpt not in section.partition("\n")[0])]
+        if not matching_sections:
             return False
+        section_topic = any(_matches_criterion(facet, section.partition("\n")[0]) for section in matching_sections)
     if facet.version:
         versions = _VERSION.findall(f"{source.title} {context} {excerpt}") or _NUMBERED_VERSION.findall(source.title)
         if facet.version not in versions or any(value != facet.version for value in versions):
@@ -94,13 +141,26 @@ def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context
         subject = terms(facet.subject)
         other = terms(facet.other_subject or "") - subject
         text = terms(excerpt)
-        source_identity = terms(source.title)
-        if not subject <= text and (not subject <= source_identity or (other and (other <= source_identity or other <= text))):
+        source_identity = terms(f"{source.title} {urlsplit(str(source.url)).path}")
+        discriminators = subject - terms(facet.other_subject or "")
+        other_label = facet.other_subject or ""
+        mentions_other = (bool(re.search(rf"(?<!\w){re.escape(other_label)}(?!\w)", excerpt, re.I))
+                          if "." in other_label else bool(other and other <= text))
+        if mentions_other:
             return False
-    criterion = terms(_DOCUMENT_VERSION.sub("", _VERSION.sub("", _SECTION.sub("", facet.criterion))))
-    criterion -= terms(facet.subject or "") | _NUMBERS.keys()
-    matched = criterion & terms(excerpt)
-    return bool(criterion) and len(matched) >= max(1, (len(criterion) + 1) // 2)
+        if len(subject) == 1 and not excerpt.endswith((".", "!", "?")) and text & subject and any(
+            re.search(rf"\s{re.escape(word)}\s*$", excerpt, re.I) for word in subject
+        ):
+            # Flattened comparison tables can attach the next column/row
+            # label to a statement belonging to the previous value.
+            return False
+        if not subject <= text and (not subject <= source_identity or (other and other <= source_identity)
+                                    or (len(subject) > 1 and not discriminators <= text)):
+            return False
+    return _matches_criterion(facet, excerpt) or (
+        section_topic and not facet.requires_page and len(terms(excerpt.partition("\n")[2] or excerpt)) >= 6
+        and bool(re.search(r"[.!?](?:\s|$)", excerpt))
+    )
 
 
 def assess_coverage(facets: list[QuestionFacet], evidence: EvidenceReport, synthesis: SynthesisRecord,

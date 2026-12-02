@@ -1,12 +1,13 @@
 import json
 
+from app.coverage import material_facets
 from app.evidence import assess_findings
 from app.evidence import evaluate_evidence
 from app.llm import ModelRequest, ModelResponse
 from app.models.evidence import EvidenceStatus
 from app.models.findings import Finding
 from app.models.research import ResearchRequest
-from app.models.source import Source
+from app.models.source import Source, SourcePage
 
 
 def _source(url: str, text: str, title: str = "Reference") -> Source:
@@ -37,6 +38,32 @@ def test_direct_excerpt_is_verified():
     assert report.source_assessments[0].relevance == "relevant"
 
 
+def test_extraction_receives_separate_facet_hints_and_rejects_unknown_passages():
+    question = "Compare Cedar and Birch for retry behavior."
+    facets = material_facets(question, [])
+    sources = [
+        _source("https://example.org/cedar", "Cedar retry behavior uses exponential delays.", "Cedar"),
+        _source("https://example.org/birch", "Birch retry behavior uses fixed intervals.", "Birch"),
+    ]
+
+    class Selector(EvidenceModel):
+        def generate(self, request: ModelRequest) -> ModelResponse:
+            payload = json.loads(request.messages[-1].content)
+            assert payload["material_facets"] == {facet.id: facet.label for facet in facets}
+            first, second = (item["passages"][0] for item in payload["sources"])
+            assert first["facet_ids"] == [facets[0].id]
+            assert second["facet_ids"] == [facets[1].id]
+            self.text = json.dumps({"findings": [
+                {"passage_ids": [first["id"]]}, {"passage_ids": [second["id"]]},
+                {"passage_ids": ["not-provided"]},
+            ]})
+            return super().generate(request)
+
+    report = evaluate_evidence(ResearchRequest(question=question), sources, Selector(""), facets=facets)
+    assert [item.claim for item in report.assessments] == [source.extracted_text for source in sources]
+    assert all(item.status is EvidenceStatus.VERIFIED for item in report.assessments)
+
+
 def test_real_but_irrelevant_excerpt_is_not_verified():
     source = _source("https://primary.example/spec", "Support hours are weekdays only.")
     finding = Finding(
@@ -48,6 +75,23 @@ def test_real_but_irrelevant_excerpt_is_not_verified():
     assert report.assessments[0].status is EvidenceStatus.WEAKLY_SUPPORTED
     assert report.assessments[0].direct_support is False
     assert report.unresolved == ["The system performs nightly backups."]
+
+
+def test_empty_model_selection_keeps_explicit_pdf_requirements_only():
+    excerpt = "Use a separate mechanical control to activate equipment during a power loss."
+    body = f"Section 8. Emergency controls.\n{excerpt}"
+    source = _source("https://example.org/spec.pdf", body, "Safety manual").model_copy(
+        update={"pages": [SourcePage(page_number=4, text=body)]},
+    )
+    question = "What does section 8 require for emergency controls? Use https://example.org/spec.pdf"
+    facets = material_facets(question, [])
+    report = evaluate_evidence(ResearchRequest(question=question), [source], EvidenceModel('{"findings":[]}'),
+                               facets=facets)
+    assert [item.claim for item in report.assessments] == [excerpt]
+    other = question.replace("example.org/spec.pdf", "example.org/other.pdf")
+    report = evaluate_evidence(ResearchRequest(question=other), [source], EvidenceModel('{"findings":[]}'),
+                               facets=material_facets(other, []))
+    assert not report.assessments
 
 
 def test_independent_sources_are_corroborated_but_syndicated_copy_is_not():
@@ -82,6 +126,19 @@ def test_conflicting_claims_are_surface_and_marked_unresolved():
 
     assert [item.status for item in report.assessments] == [EvidenceStatus.CONFLICTING, EvidenceStatus.CONFLICTING]
     assert len(report.unresolved) == 2
+
+
+def test_negation_about_readers_is_not_a_contradiction_about_writes():
+    question = "Compare Alder and Birch for concurrent writes."
+    first = _source("https://alder.example/engine", "Alder uses row-level locking for concurrent writes.", "Alder")
+    second = _source("https://alder.example/updates",
+                     "Alder readers never block writers. Alder uses row-level locking for concurrent writes.", "Alder")
+    third = _source("https://birch.example/engine", "Birch does not offer row-level locking for concurrent writes.", "Birch")
+    sources = [first, second, third]
+    findings = [Finding(text=item.extracted_text, excerpt=item.extracted_text,
+                        sources=[{"url": item.url, "source_id": item.source_id}]) for item in sources]
+    report = assess_findings(findings, sources, facets=material_facets(question, []))
+    assert [item.status for item in report.assessments] == [EvidenceStatus.VERIFIED] * 3
 
 
 def test_missing_excerpt_is_weak_or_unknown_and_irrelevant_sources_are_reported():

@@ -14,7 +14,7 @@ from app.core.config import Settings
 from app.core.model_preferences import load_model_settings
 from app.adaptive import generate_follow_up_queries
 from app.corpus import ResearchCorpus
-from app.coverage import assess_coverage, material_facets, terms
+from app.coverage import assess_coverage, material_facets, passage_relevant, terms
 from app.evidence import evaluate_evidence
 from app.evidence_packet import build_evidence_packet
 from app.synthesis import synthesize
@@ -33,7 +33,7 @@ from app.models.research import (
 )
 from app.models.evidence import EvidenceReport
 from app.models.source import Source
-from app.planning import ResearchPlan, ResearchPlanningError, plan_research
+from app.planning import ResearchPlan, ResearchPlanningError, plan_research, recover_simple_plan
 from app.search.base import SearchProvider, SearchProviderError, SearchRequest
 from app.search.registry import get_configured_provider
 from app.web import WebpageFetchError, WebpageFetcher
@@ -110,14 +110,26 @@ def collect_research(
     deadline = budget.deadline if budget.deadline is not None else started + budget.timeout_seconds
     if progress and request.subject:
         progress("context", f"Resolved subject: {request.subject.label}.", request.question, None)
-    plan = plan_research(request, model)
+    try:
+        plan = plan_research(request, model)
+    except ResearchPlanningError as error:
+        plan = recover_simple_plan(request, error.response)
+        if plan is None:
+            raise
+        if progress:
+            progress("planning", "Recovered an invalid model plan with one bounded search phrase.", None, None)
     facets = material_facets(request.question, [task.question for task in plan.tasks])
     if progress:
         progress("planning", f"Research plan created: {plan.title}.", None, None)
         if plan.subject_guard_applied:
             progress("context", "Replaced or removed search phrases that did not match the resolved subject.", None, None)
     corpus = ResearchCorpus()
-    queries = _queries(plan)[:budget.max_searches]
+    comparison_queries = tuple(dict.fromkeys(
+        f"{facet.subject} {facet.other_subject} {facet.criterion}"
+        for facet in facets if facet.subject and facet.other_subject
+        and next(item.subject for item in facets if item.subject) == facet.subject
+    ))
+    queries = tuple(dict.fromkeys((*comparison_queries, *_queries(plan))))[:budget.max_searches]
     batches: list[list[str]] = []
     # Explicit public documents are part of the user's scope. They still go
     # through the ordinary corpus, access checks, fetcher, and retrieval budget.
@@ -427,7 +439,12 @@ class ConfiguredResearchRunner:
             details.append(f"Page retrievals failed: {collection.retrieval_failures}.")
         if collection.budget_exhausted or deadline_exhausted:
             details.append("Research budget exhausted before all planned work completed.")
-        packet = build_evidence_packet(evidence, sources, request.question)
+        packet = build_evidence_packet(evidence, sources, request.question, facets=facets)
+        by_url = {source.url: source for source in sources}
+        facet_claims = [(facet.label, frozenset(
+            claim.id for claim in packet.claims if any((not facet.requires_page or passage.locator)
+                and passage_relevant(facet, passage.excerpt, by_url[passage.url]) for passage in claim.passages)
+        )) for facet in facets]
         if progress and packet.claims:
             progress("synthesizing", "Composing the answer from verified claims.", None, None)
         outcome = synthesize(
@@ -435,6 +452,7 @@ class ConfiguredResearchRunner:
             can_call_model=lambda: monotonic() - started < settings.research_timeout_seconds,
             on_repair=(lambda: progress("synthesizing", "Repairing the claim-selection JSON once.", None, None))
             if progress else None,
+            facet_claims=facet_claims,
         )
         coverage = assess_coverage(facets, evidence, outcome.record, sources)
         if not sources:
@@ -455,8 +473,6 @@ class ConfiguredResearchRunner:
             details.append("Retrieved sources were retained, but no directly supported claim could be used in an answer.")
             diagnostic = diagnostic or ResearchDiagnostic(code="insufficient_verified_evidence", stage="evaluating")
         details.extend(packet.limitations)
-        if len(outcome.record.claim_ids) < len(packet.claims) and outcome.record.claim_ids:
-            details.append("Some verified claims were omitted from the answer and remain available in the evidence report.")
         for facet in coverage:
             if facet.status != "supported":
                 details.append(f"{facet.status.capitalize()} research facet: {facet.label}.")

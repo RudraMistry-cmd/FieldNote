@@ -52,6 +52,24 @@ class Model:
         return ModelResponse(text=value, model="fixture", provider="ollama", finish_reason="stop")
 
 
+def test_model_selection_cannot_remove_verified_facet_evidence():
+    first = source()
+    second_text = "Clients can rotate credentials without downtime."
+    second = source("src2", "https://example.org/rotation").model_copy(update={
+        "extracted_text": second_text, "pages": [SourcePage(page_number=3, text=second_text)],
+    })
+    evidence = EvidenceReport(assessments=[assessment(first),
+        assessment(second, claim=second_text, excerpts=[second_text])])
+    record = build_evidence_packet(evidence, [first, second], QUESTION.question)
+    result = synthesize(QUESTION, record, Model(selection()), can_call_model=lambda: True,
+                        facet_claims=[("Signed requests", frozenset({"claim-1"})),
+                                      ("Credential rotation", frozenset({"claim-2"}))])
+    assert result.record.mode is SynthesisMode.DETERMINISTIC
+    assert result.diagnostics == ("omitted_verified_facet_evidence",)
+    assert "### Credential rotation" in result.answer
+    assert {c.excerpt for c in result.record.citations} == {EXCERPT, second_text}
+
+
 @pytest.mark.parametrize("provider", ["ollama", "google"])
 def test_provider_adapters_accept_same_claim_contract_and_resolve_citations(provider):
     config = Settings(_env_file=None, model_provider=provider, model_name="fixture",

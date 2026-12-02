@@ -86,3 +86,42 @@ def test_pdf_page_facet_requires_the_document_version_and_a_physical_locator():
     assert [f.status for f in assess_coverage(facets, EvidenceReport(), numbered, [source])] == ["supported", "supported"]
     stale = source.model_copy(update={"title": "Web Guidelines 2.0"})
     assert all(f.status == "unanswered" for f in assess_coverage(facets, EvidenceReport(), numbered, [stale]))
+
+
+def test_wrapped_requirement_is_selected_from_target_section():
+    text = (
+        "Section 7. External power\n"
+        "7.1 Attach the red lead before attaching the black lead.\n"
+        "Section 8. External controls\n"
+        "8.1 Every switch must be operable using a separate\n"
+        "mechanical interface during a power loss.\n"
+        "Section 9. Maintenance\n"
+        "9.1 Replace each switch after the annual test."
+    )
+    source = Source(url="https://example.org/spec.pdf", title="Service requirements", source_id="spec",
+                    extracted_text=text, pages=[SourcePage(page_number=4, text=text)])
+    question = ("What does section 8 require for external controls? "
+                "Give the physical page using https://example.org/spec.pdf")
+    facets = material_facets(question, [])
+    candidates = _candidate_passages(question, [source], facets=facets)
+    body = next(p for p in candidates.values() if "power loss" in p.text)
+    assert body.text in text and "\nmechanical interface" in body.text
+    assert facets[0].id in body.facet_ids
+    assert all("red lead" not in p.text and "annual test" not in p.text for p in candidates.values())
+
+
+def test_comparison_passages_are_balanced_and_do_not_misattribute_adjacent_labels():
+    question = "Compare Alder and Beech for concurrent writes and operational overhead."
+    sources = [
+        Source(url="https://example.org/alder", title="Alder reference", source_id="alder", extracted_text=(
+            "Alder only allows one writer at any instant.\n\nAlder requires no administration."
+        )),
+        Source(url="https://example.org/beech", title="Beech reference", source_id="beech", extracted_text=(
+            "Beech requires a database server.\n\nConcurrent transactions can write to separate file blocks."
+        )),
+    ]
+    facets = material_facets(question, [])
+    candidates = _candidate_passages(question, sources, facets=facets)
+    assert {fid for p in candidates.values() for fid in p.facet_ids} == {f.id for f in facets}
+    assert all(p.source_id == "alder" for p in candidates.values() if facets[0].id in p.facet_ids)
+    assert not passage_relevant(facets[3], "Alder requires no administration. Beech", sources[1])

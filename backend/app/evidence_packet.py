@@ -1,9 +1,11 @@
 """Select exact passages from already evaluated and retained evidence."""
 
 from collections.abc import Iterator, Sequence
+from itertools import zip_longest
 
+from app.coverage import passage_relevant
 from app.evidence import _is_instruction_like, _tokens
-from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus
+from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus, QuestionFacet
 from app.models.source import Source
 from app.models.synthesis import EvidencePacket, EvidencePassage, PacketClaim
 
@@ -37,6 +39,7 @@ def verified_passages(
 
 def build_evidence_packet(
     evidence: EvidenceReport, sources: Sequence[Source], question: str = "",
+    *, facets: Sequence[QuestionFacet] = (),
 ) -> EvidencePacket:
     limitations = []
     if any(a.status is EvidenceStatus.CONFLICTING for a in evidence.assessments):
@@ -74,6 +77,14 @@ def build_evidence_packet(
             claims.append(PacketClaim(id=f"claim-{len(claims) + 1}", text=text, status=assessment.status,
                                       passages=tuple(passages)))
             seen_claims.add(text.casefold())
-        if len(claims) == _MAX_CLAIMS:
-            break
-    return EvidencePacket(claims=tuple(claims), limitations=tuple(limitations))
+    if facets:
+        by_url = {source.url: source for source in sources}
+        buckets = ([claim for claim in claims if any(
+            (not facet.requires_page or passage.locator)
+            and passage_relevant(facet, passage.excerpt, by_url[passage.url])
+            for passage in claim.passages)] for facet in facets)
+        ordered = {claim.id: claim for row in zip_longest(*buckets) for claim in row if claim is not None}
+        for claim in claims:
+            ordered.setdefault(claim.id, claim)
+        claims = list(ordered.values())
+    return EvidencePacket(claims=tuple(claims[:_MAX_CLAIMS]), limitations=tuple(limitations))
