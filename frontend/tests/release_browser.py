@@ -25,6 +25,8 @@ SCENARIOS = {
     "unavailable-source": "What are Python context variables? Use https://docs.python.org/3/library/contextvars.html "
                           "and check https://docs.python.org/3/library/fieldnote-audit-missing.html",
     "keyword": "Explain what random access memory is and how it differs from long-term storage.",
+    "holdout": "Compare Python list and tuple for mutability and item access. "
+               "Use https://docs.python.org/3/library/stdtypes.html",
 }
 
 
@@ -119,7 +121,7 @@ def wait_job(page, job_id, start, timeout=330):
             "first_progress": first_progress}
 
 
-def live_check(browser, output, scenario):
+def live_check(browser, output, scenario, *, inspect_report=False):
     question = SCENARIOS[scenario]
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     errors, failures = diagnostics(page)
@@ -136,6 +138,27 @@ def live_check(browser, output, scenario):
     assert call.value.ok, call.value.status
     report = wait_job(page, call.value.json()["job_id"], start)
     page.screenshot(path=output / f"research-{scenario}.png", full_page=True)
+    if inspect_report and report["citations"]:
+        screen_checks = []
+        heading = page.get_by_role("heading", name="Research report")
+        expect(heading).to_be_visible(timeout=12_000)
+        for width, height in ((1440, 900), (390, 844)):
+            page.set_viewport_size({"width": width, "height": height})
+            expect(heading).to_be_visible()
+            buttons = page.get_by_role("article", name="Research report").get_by_role("button", name="Source 1", exact=True)
+            first = buttons.first
+            expect(first).to_be_visible()
+            first.focus()
+            expect(first).to_be_focused()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.screenshot(path=output / f"report-{scenario}-{width}.png", full_page=True)
+            first.press("Enter")
+            detail = page.get_by_role("dialog", name="Source details")
+            expect(detail).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(detail).to_be_hidden()
+            screen_checks.append({"viewport": [width, height], "focused_citation": True, "source_dialog": True})
+        report["screen_checks"] = screen_checks
     page.close()
     return {"question": question, **report, "browser_errors": errors, "failed_responses": failures}
 
@@ -199,6 +222,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--live", choices=SCENARIOS)
+    parser.add_argument("--inspect-report", action="store_true")
     parser.add_argument("--followup", action="store_true")
     parser.add_argument("--monitor", action="store_true")
     args = parser.parse_args()
@@ -207,7 +231,7 @@ def main():
         browser = playwright.chromium.launch(channel="chrome", headless=False)
         if args.live:
             file = f"research-{args.live}.json"
-            report = live_check(browser, args.output, args.live)
+            report = live_check(browser, args.output, args.live, inspect_report=args.inspect_report)
         elif args.followup:
             file = "subject-follow-up.json"
             report = followup_check(browser, args.output)

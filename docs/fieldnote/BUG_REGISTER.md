@@ -4,7 +4,7 @@ See the [baseline audit](FINAL_AUDIT_REPORT.md) and [remediation results](REMEDI
 
 | ID | Classification | Severity and impact | Status | Disposition |
 | --- | --- | --- | --- | --- |
-| FN-01 | Research quality | High. A valid citation may support only a small part of the answer. | Facet checks added. Material gaps remain in live technical, comparison and PDF runs | Fix before release |
+| FN-01 | Research quality | High. A valid citation may support only a small part of the answer. | Technical, comparison and PDF facets were supported in the cloud follow-up at `a005cb6`. Open for wider and local-first acceptance | Fix before release |
 | FN-02 | Search provider limitation | High. Ordinary keyword questions may yield no source under the keyless default. | Open, release-blocking | Fix before release |
 | FN-03 | Link-following quality | High. Low-value navigation can consume the fetch budget and obscure primary evidence. | Structural filtering and ranking added. Some low-value links remain in real traces | Fix before release |
 | FN-04 | Project isolation and analysis lookup | High. Project evidence could be opened without its project scope. | Resolved in `4e1c413` | Fix before release |
@@ -25,6 +25,8 @@ See the [baseline audit](FINAL_AUDIT_REPORT.md) and [remediation results](REMEDI
 Submit the technical and comparative questions in the audit report with Ollama `llama3.2:3b`. Expect actual task behavior for both Python mechanisms, and both databases evaluated on the same criteria. At `4e1c413`, the Python answer stated native support. The comparison cited a 2015 SQLite website traffic example. Neither answered its full question. Source and excerpt resolution succeeded. The model-selection diagnostics were `unreferenced_prose` and `unknown_claim_id`; fallback retained exactly the accepted evidence. `evidence.py` ranks and caps candidate passages, and `synthesis.py` can only choose from the resulting packet. The relative contribution of passage ranking, search coverage, and model selection is unmeasured. Add explicit tests for facet coverage, require a checked limitation for each unanswered facet, and add realistic comparison fixtures with uneven evidence. Keep citation validation.
 
 In the remediation, the technical run found a passage about `asyncio.to_thread` while the task facet remained unanswered. One of four comparative facets had support. The accessible PDF yielded a physical locator but no substantive answer. The live research quality gate remains open.
+
+The follow-up at `a005cb6` records each earlier loss separately. The latest cloud runs covered the two technical facets, four database facets and both PDF facets, including the physical page. The holdout comparison left both “Python list” facets unanswered despite retrieved passages about both subjects. It exposed asymmetric topic-qualifier matching during passage selection and an unselected supporting candidate during extraction. The actual citations and side-by-side failure traces are in [remediation verification](REMEDIATION_VERIFICATION.md). The saved Gemini model failed before retrieval with HTTP 503. The isolated run used another Gemini model. Local-first verification was deferred at the user's request.
 
 ## FN-02 — keyless default lacks sufficient discovery
 
