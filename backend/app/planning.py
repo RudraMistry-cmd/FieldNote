@@ -177,13 +177,25 @@ def plan_research(request: ResearchRequest, provider: ModelProvider) -> Research
 
 
 def recover_simple_plan(request: ResearchRequest, response: ModelResponse | None) -> ResearchPlan | None:
-    """Derive one bounded search phrase when structured planning fails on a narrow request."""
+    """Derive bounded queries from the user's question when a model plan is malformed."""
     question = " ".join(_EMBEDDED_URL.sub("", request.question).split()).strip(" .?!")
     if (response is None or request.workflow or len(question) > 220 or len(question.split()) < 2
-            or request.question.count("?") > 1
-            or re.search(r"\b(?:compare|versus|vs\.?|and|also)\b", question, re.I)):
+            or request.question.count("?") > 1):
         return None
     if request.subject and not valid_subject_query(question, request.subject):
         return None
-    return ResearchPlan(question=request.question, tasks=(ResearchTask(question=question, queries=(question,)),),
+    from app.coverage import material_facets
+
+    facets = material_facets(request.question, ())
+    subjects = tuple(dict.fromkeys(facet.subject for facet in facets if facet.subject))
+    if subjects and len(subjects) != 2:
+        return None
+    query = question
+    if subjects:
+        query = f"{subjects[0]} {subjects[1]} " + " ".join(dict.fromkeys(
+            facet.criterion for facet in facets if facet.criterion
+        ))
+    if len(query) > 240:
+        return None
+    return ResearchPlan(question=request.question, tasks=(ResearchTask(question=question, queries=(query,)),),
                         model_response=response)

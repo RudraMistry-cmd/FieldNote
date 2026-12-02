@@ -125,7 +125,9 @@ def collect_research(
             progress("context", "Replaced or removed search phrases that did not match the resolved subject.", None, None)
     corpus = ResearchCorpus()
     comparison_queries = tuple(dict.fromkeys(
-        f"{facet.subject} {facet.other_subject} {facet.criterion}"
+        f"{facet.subject} {facet.other_subject} " + " ".join(dict.fromkeys(
+            item.criterion for item in facets if item.subject == facet.subject
+        ))
         for facet in facets if facet.subject and facet.other_subject
         and next(item.subject for item in facets if item.subject) == facet.subject
     ))

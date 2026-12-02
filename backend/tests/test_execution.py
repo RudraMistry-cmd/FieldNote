@@ -60,6 +60,20 @@ def test_malformed_simple_plan_recovers_with_one_guarded_search():
     assert any("Recovered an invalid model plan" in event[1] for event in events)
 
 
+def test_malformed_comparison_plan_keeps_both_subjects_and_dimensions():
+    question = "Compare PNG and JPEG for compression and transparency."
+    searches = Search({})
+    result = collect_research(
+        ResearchRequest(question=question), PlanModel([]), searches,
+        lambda url: Source(url=url, title="Unused", extracted_text="Unused."),
+        budget=ResearchBudget(max_searches=1, max_follow_up_searches=0),
+    )
+    assert len(searches.queries) == 1
+    query = searches.queries[0][0]
+    assert all(term in query for term in ("PNG", "JPEG", "compression", "transparency"))
+    assert result.plan.question == question
+
+
 def test_collects_pages_with_provenance_and_retains_partial_failures():
     request = ResearchRequest(question="Compare product details and supporting documentation.")
     model = PlanModel([
