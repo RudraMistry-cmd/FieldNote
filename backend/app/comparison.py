@@ -1,0 +1,107 @@
+"""Attribute exact comparison prose to the subject that owns its predicate."""
+
+import re
+from collections.abc import Iterator
+
+_WORD = re.compile(r"[\w]+")
+_BREAK = re.compile(r"(?<=[.!?])\s+(?=[A-Z]|[a-z_]+\.)|\n\s*\n|;\s+")
+_CONTRAST = re.compile(r",?\s+\b(?:whereas|while|but|and)\s+", re.I)
+_PREDICATE = re.compile(
+    r"\b(?:is|are|was|were|has|have|had|can|cannot|could|may|must|shall|will|would|does|do|did|"
+    r"(?:allow|avoid|block|depend|enable|include|offer|permit|provide|require|support|use|"
+    r"retain|contain|represent|store|arrange|define|operate|limit|serialize|copy|inherit|"
+    r"run|start|install|configure|maintain|handle|perform|write|read|accept|return|preserve)"
+    r"(?:s|es)?|copies|starts|takes)\b",
+    re.I,
+)
+_INTRODUCTION = re.compile(r"^(?:(?:the|a|an|both|only|each)\s+)*$", re.I)
+_REFERENCE = re.compile(r"^(?:it|they|these|those|the former|the latter)\b", re.I)
+_UNRESOLVED = re.compile(r"\b(?:unclear whether|unknown whether|unconfirmed|proposed to|planned to|"
+                         r"would potentially|may eventually|cannot verify|not yet known)\b", re.I)
+
+
+def _name(label: str) -> re.Pattern[str]:
+    if re.fullmatch(r"[\w]+(?:\.[\w]+)+", label):
+        return re.compile(r"(?<![\w.])" + re.escape(label) + r"(?![\w.])", re.I)
+    words = _WORD.findall(label)
+    parts = [re.escape(word) + ("s?" if i == len(words) - 1 and word.isalpha() and not word.lower().endswith("s")
+                               else "") for i, word in enumerate(words)]
+    return re.compile(r"(?<![\w])" + r"[ ._/-]+".join(parts) + r"(?![\w])", re.I)
+
+
+def attributed_predicates(excerpt: str, subject: str, other: str, identity: str) -> Iterator[str]:
+    """Keep predicate text only when a named subject, signature or source anchors it.
+
+    Bare names inherit a leading qualifier only from the source identity or an
+    explicit full mention in this excerpt. Numbers and API symbols remain exact.
+    """
+    target, rival = _name(subject), _name(other)
+    patterns = []
+    for label, full in ((subject, target), (other, rival)):
+        words = _WORD.findall(label)
+        qualifier = " ".join(words[:-1])
+        if (" " in label and "." not in label and len(words) > 1
+                and not any(word.isupper() or any(char.isdigit() for char in word) for word in words[1:])
+                and not any(char.isdigit() for char in qualifier)
+                and (_name(qualifier).search(identity) or full.search(excerpt))):
+            patterns.append(re.compile(full.pattern + "|" + _name(words[-1]).pattern, re.I))
+        else:
+            patterns.append(full)
+    target, rival = patterns
+    if target.pattern == rival.pattern:
+        return
+    source_is_target = bool(target.search(identity) and not rival.search(identity))
+    if not target.search(excerpt) and not rival.search(excerpt) and source_is_target:
+        if len(_WORD.findall(subject)) == 1 and _PREDICATE.search(excerpt) and not _REFERENCE.match(excerpt.strip()):
+            yield excerpt
+        return
+
+    signature = False
+    for unit in _BREAK.split(excerpt):
+        unit = unit.strip()
+        if not unit:
+            continue
+        if rival.search(unit):
+            signature = False
+        own_signature = target.match(unit) or re.match(r"^(?:async\s+|class\s+|def\s+)+", unit)
+        if own_signature and target.search(unit) and not rival.search(unit) and (
+            re.match(r"^[^\n]+\([^\n]*\)\s*[¶:]?\s*$", unit) or target.fullmatch(unit.rstrip(":"))
+        ):
+            signature = True
+            continue
+        pieces = []
+        end = len(unit)
+        for join in reversed(list(_CONTRAST.finditer(unit))):
+            if (start := (target.match(unit, join.end()) or rival.match(unit, join.end()))) and (
+                (predicate := _PREDICATE.search(unit, start.end(), end))
+                and len(_WORD.findall(unit[start.end():predicate.start()])) <= 4
+            ):
+                # A coordinated noun phrase such as “A and B both use” has
+                # one shared predicate and must stay together.
+                left_subject = target.search(unit, 0, join.start()) or rival.search(unit, 0, join.start())
+                if left_subject and _PREDICATE.search(unit, left_subject.end(), join.start()):
+                    pieces.append(unit[join.end():end])
+                    end = join.start()
+        for clause in [unit[:end], *reversed(pieces)]:
+            if _UNRESOLVED.search(clause):
+                continue
+            if clause.lower().startswith(("unlike ", "compared with ")) and "," in clause:
+                clause = clause.split(",", 1)[1].lstrip()
+            first = target.search(clause)
+            second = rival.search(clause)
+            if not first:
+                if signature and not second and _PREDICATE.search(clause):
+                    yield clause
+                continue
+            if first.start() and not _INTRODUCTION.fullmatch(clause[:first.start()]):
+                if not (second and re.fullmatch(r"(?:both\s+)?", clause[:second.start()], re.I)):
+                    continue
+            end = first.end()
+            if second:
+                a, b = sorted((first, second), key=lambda item: item.start())
+                if a.end() > b.start() or not re.fullmatch(r"\s*(?:and|&)\s*", clause[a.end():b.start()], re.I):
+                    continue
+                end = b.end()
+            tail = clause[end:].strip(" :\n")
+            if tail and _PREDICATE.search(tail):
+                yield tail

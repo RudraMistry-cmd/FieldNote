@@ -4,6 +4,7 @@ import re
 from collections.abc import Sequence
 from urllib.parse import urlsplit
 
+from app.comparison import attributed_predicates
 from app.models.evidence import EvidenceReport, EvidenceStatus, QuestionFacet
 from app.models.source import Source
 from app.models.synthesis import SynthesisRecord
@@ -17,7 +18,7 @@ _NUMBERS = {name: i for i, name in enumerate(
     ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 )}
 _URL = re.compile(r"https?://[^\s<>]+", re.I)
-_COMPARISON = re.compile(r"(?:\bcompare\s+|\bdifference between\s+)?(.+?)\s+(?:versus|vs\.?|and)\s+(.+?)(?:\s*[:;]\s*|\s+(?:on|for|in terms of|across)\s+)(.+)", re.I)
+_COMPARISON = re.compile(r"(?:\bcompare\s+|\bdifference between\s+)?(.+?)\s+(?:versus|vs\.?|and)\s+(.+?)(?:\s*[:;]\s*|\s+(?:on|for|in terms of|across|regarding|with respect to)\s+)(.+)", re.I)
 _SECTION = re.compile(r"\b(?:section|guideline|chapter)\s+(\d+(?:\.\d+)*)(?![\d.])", re.I)
 _VERSION = re.compile(r"\b(?:v(?:ersion)?\.?\s*|release\s+)(\d+(?:\.\d+)*)(?![\d.])", re.I)
 _DOCUMENT_VERSION = re.compile(r"\b[A-Z][A-Z0-9-]{1,20}\s+(\d+\.\d+(?:\.\d+)*)\b")
@@ -35,12 +36,16 @@ def _concepts(value: str) -> set[str]:
     value = re.sub(r"\b(?:simultaneous(?:ly)?|concurr\w*)\b", "concurrent", value, flags=re.I)
     value = re.sub(r"\b(?:writ(?:e|er|ing)s?)\b", "write", value, flags=re.I)
     value = re.sub(r"\bpropagat\w*\b", "propagate", value, flags=re.I)
+    value = re.sub(r"\b(?:im|in|un)(?=[a-z]{3,}(?:able|ible|ability|ibility)\b)", "", value, flags=re.I)
+    value = re.sub(r"\b([a-z]{3,})(?:ability|ibility|able|ible)\b", r"\1abil", value, flags=re.I)
     return terms(value)
 
 
 def _matches_criterion(facet: QuestionFacet, text: str) -> bool:
     criterion = _concepts(_DOCUMENT_VERSION.sub("", _VERSION.sub("", _SECTION.sub("", facet.criterion))))
     criterion -= _concepts(facet.subject or "") | _NUMBERS.keys()
+    if len(criterion) > 1:
+        criterion -= {"item", "element", "behavior", "property", "capability"}
     if not criterion:
         return False
     concepts = _concepts(text)
@@ -137,26 +142,11 @@ def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context
         versions = _VERSION.findall(f"{source.title} {context} {excerpt}") or _NUMBERED_VERSION.findall(source.title)
         if facet.version not in versions or any(value != facet.version for value in versions):
             return False
-    if facet.subject:
-        subject = terms(facet.subject)
-        other = terms(facet.other_subject or "") - subject
-        text = terms(excerpt)
-        source_identity = terms(f"{source.title} {urlsplit(str(source.url)).path}")
-        discriminators = subject - terms(facet.other_subject or "")
-        other_label = facet.other_subject or ""
-        mentions_other = (bool(re.search(rf"(?<!\w){re.escape(other_label)}(?!\w)", excerpt, re.I))
-                          if "." in other_label else bool(other and other <= text))
-        if mentions_other:
-            return False
-        if len(subject) == 1 and not excerpt.endswith((".", "!", "?")) and text & subject and any(
-            re.search(rf"\s{re.escape(word)}\s*$", excerpt, re.I) for word in subject
-        ):
-            # Flattened comparison tables can attach the next column/row
-            # label to a statement belonging to the previous value.
-            return False
-        if not subject <= text and (not subject <= source_identity or (other and other <= source_identity)
-                                    or (len(subject) > 1 and not discriminators <= text)):
-            return False
+    if facet.subject and facet.other_subject:
+        identity = f"{source.title} {urlsplit(str(source.url)).path}"
+        return any(_matches_criterion(facet, predicate) for predicate in attributed_predicates(
+            excerpt, facet.subject, facet.other_subject, identity,
+        ))
     return _matches_criterion(facet, excerpt) or (
         section_topic and not facet.requires_page and len(terms(excerpt.partition("\n")[2] or excerpt)) >= 6
         and bool(re.search(r"[.!?](?:\s|$)", excerpt))
