@@ -34,6 +34,9 @@ def test_comparison_predicates_have_local_owners(question, title, text, criterio
     "It is unclear whether Alder supports compression.",
     "Alder reports the results of Beech's compression tests.",
     "Beech offers compression, while Alder supports transparency.",
+    "Alder is mentioned in a discussion of compression.",
+    "Alder has no documentation establishing whether compression is supported.",
+    "Alder is cited by the compression working group.",
 ])
 def test_rival_or_ambiguous_text_cannot_answer_target_facet(text):
     facet = material_facets("Compare Alder and Beech for compression.", [])[0]
@@ -62,3 +65,24 @@ def test_candidate_keeps_exact_excerpt_but_maps_only_its_supported_predicate():
     facets = material_facets(question, [])
     passages = _candidate_passages(question, [source], facets=facets)
     assert [(passage.text, passage.facet_ids) for passage in passages.values()] == [(text, ("facet-1", "facet-4"))]
+
+
+def test_topical_passages_do_not_enter_the_comparison_packet_input():
+    text = "Alder is mentioned in a discussion of compression. Beech has no documentation on compression."
+    source = Source(url="https://example.org/reference", title="Alder and Beech", source_id="ref", extracted_text=text)
+    question = "Compare Alder and Beech for compression."
+    assert not _candidate_passages(question, [source], facets=material_facets(question, []))
+
+
+def test_numeric_columns_without_subject_headers_do_not_inherit_the_article_subject():
+    text = "Usable capacity 32 bytes 128 bytes. Data payload uses the available space."
+    facet = material_facets("Compare Alder and Beech for usable capacity.", [])[0]
+    source = Source(url="https://example.org/reference", title="Alder reference", extracted_text=text)
+    assert not passage_relevant(facet, text, source)
+
+
+def test_conversion_article_does_not_assign_unqualified_claim_to_destination():
+    text = "Converting cannot recover detail the original compression already discarded."
+    facet = material_facets("Compare Ember and Quartz for compression.", [])[0]
+    source = Source(url="https://example.org/reference", title="Convert QZ to Ember", extracted_text=text)
+    assert not passage_relevant(facet, text, source)

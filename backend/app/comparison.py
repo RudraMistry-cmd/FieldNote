@@ -16,17 +16,24 @@ _PREDICATE = re.compile(
 )
 _INTRODUCTION = re.compile(r"^(?:(?:the|a|an|both|only|each)\s+)*$", re.I)
 _REFERENCE = re.compile(r"^(?:it|they|these|those|the former|the latter)\b", re.I)
-_UNRESOLVED = re.compile(r"\b(?:unclear whether|unknown whether|unconfirmed|proposed to|planned to|"
-                         r"would potentially|may eventually|cannot verify|not yet known)\b", re.I)
+_COLLAPSED_COLUMNS = re.compile(r"\b\d+(?:\.\d+)?\s*(?P<unit>[a-z]{1,12})\s+\d+(?:\.\d+)?\s*(?P=unit)\b", re.I)
+_MULTI_SCOPE = re.compile(r"\b(?:compare|comparison|versus|vs|convert\w*|migrat\w*)\b", re.I)
+_UNRESOLVED = re.compile(
+    r"\b(?:whether|unconfirmed|proposed to|planned to|would potentially|may eventually|"
+    r"cannot verify|not yet known|lack(?:s|ing)? (?:of )?(?:evidence|documentation)|"
+    r"no (?:evidence|documentation)|(?:is|are|was|were|be) (?:only )?"
+    r"(?:mentioned|discussed|cited|referenced|considered))\b", re.I,
+)
 
 
-def _name(label: str) -> re.Pattern[str]:
+def _name(label: str, *, bare: bool = False) -> re.Pattern[str]:
     if re.fullmatch(r"[\w]+(?:\.[\w]+)+", label):
         return re.compile(r"(?<![\w.])" + re.escape(label) + r"(?![\w.])", re.I)
     words = _WORD.findall(label)
     parts = [re.escape(word) + ("s?" if i == len(words) - 1 and word.isalpha() and not word.lower().endswith("s")
                                else "") for i, word in enumerate(words)]
-    return re.compile(r"(?<![\w])" + r"[ ._/-]+".join(parts) + r"(?![\w])", re.I)
+    boundary = r"[\w-]" if bare else r"\w"
+    return re.compile(rf"(?<!{boundary})" + r"[ ._/-]+".join(parts) + rf"(?!{boundary})", re.I)
 
 
 def attributed_predicates(excerpt: str, subject: str, other: str, identity: str) -> Iterator[str]:
@@ -44,15 +51,16 @@ def attributed_predicates(excerpt: str, subject: str, other: str, identity: str)
                 and not any(word.isupper() or any(char.isdigit() for char in word) for word in words[1:])
                 and not any(char.isdigit() for char in qualifier)
                 and (_name(qualifier).search(identity) or full.search(excerpt))):
-            patterns.append(re.compile(full.pattern + "|" + _name(words[-1]).pattern, re.I))
+            patterns.append(re.compile(full.pattern + "|" + _name(words[-1], bare=True).pattern, re.I))
         else:
             patterns.append(full)
     target, rival = patterns
-    if target.pattern == rival.pattern:
+    if target.pattern == rival.pattern or _COLLAPSED_COLUMNS.search(excerpt):
         return
-    source_is_target = bool(target.search(identity) and not rival.search(identity))
+    source_is_target = bool(target.search(identity) and not rival.search(identity) and not _MULTI_SCOPE.search(identity))
     if not target.search(excerpt) and not rival.search(excerpt) and source_is_target:
-        if len(_WORD.findall(subject)) == 1 and _PREDICATE.search(excerpt) and not _REFERENCE.match(excerpt.strip()):
+        if (len(_WORD.findall(subject)) == 1 and _PREDICATE.search(excerpt)
+                and not _REFERENCE.match(excerpt.strip()) and not _UNRESOLVED.search(excerpt)):
             yield excerpt
         return
 
