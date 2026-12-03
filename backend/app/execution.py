@@ -1,8 +1,8 @@
 """Execute one research plan against the configured search and retrieval services."""
 
 import re
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from itertools import zip_longest
 from time import monotonic
@@ -32,7 +32,7 @@ from app.models.research import (
     ResearchStatus,
     SearchDebug,
 )
-from app.models.evidence import EvidenceReport
+from app.models.evidence import EvidenceReport, EvidenceStatus, QuestionFacet
 from app.models.source import Source
 from app.planning import ResearchPlan, ResearchPlanningError, plan_research, recover_simple_plan
 from app.search.base import SearchProvider, SearchProviderError, SearchRequest
@@ -93,6 +93,7 @@ class ResearchCollection:
     fetch_debug: tuple[FetchDebug, ...]
     budget_exhausted: bool = False
     retry_attempts: int = 0
+    follow_up_searches: int = 0
 
 
 def _queries(plan: ResearchPlan) -> tuple[str, ...]:
@@ -317,8 +318,118 @@ def collect_research(
 
     return ResearchCollection(
         plan, corpus, tuple(all_queries), search_failures, invalid_results, retrieval_failures,
-        tuple(search_debug), tuple(fetch_debug), budget_exhausted, retry_attempts,
+        tuple(search_debug), tuple(fetch_debug), budget_exhausted, retry_attempts, len(follow_ups),
     )
+
+
+def _unanswered_facets(facets: Sequence[QuestionFacet], evidence: EvidenceReport,
+                       sources: Sequence[Source]) -> list[QuestionFacet]:
+    by_id = {source.source_id: source for source in sources}
+    return [facet for facet in facets if not any(
+        assessment.direct_support and assessment.status in {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED}
+        and any(reference.source_id in by_id and passage_relevant(facet, excerpt, by_id[reference.source_id])
+                for reference in assessment.sources for excerpt in assessment.excerpts)
+        for assessment in evidence.assessments
+    )]
+
+
+def _merge_evidence_passes(first: EvidenceReport, later: EvidenceReport) -> EvidenceReport:
+    """Keep earlier verified findings if a bounded re-evaluation omits them."""
+    def key(assessment):
+        return (assessment.claim, tuple(assessment.excerpts),
+                tuple((str(reference.url), reference.source_id) for reference in assessment.sources))
+    later_keys = {key(item) for item in later.assessments}
+    missing = [item for item in first.assessments if key(item) not in later_keys]
+    if not missing and not later.provider_error_code:
+        return later
+    unresolved = list(dict.fromkeys((*first.unresolved, *later.unresolved,
+        "Follow-up evidence was not jointly rechecked with all earlier findings.")))
+    return EvidenceReport(
+        source_assessments=later.source_assessments or first.source_assessments,
+        assessments=[*later.assessments, *missing], unresolved=unresolved,
+        provider_error_code=later.provider_error_code,
+    )
+
+
+def follow_up_unanswered_facets(
+    request: ResearchRequest, facets: Sequence[QuestionFacet], evidence: EvidenceReport, collection: ResearchCollection,
+    search: SearchProvider, fetch: Callable[[str, float], Source], *, deadline: float,
+    max_follow_ups: int, max_page_fetches: int, progress: ProgressReporter | None = None,
+) -> ResearchCollection:
+    """Try one targeted search and fetch after evidence evaluation, without a loop."""
+    remaining_slots = max_follow_ups - collection.follow_up_searches
+    page_slots = max_page_fetches - len(collection.fetch_debug)
+    missing = _unanswered_facets(facets, evidence, list(collection.corpus.sources()))
+    if not missing or remaining_slots <= 0 or page_slots <= 0 or deadline - monotonic() <= 15:
+        return collection
+    first = missing[0]
+    criteria = tuple(dict.fromkeys(facet.criterion for facet in missing if facet.subject == first.subject))[:2]
+    names = f"{first.subject} {first.other_subject}" if first.subject and first.other_subject else ""
+    query = " ".join((*names.split(), *criteria, "official documentation")) if names else (
+        f"{first.label} official documentation"
+    )
+    key = " ".join(query.split()).casefold()
+    if (any(" ".join(previous.split()).casefold() == key for previous in collection.queries_attempted)
+            or request.subject and not valid_subject_query(query, request.subject)):
+        return collection
+    if progress:
+        progress("follow_up", "Searching for evidence missing from the evaluated facets.", query, None)
+    search_timeout = min(10.0, deadline - monotonic() - 10)
+    if search_timeout <= 0:
+        return collection
+    searches = list(collection.search_debug)
+    fetches = list(collection.fetch_debug)
+    errors = collection.search_failures
+    retrieval_failures = collection.retrieval_failures
+    invalid_results = collection.invalid_results
+    try:
+        results = search.search(SearchRequest(
+            query=query, limit=_RESULTS_PER_QUERY, timeout_seconds=search_timeout,
+        ))
+    except SearchProviderError as error:
+        searches.append(SearchDebug(query=query, status="failed", result_count=0, accepted_count=0,
+                                    invalid_count=0, error=str(error)))
+        return replace(collection, queries_attempted=(*collection.queries_attempted, query),
+                       search_failures=errors + 1, search_debug=tuple(searches),
+                       follow_up_searches=collection.follow_up_searches + 1)
+    candidates = []
+    invalid = 0
+    already_fetched = {item.url for item in fetches}
+    for result in results[:_RESULTS_PER_QUERY]:
+        try:
+            collection.corpus.add_search_result(result, query=query)
+            if result["url"] not in already_fetched and not (known := collection.corpus.get(result["url"])).extracted_text:
+                candidates.append(result["url"])
+        except (ValueError, KeyError, TypeError):
+            invalid += 1
+    searches.append(SearchDebug(query=query, status="ok" if results else "empty",
+                                result_count=len(results), accepted_count=len(results[:_RESULTS_PER_QUERY]) - invalid,
+                                invalid_count=invalid, urls=[item["url"] for item in results[:_RESULTS_PER_QUERY]
+                                                             if isinstance(item, dict) and isinstance(item.get("url"), str)]))
+    for url in candidates[:page_slots]:
+        remaining = deadline - monotonic() - 10
+        if remaining <= 0:
+            break
+        try:
+            source = fetch(url, min(10.0, remaining))
+            if request.subject and not source_matches_subject(
+                source.title, str(source.url), source.extracted_text or "", request.subject,
+            ):
+                fetches.append(FetchDebug(url=url, status="subject_mismatch",
+                                          reason=f"Source could not be attributed to {request.subject.label}."))
+                continue
+            collection.corpus.add_source(source, requested_url=url)
+            fetches.append(FetchDebug(url=url, status="fetched",
+                                      extracted_characters=len(source.extracted_text or ""),
+                                      reason="Evidence-driven follow-up for unanswered facets."))
+        except (WebpageFetchError, ValueError) as error:
+            retrieval_failures += 1
+            fetches.append(FetchDebug(url=url, status="failed", error=str(error),
+                                      reason="Evidence-driven follow-up for unanswered facets."))
+    return replace(collection, queries_attempted=(*collection.queries_attempted, query),
+                   search_failures=errors, invalid_results=invalid_results + invalid,
+                   retrieval_failures=retrieval_failures, search_debug=tuple(searches), fetch_debug=tuple(fetches),
+                   follow_up_searches=collection.follow_up_searches + 1)
 
 
 def _debug_response(response) -> ModelResponseDebug:
@@ -399,6 +510,8 @@ class ConfiguredResearchRunner:
         reserve = min(60.0, settings.research_timeout_seconds * .40)
         collection_deadline = deadline - reserve
         fetcher = WebpageFetcher()
+        fetch_limit = min(settings.research_max_page_fetches, allocation) if allocation else settings.research_max_page_fetches
+        facet_follow_up_enabled = not allocation and settings.research_max_follow_up_searches > 0 and fetch_limit > 1
         try:
             collection = collect_research(
                 request, DeadlineModel(model, collection_deadline), search, fetcher.fetch,
@@ -406,8 +519,9 @@ class ConfiguredResearchRunner:
                     timeout_seconds=settings.research_timeout_seconds,
                     deadline=collection_deadline,
                     max_searches=min(settings.research_max_searches, allocation) if allocation else settings.research_max_searches,
-                    max_follow_up_searches=0 if allocation else settings.research_max_follow_up_searches,
-                    max_page_fetches=min(settings.research_max_page_fetches, allocation) if allocation else settings.research_max_page_fetches,
+                    max_follow_up_searches=(settings.research_max_follow_up_searches - 1)
+                    if facet_follow_up_enabled else (0 if allocation else settings.research_max_follow_up_searches),
+                    max_page_fetches=fetch_limit - 1 if facet_follow_up_enabled else fetch_limit,
                     retry_attempts=0 if request.monitor_id else settings.research_retry_attempts,
                 ),
                 progress=progress,
@@ -437,6 +551,18 @@ class ConfiguredResearchRunner:
             if deadline_exhausted
             else evaluate_evidence(request, sources, DeadlineModel(model, deadline - reserve / 3), facets=facets)
         )
+        if facet_follow_up_enabled and not evidence.provider_error_code:
+            prior_sources = len(sources)
+            collection = follow_up_unanswered_facets(
+                request, facets, evidence, collection, search,
+                lambda url, remaining: fetcher.fetch(url, timeout_seconds=remaining),
+                deadline=deadline, max_follow_ups=settings.research_max_follow_up_searches,
+                max_page_fetches=fetch_limit, progress=progress,
+            )
+            sources = [source for source in collection.corpus.sources() if source.extracted_text]
+            if len(sources) > prior_sources and monotonic() < deadline - 10:
+                later = evaluate_evidence(request, sources, DeadlineModel(model, deadline - 10), facets=facets)
+                evidence = _merge_evidence_passes(evidence, later)
         details = []
         diagnostic = None
         if evidence.provider_error_code:

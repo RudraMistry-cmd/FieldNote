@@ -1,12 +1,18 @@
 import json
+from time import monotonic
+from uuid import uuid4
 
+from app.coverage import material_facets
 from app.core.config import Settings
 from app.execution import (ConfiguredResearchRunner, DeadlineModel, ResearchBudget,
-                           _facet_verification_deadline, collect_research)
+                           _facet_verification_deadline, _merge_evidence_passes, collect_research,
+                           follow_up_unanswered_facets)
 from app.llm import ModelProviderError, ModelRequest, ModelResponse
+from app.models.evidence import EvidenceAssessment, EvidenceReport
 from app.models.research import ResearchRequest, ResearchStatus
 from app.models.source import DiscoveredLink, Source
 from app.search.base import SearchProvider, SearchProviderError, SearchRequest
+from app.subjects import ResearchSubject
 from app.web import WebpageFetchError, WebpageFetcher
 
 
@@ -87,6 +93,155 @@ def test_malformed_comparison_plan_keeps_both_subjects_and_dimensions():
     query = searches.queries[0][0]
     assert all(term in query for term in ("PNG", "JPEG", "compression", "transparency"))
     assert result.plan.question == question
+
+
+def test_unanswered_facet_follow_up_uses_one_remaining_search_and_fetch_without_loop():
+    question = "Compare Alder and Beech for compression."
+    request = ResearchRequest(question=question)
+    search = Search({
+        "Alder Beech compression": ["https://example.org/alder"],
+        "Alder Beech compression official documentation": ["https://example.org/beech"],
+    })
+    texts = {"alder": "Alder supports compression.", "beech": "Beech supports compression."}
+    def fetch(url):
+        name = str(url).rsplit("/", 1)[-1]
+        return Source(url=url, title=name, extracted_text=texts[name])
+    collection = collect_research(
+        request, PlanModel([{"question": question, "queries": ["alder compression"]}]), search, fetch,
+        budget=ResearchBudget(max_searches=1, max_follow_up_searches=0, max_page_fetches=1,
+                              deadline=monotonic() + 60),
+    )
+    assert len(collection.corpus.sources()) == 1
+    follow_up = follow_up_unanswered_facets(
+        request, material_facets(question, []), EvidenceReport(), collection, search,
+        lambda url, remaining: fetch(url), deadline=monotonic() + 60,
+        max_follow_ups=1, max_page_fetches=2,
+    )
+    assert len(follow_up.corpus.sources()) == 2
+    assert follow_up.follow_up_searches == 1
+    assert follow_up.search_debug[-1].query == "Alder Beech compression official documentation"
+    assert follow_up.fetch_debug[-1].status == "fetched"
+    assert len(follow_up.fetch_debug) == 2
+    repeated = follow_up_unanswered_facets(
+        request, material_facets(question, []), EvidenceReport(), follow_up, search,
+        lambda url, remaining: fetch(url), deadline=monotonic() + 60,
+        max_follow_ups=1, max_page_fetches=2,
+    )
+    assert repeated is follow_up
+    assert len(search.queries) == 2
+
+
+def test_facet_follow_up_skips_deadline_dedupe_and_wrong_subject():
+    question = "Compare Alder and Beech for compression."
+    request = ResearchRequest(question=question)
+    search = Search({})
+    collection = collect_research(
+        request, PlanModel([{"question": question, "queries": ["Alder Beech compression official documentation"]}]),
+        search, lambda url: Source(url=url, title="unused", extracted_text="unused"),
+        budget=ResearchBudget(max_searches=2, max_follow_up_searches=0),
+    )
+    facets = material_facets(question, [])
+    args = (request, facets, EvidenceReport(), collection, search, lambda url, remaining: None)
+    assert follow_up_unanswered_facets(*args, deadline=0, max_follow_ups=1, max_page_fetches=2) is collection
+    assert follow_up_unanswered_facets(*args, deadline=monotonic() + 60,
+                                      max_follow_ups=1, max_page_fetches=2) is collection
+    selected = ResearchRequest(question=question, subject=ResearchSubject(
+        label="Widget version 3.0", origin_message_id=uuid4(),
+    ))
+    assert follow_up_unanswered_facets(selected, facets, EvidenceReport(), collection, search,
+                                      lambda url, remaining: None, deadline=monotonic() + 60,
+                                      max_follow_ups=1, max_page_fetches=2) is collection
+
+
+def test_facet_follow_up_preserves_sources_on_search_configuration_failure():
+    question = "Compare Alder and Beech for compression."
+    request = ResearchRequest(question=question)
+    query = "Alder Beech compression official documentation"
+    search = Search({"Alder Beech compression": ["https://example.org/alder"],
+                     query: SearchProviderError("Search provider is not configured.")})
+    collection = collect_research(request, PlanModel([{"question": question, "queries": ["Alder compression"]}]),
+                                  search, lambda url: Source(url=url, title="Alder", extracted_text="Alder supports compression."),
+                                  budget=ResearchBudget(max_searches=1, max_follow_up_searches=0,
+                                                        max_page_fetches=1))
+    outcome = follow_up_unanswered_facets(
+        request, material_facets(question, []), EvidenceReport(), collection, search,
+        lambda url, remaining: None, deadline=monotonic() + 60, max_follow_ups=1, max_page_fetches=2,
+    )
+    assert len(outcome.corpus.sources()) == 1
+    assert outcome.search_failures == 1
+    assert outcome.search_debug[-1].status == "failed"
+    assert outcome.fetch_debug == collection.fetch_debug
+
+
+def test_facet_follow_up_excludes_wrong_subject_version_after_fetch():
+    question = "What charging wattage does Infinix GT 30 Pro support?"
+    subject = ResearchSubject(label="Infinix GT 30 Pro", origin_message_id=uuid4())
+    request = ResearchRequest(question=question, subject=subject)
+    search = Search({})
+    collection = collect_research(request, PlanModel([{"question": question, "queries": ["Infinix GT 30 Pro charging"]}]),
+                                  search, lambda url: Source(url=url, title="unused", extracted_text="unused"),
+                                  budget=ResearchBudget(max_searches=1, max_follow_up_searches=0))
+    query = f"{question.rstrip('?')} official documentation"
+    search.results[query] = ["https://example.org/gt-20-pro"]
+    outcome = follow_up_unanswered_facets(
+        request, material_facets(question, []), EvidenceReport(), collection, search,
+        lambda url, remaining: Source(url=url, title="Infinix GT 20 Pro", extracted_text="GT 20 Pro supports 45 W."),
+        deadline=monotonic() + 60, max_follow_ups=1, max_page_fetches=1,
+    )
+    assert all(not source.extracted_text for source in outcome.corpus.sources())
+    assert outcome.fetch_debug[-1].status == "subject_mismatch"
+
+
+def test_follow_up_evaluation_failure_preserves_first_verified_finding():
+    first = EvidenceReport(assessments=[EvidenceAssessment(
+        claim="Alder supports compression.", status="verified", direct_support=True,
+        independent_source_count=1, rationale="Exact passage.", excerpts=["Alder supports compression."],
+        sources=[{"url": "https://example.org/alder", "source_id": "alder"}],
+    )])
+    failed = EvidenceReport(provider_error_code="timeout", unresolved=["Follow-up evaluation timed out."])
+    merged = _merge_evidence_passes(first, failed)
+    assert merged.assessments == first.assessments
+    assert merged.provider_error_code == "timeout"
+    assert any("not jointly rechecked" in item for item in merged.unresolved)
+
+
+def test_runner_searches_unanswered_facet_and_uses_new_source(monkeypatch):
+    question = "What is Cedar backup retention?"
+    excerpt = "Cedar backup retention is 30 days."
+    search = Search({"cedar backup": ["https://example.org/overview"],
+                     "What is Cedar backup retention official documentation": ["https://example.org/retention"]})
+
+    class Model:
+        def generate(self, request):
+            system = request.messages[0].content
+            if "research plan" in system.lower():
+                value = {"tasks": [{"question": question, "queries": ["cedar backup"]}]}
+            elif "Extract only factual claims" in system:
+                payload = json.loads(request.messages[-1].content)
+                matches = [item["id"] for source in payload["sources"] for item in source["passages"]
+                           if item["text"] == excerpt]
+                value = {"findings": [{"passage_ids": [matches[0]]}]} if matches else {"findings": []}
+            else:
+                value = {"answer": excerpt, "claim_ids": ["claim-1"]}
+            return ModelResponse(text=json.dumps(value), provider="test", model="test", finish_reason="stop")
+
+    settings = Settings(_env_file=None, model_provider="ollama", model_name="test",
+                        research_max_searches=1, research_max_follow_up_searches=1,
+                        research_max_page_fetches=2, research_timeout_seconds=120)
+    monkeypatch.setattr("app.execution.load_model_settings", lambda: settings)
+    monkeypatch.setattr("app.execution.get_configured_model_provider", lambda _: Model())
+    monkeypatch.setattr("app.execution.get_configured_provider", lambda _: search)
+    monkeypatch.setattr("app.execution.WebpageFetcher.fetch", lambda _self, url, **kwargs: Source(
+        url=url, title="Cedar reference", extracted_text=(
+            excerpt if str(url).endswith("/retention") else "Cedar service overview and account details."),
+    ))
+    result = ConfiguredResearchRunner().run(ResearchRequest(question=question))
+    assert [query for query, _ in search.queries] == [
+        "cedar backup", "What is Cedar backup retention official documentation",
+    ]
+    assert result.synthesis.citations[0].excerpt == excerpt
+    assert result.coverage[0].status == "supported"
+    assert result.research_debug.searches[-1].query.endswith("official documentation")
 
 
 def test_comparison_paraphrase_is_cited_only_after_semantic_facet_verification(monkeypatch):
