@@ -95,7 +95,41 @@ def test_candidate_recall_offers_subject_anchored_predicate_with_different_vocab
     assert not next(iter(passages.values())).facet_ids
     report = evaluate_evidence(ResearchRequest(question=question), [source],
                                EvidenceModel('{"findings":[{"passage_ids":["p1"]}]}'), facets=facets)
-    assert not report.assessments
+    assert [item.status for item in report.assessments] == [EvidenceStatus.VERIFIED]
+    # Direct quote verification is distinct from material-facet support.
+
+
+def test_actual_comparison_passage_can_reach_semantic_verifier_without_keyword_hint():
+    question = "Compare Python list and tuple for mutability and item access."
+    text = ("Lists are mutable; tuples are immutable.\n\n"
+            "Lists and tuples both hold an ordered sequence of items, both support indexing and slicing "
+            "(for the rules see our slicing explainer), and both can contain arbitrary Python objects.")
+    source = _source("https://codegym.cc/groups/posts/python-tuple-vs-list", text, "Tuple vs List in Python")
+    facets = material_facets(question, [])
+
+    class SelectIndexing(EvidenceModel):
+        def generate(self, request: ModelRequest) -> ModelResponse:
+            payload = json.loads(request.messages[-1].content)
+            passage = next(item for item in payload["sources"][0]["passages"]
+                           if item["text"].startswith("Lists and tuples both hold"))
+            self.text = json.dumps({"findings": [{"passage_ids": [passage["id"]]}]})
+            return super().generate(request)
+
+    report = evaluate_evidence(ResearchRequest(question=question), [source], SelectIndexing(""), facets=facets)
+    assert [item.claim for item in report.assessments] == [text.split("\n\n")[1]]
+    assert report.assessments[0].status is EvidenceStatus.VERIFIED
+
+
+def test_actual_ipv4_ipv6_sentence_outranks_matching_headings():
+    question = "Compare IPv4 and IPv6 for address length and address notation."
+    text = ("IPv4 and IPv6 address lengths and notation.\n\n"
+            "IPv4 address length and address notation.\n\n"
+            "IPv6 address length and address notation.\n\n"
+            "IPv4 uses 32-bit addresses in dotted-decimal notation, while IPv6 uses 128-bit addresses "
+            "in hexadecimal notation.")
+    source = _source("https://networklessons.com/ipv6/ipv4-vs-ipv6", text, "IPv4 vs IPv6")
+    passages = _candidate_passages(question, [source], facets=material_facets(question, []))
+    assert "32-bit addresses" in next(iter(passages.values())).text
 
 
 def test_real_but_irrelevant_excerpt_is_not_verified():

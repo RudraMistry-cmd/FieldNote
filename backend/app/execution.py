@@ -461,6 +461,12 @@ class ConfiguredResearchRunner:
         if verification_error:
             details.append("Facet verification was unavailable; coverage remains unanswered.")
             diagnostic = diagnostic or ResearchDiagnostic(code=f"facet_{verification_error}", stage="evaluating")
+        if compare_facets:
+            supported_claim_ids = {passage_id.rsplit(":", 1)[0]
+                                   for ids in semantic_support.values() for passage_id in ids}
+            packet = packet.model_copy(update={
+                "claims": tuple(claim for claim in packet.claims if claim.id in supported_claim_ids),
+            })
         by_url = {source.url: source for source in sources}
         facet_claims = [(facet.label, frozenset(
             passage_id.rsplit(":", 1)[0] for passage_id in semantic_support.get(facet.id, frozenset())

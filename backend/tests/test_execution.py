@@ -89,6 +89,51 @@ def test_malformed_comparison_plan_keeps_both_subjects_and_dimensions():
     assert result.plan.question == question
 
 
+def test_comparison_paraphrase_is_cited_only_after_semantic_facet_verification(monkeypatch):
+    question = "Compare Python list and tuple for mutability and item access."
+    excerpt = ("Lists and tuples both hold an ordered sequence of items, both support indexing and slicing "
+               "(for the rules see our slicing explainer), and both can contain arbitrary Python objects.")
+
+    class Model:
+        allow_support = True
+
+        def generate(self, request):
+            system = request.messages[0].content
+            payload = json.loads(request.messages[-1].content)
+            if "research plan" in system.lower():
+                answer = {"tasks": [{"question": question, "queries": ["list tuple item access"]}]}
+            elif "Extract only factual claims" in system:
+                passage = next(p for s in payload["sources"] for p in s["passages"] if p["text"] == excerpt)
+                answer = {"findings": [{"passage_ids": [passage["id"]]}]}
+            elif "Decide which supplied source passages" in system:
+                answer = {"supports": ([{"facet_id": facet, "claim_id": "claim-1", "passage_id": "claim-1:1",
+                                         "support_text": "both support indexing and slicing"}
+                                       for facet in ("facet-3", "facet-4")] if self.allow_support else [])}
+            else:
+                answer = {"answer": excerpt, "claim_ids": ["claim-1"]}
+            return ModelResponse(text=json.dumps(answer), provider="test", model="test", finish_reason="stop")
+
+    settings = Settings(_env_file=None, model_provider="ollama", model_name="test",
+                        research_max_follow_up_searches=0)
+    monkeypatch.setattr("app.execution.load_model_settings", lambda: settings)
+    monkeypatch.setattr("app.execution.get_configured_model_provider", lambda _: Model())
+    monkeypatch.setattr("app.execution.get_configured_provider", lambda _: Search({
+        "list tuple item access": ["https://codegym.cc/groups/posts/python-tuple-vs-list"],
+    }))
+    monkeypatch.setattr("app.execution.WebpageFetcher.fetch", lambda _self, url, **kwargs: Source(
+        url=url, title="Tuple vs List in Python", extracted_text=excerpt,
+    ))
+    result = ConfiguredResearchRunner().run(ResearchRequest(question=question))
+    assert result.evidence.assessments[0].status.value == "verified"
+    assert result.synthesis.citations[0].excerpt == excerpt
+    assert [facet.status for facet in result.coverage] == ["unanswered", "unanswered", "supported", "supported"]
+    Model.allow_support = False
+    limited = ConfiguredResearchRunner().run(ResearchRequest(question=question))
+    assert limited.evidence.assessments[0].status.value == "verified"
+    assert limited.synthesis.citations == ()
+    assert "Evidence limitation" in limited.answer
+
+
 def test_collects_pages_with_provenance_and_retains_partial_failures():
     request = ResearchRequest(question="Compare product details and supporting documentation.")
     model = PlanModel([

@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationError
 
 from app.coverage import document_sections, passage_relevant, terms
+from app.comparison import attributed_predicates
 from app.llm import ModelMessage, ModelProvider, ModelProviderError, ModelRequest
 from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus, QuestionFacet, SourceEvidence
 from app.models.findings import Finding
@@ -132,6 +133,13 @@ def _candidate_matches_facet(facet: QuestionFacet, passage: str, source: Source)
     return bool(facet.subject or terms(facet.criterion) & terms(passage))
 
 
+def _attributable_comparison_passage(facets: Sequence[QuestionFacet], passage: str, source: Source) -> bool:
+    identity = f"{source.title} {urlsplit(str(source.url)).path}"
+    return any(facet.subject and facet.other_subject and tuple(attributed_predicates(
+        passage, facet.subject, facet.other_subject, identity,
+    )) for facet in facets)
+
+
 def _candidate_passages(question: str, sources: Sequence[Source],
                         subject: ResearchSubject | None = None,
                         facets: Sequence[QuestionFacet] = ()) -> dict[str, _CandidateExcerpt]:
@@ -205,6 +213,10 @@ def _candidate_passages(question: str, sources: Sequence[Source],
                                                         facet_ids=supported))
                                      for passage, owners, supported in matches if index in owners]
                 ranked = sorted(matches_for_facet, key=lambda item: (
+                    -bool(facet.subject and facet.other_subject and tuple(attributed_predicates(
+                        item.text, facet.subject, facet.other_subject,
+                        f"{source.title} {urlsplit(str(source.url)).path}",
+                    ))),
                     -passage_relevant(facet, item.text, source),
                     -bool(facet.section and item.text in section_openers),
                     -bool(facet.section and re.match(r"\d+\.\d+\s", item.text)),
@@ -441,7 +453,8 @@ def evaluate_evidence(
                     extractive_ids.add(key)
                     passage = passages[key]
                     source = source_map[passage.source_id]
-                    if facets and not any(passage_relevant(facet, passage.text, source) for facet in facets):
+                    if facets and not (any(passage_relevant(facet, passage.text, source) for facet in facets)
+                                       or _attributable_comparison_passage(facets, passage.text, source)):
                         continue
                     candidates.append(Finding(
                         text=passage.text, excerpt=passage.text,
@@ -464,8 +477,9 @@ def evaluate_evidence(
                 )]
             if not valid:
                 continue
-            if facets and not any(passage_relevant(facet, valid[0].text, source_map[valid[0].source_id])
-                                  for facet in facets):
+            if facets and not (any(passage_relevant(facet, valid[0].text, source_map[valid[0].source_id])
+                                   for facet in facets) or _attributable_comparison_passage(
+                                       facets, valid[0].text, source_map[valid[0].source_id])):
                 continue
             references = [SourceReference(url=source_map[item.source_id].url, source_id=item.source_id) for item in valid]
             candidates.append(Finding(
