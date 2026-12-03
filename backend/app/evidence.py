@@ -110,6 +110,28 @@ def _source_assessments(request: ResearchRequest, sources: Sequence[Source]) -> 
     return assessments
 
 
+def _candidate_matches_facet(facet: QuestionFacet, passage: str, source: Source) -> bool:
+    """Offer plausible passages to extraction without declaring them evidence."""
+    if passage_relevant(facet, passage, source):
+        return True
+    if facet.requires_pdf and not source.pages:
+        return False
+    if facet.section and not any(passage in section for section in document_sections(
+        source.extracted_text or "", facet.section,
+    )):
+        return False
+    identity = f"{source.title} {urlsplit(str(source.url)).path} {passage}"
+    if facet.subject:
+        subject_words = re.findall(r"[a-z0-9]+", facet.subject.casefold())
+        identity_words = set(re.findall(r"[a-z0-9]+", identity.casefold()))
+        if not subject_words or not (set(subject_words) <= identity_words or subject_words[-1] in identity_words):
+            return False
+    # Short technical predicates and tables often use different vocabulary
+    # from the question. At this stage subject identity is sufficient; the
+    # later attribution and coverage gates still require direct support.
+    return bool(facet.subject or terms(facet.criterion) & terms(passage))
+
+
 def _candidate_passages(question: str, sources: Sequence[Source],
                         subject: ResearchSubject | None = None,
                         facets: Sequence[QuestionFacet] = ()) -> dict[str, _CandidateExcerpt]:
@@ -170,13 +192,20 @@ def _candidate_passages(question: str, sources: Sequence[Source],
                 # Related accessories on the same page can have different values.
                 passages = dict.fromkeys(explicit)
         if facets:
-            matches = [(passage, tuple(index for index, facet in enumerate(facets)
-                                       if passage_relevant(facet, passage, source))) for passage in passages]
+            # Candidate recall and final support are separate decisions. A
+            # table row or short paragraph can be useful to extraction even
+            # when it cannot, by itself, establish a covered facet.
+            matches = [(passage,
+                        tuple(index for index, facet in enumerate(facets)
+                              if _candidate_matches_facet(facet, passage, source)),
+                        tuple(facet.id for facet in facets if passage_relevant(facet, passage, source)))
+                       for passage in passages]
             for index, facet in enumerate(facets):
                 matches_for_facet = [(_CandidateExcerpt(source_id=_source_key(source), text=passage,
-                                                        facet_ids=tuple(facets[i].id for i in owners)))
-                                     for passage, owners in matches if index in owners]
+                                                        facet_ids=supported))
+                                     for passage, owners, supported in matches if index in owners]
                 ranked = sorted(matches_for_facet, key=lambda item: (
+                    -passage_relevant(facet, item.text, source),
                     -bool(facet.section and item.text in section_openers),
                     -bool(facet.section and re.match(r"\d+\.\d+\s", item.text)),
                     bool(facet.section and not facet.requires_page and re.match(
@@ -191,6 +220,11 @@ def _candidate_passages(question: str, sources: Sequence[Source],
                         distinct.append(item)
                     if len(distinct) == 3:
                         break
+                if distinct and all(passage_relevant(facet, item.text, source) for item in distinct):
+                    novel = next((item for item in ranked if not passage_relevant(facet, item.text, source)
+                                  and not any(item.text in kept.text or kept.text in item.text for kept in distinct)), None)
+                    if novel is not None:
+                        distinct[-1:] = [novel]
                 buckets[index].extend(distinct)
         else:
             ranked = sorted(passages, key=lambda value: len(wanted & _tokens(value)), reverse=True)
@@ -406,6 +440,9 @@ def evaluate_evidence(
                         continue
                     extractive_ids.add(key)
                     passage = passages[key]
+                    source = source_map[passage.source_id]
+                    if facets and not any(passage_relevant(facet, passage.text, source) for facet in facets):
+                        continue
                     candidates.append(Finding(
                         text=passage.text, excerpt=passage.text,
                         sources=[SourceReference(url=source_map[passage.source_id].url, source_id=passage.source_id)],

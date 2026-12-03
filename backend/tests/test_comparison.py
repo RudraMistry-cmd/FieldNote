@@ -67,11 +67,13 @@ def test_candidate_keeps_exact_excerpt_but_maps_only_its_supported_predicate():
     assert [(passage.text, passage.facet_ids) for passage in passages.values()] == [(text, ("facet-1", "facet-4"))]
 
 
-def test_topical_passages_do_not_enter_the_comparison_packet_input():
+def test_topical_passages_are_candidates_without_support_hints():
     text = "Alder is mentioned in a discussion of compression. Beech has no documentation on compression."
     source = Source(url="https://example.org/reference", title="Alder and Beech", source_id="ref", extracted_text=text)
     question = "Compare Alder and Beech for compression."
-    assert not _candidate_passages(question, [source], facets=material_facets(question, []))
+    passages = _candidate_passages(question, [source], facets=material_facets(question, []))
+    assert passages
+    assert all(not passage.facet_ids for passage in passages.values())
 
 
 def test_numeric_columns_without_subject_headers_do_not_inherit_the_article_subject():

@@ -1,7 +1,7 @@
 import json
 
 from app.coverage import material_facets
-from app.evidence import assess_findings
+from app.evidence import _candidate_passages, assess_findings
 from app.evidence import evaluate_evidence
 from app.llm import ModelRequest, ModelResponse
 from app.models.evidence import EvidenceStatus
@@ -62,6 +62,40 @@ def test_extraction_receives_separate_facet_hints_and_rejects_unknown_passages()
     report = evaluate_evidence(ResearchRequest(question=question), sources, Selector(""), facets=facets)
     assert [item.claim for item in report.assessments] == [source.extracted_text for source in sources]
     assert all(item.status is EvidenceStatus.VERIFIED for item in report.assessments)
+
+
+def test_candidate_recall_does_not_verify_topical_or_uncertain_comparison_text():
+    question = "Compare Cedar and Birch for compression."
+    facets = material_facets(question, [])
+    sources = [
+        _source("https://example.org/cedar", "Cedar is mentioned in a discussion of compression.", "Cedar"),
+        _source("https://example.org/birch", "Birch has no documentation establishing whether compression is supported.", "Birch"),
+    ]
+    passages = _candidate_passages(question, sources, facets=facets)
+    assert len(passages) == 2
+
+    class SelectAll(EvidenceModel):
+        def generate(self, request: ModelRequest) -> ModelResponse:
+            payload = json.loads(request.messages[-1].content)
+            self.text = json.dumps({"findings": [{"passage_ids": [passage["id"]]}
+                                                 for source in payload["sources"] for passage in source["passages"]]})
+            return super().generate(request)
+
+    report = evaluate_evidence(ResearchRequest(question=question), sources, SelectAll(""), facets=facets)
+    assert not report.assessments
+    assert report.unresolved
+
+
+def test_candidate_recall_offers_subject_anchored_predicate_with_different_vocabulary():
+    question = "Compare Cedar and Birch for dimensions."
+    facets = material_facets(question, [])
+    source = _source("https://example.org/cedar", "Cedar arranges items in two axes.", "Cedar guide")
+    passages = _candidate_passages(question, [source], facets=facets)
+    assert [item.text for item in passages.values()] == [source.extracted_text]
+    assert not next(iter(passages.values())).facet_ids
+    report = evaluate_evidence(ResearchRequest(question=question), [source],
+                               EvidenceModel('{"findings":[{"passage_ids":["p1"]}]}'), facets=facets)
+    assert not report.assessments
 
 
 def test_real_but_irrelevant_excerpt_is_not_verified():
