@@ -1,7 +1,8 @@
 import json
 
 from app.core.config import Settings
-from app.execution import ConfiguredResearchRunner, ResearchBudget, collect_research
+from app.execution import (ConfiguredResearchRunner, DeadlineModel, ResearchBudget,
+                           _facet_verification_deadline, collect_research)
 from app.llm import ModelProviderError, ModelRequest, ModelResponse
 from app.models.research import ResearchRequest, ResearchStatus
 from app.models.source import DiscoveredLink, Source
@@ -18,6 +19,20 @@ class PlanModel:
         return ModelResponse(
             text=json.dumps({"tasks": self.tasks}), model="test", provider="test", finish_reason="stop",
         )
+
+
+def test_facet_verification_reserves_synthesis_time_and_skips_expired_budget():
+    assert _facet_verification_deadline(95, 100) is None
+    assert _facet_verification_deadline(90, 100) < 100
+    assert _facet_verification_deadline(90, 100) > 90
+    assert _facet_verification_deadline(0, 100) == 90
+    model = PlanModel([])
+    try:
+        DeadlineModel(model, 0).generate(ModelRequest(messages=({"role": "user", "content": "question"},)))
+    except ModelProviderError as error:
+        assert error.code == "timeout"
+    else:
+        raise AssertionError("Expired model budget must not call the provider")
 
 
 class AdaptiveModel:

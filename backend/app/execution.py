@@ -71,6 +71,14 @@ class DeadlineModel:
         return self.provider.generate(request.model_copy(update={"timeout_seconds": remaining}))
 
 
+def _facet_verification_deadline(now: float, deadline: float) -> float | None:
+    """Skip verification when too little time remains and reserve synthesis time."""
+    remaining = deadline - now
+    if remaining <= 5:
+        return None
+    return deadline - min(10.0, remaining / 3)
+
+
 @dataclass
 class ResearchCollection:
     """The executed plan, its source provenance, and observed failures."""
@@ -444,9 +452,10 @@ class ConfiguredResearchRunner:
             details.append("Research budget exhausted before all planned work completed.")
         packet = build_evidence_packet(evidence, sources, request.question, facets=facets)
         compare_facets = any(facet.subject and facet.other_subject for facet in facets)
+        facet_deadline = _facet_verification_deadline(monotonic(), deadline)
         semantic_support, verification_error = (
-            verify_packet_facets(facets, packet, sources, DeadlineModel(model, deadline))
-            if compare_facets and packet.claims and monotonic() < deadline
+            verify_packet_facets(facets, packet, sources, DeadlineModel(model, facet_deadline))
+            if compare_facets and packet.claims and facet_deadline is not None
             else ({}, "research_deadline" if compare_facets and packet.claims else None)
         )
         if verification_error:
