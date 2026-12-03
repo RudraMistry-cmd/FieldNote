@@ -154,14 +154,20 @@ def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context
 
 
 def assess_coverage(facets: list[QuestionFacet], evidence: EvidenceReport, synthesis: SynthesisRecord,
-                    sources: Sequence[Source]) -> list[QuestionFacet]:
+                    sources: Sequence[Source],
+                    semantic_support: dict[str, frozenset[str]] | None = None) -> list[QuestionFacet]:
     by_url = {source.url: source for source in sources}
+    passage_ids = {(claim.id, passage.source_id, passage.excerpt): f"{claim.id}:{index}"
+                   for claim in synthesis.packet.claims
+                   for index, passage in enumerate(claim.passages, 1)}
     results = []
     for facet in facets:
         citations = [citation for citation in synthesis.citations if citation.url in by_url and
                      (not facet.requires_page or any(citation.locator == f"page {page.page_number}" and citation.excerpt in page.text
                                                      for page in by_url[citation.url].pages)) and
-                     passage_relevant(facet, citation.excerpt, by_url[citation.url])]
+                     (passage_relevant(facet, citation.excerpt, by_url[citation.url]) if semantic_support is None
+                      else passage_ids.get((citation.claim_id, citation.source_id, citation.excerpt))
+                      in semantic_support.get(facet.id, frozenset()))]
         conflicting = any(assessment.status is EvidenceStatus.CONFLICTING and assessment.direct_support and
                           any(reference.url in by_url and passage_relevant(facet, excerpt, by_url[reference.url])
                               for reference in assessment.sources for excerpt in assessment.excerpts)

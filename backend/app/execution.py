@@ -17,6 +17,7 @@ from app.corpus import ResearchCorpus
 from app.coverage import assess_coverage, material_facets, passage_relevant, terms
 from app.evidence import evaluate_evidence
 from app.evidence_packet import build_evidence_packet
+from app.semantic_facets import verify_packet_facets
 from app.synthesis import synthesize
 from app.subjects import source_matches_subject, valid_subject_query
 from app.llm import ModelProvider, ModelProviderError, get_configured_model_provider
@@ -442,8 +443,19 @@ class ConfiguredResearchRunner:
         if collection.budget_exhausted or deadline_exhausted:
             details.append("Research budget exhausted before all planned work completed.")
         packet = build_evidence_packet(evidence, sources, request.question, facets=facets)
+        compare_facets = any(facet.subject and facet.other_subject for facet in facets)
+        semantic_support, verification_error = (
+            verify_packet_facets(facets, packet, sources, DeadlineModel(model, deadline))
+            if compare_facets and packet.claims and monotonic() < deadline
+            else ({}, "research_deadline" if compare_facets and packet.claims else None)
+        )
+        if verification_error:
+            details.append("Facet verification was unavailable; coverage remains unanswered.")
+            diagnostic = diagnostic or ResearchDiagnostic(code=f"facet_{verification_error}", stage="evaluating")
         by_url = {source.url: source for source in sources}
         facet_claims = [(facet.label, frozenset(
+            passage_id.rsplit(":", 1)[0] for passage_id in semantic_support.get(facet.id, frozenset())
+        ) if compare_facets else frozenset(
             claim.id for claim in packet.claims if any((not facet.requires_page or passage.locator)
                 and passage_relevant(facet, passage.excerpt, by_url[passage.url]) for passage in claim.passages)
         )) for facet in facets]
@@ -456,7 +468,8 @@ class ConfiguredResearchRunner:
             if progress else None,
             facet_claims=facet_claims,
         )
-        coverage = assess_coverage(facets, evidence, outcome.record, sources)
+        coverage = assess_coverage(facets, evidence, outcome.record, sources,
+                                   semantic_support if compare_facets else None)
         if not sources:
             return _failed(
                 " ".join(["No accessible webpage text was collected.", *details]),
