@@ -324,10 +324,11 @@ def collect_research(
 
 def _unanswered_facets(facets: Sequence[QuestionFacet], evidence: EvidenceReport,
                        sources: Sequence[Source]) -> list[QuestionFacet]:
-    by_id = {source.source_id: source for source in sources}
+    by_id = {(source.source_id, source.url): source for source in sources}
     return [facet for facet in facets if not any(
         assessment.direct_support and assessment.status in {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED}
-        and any(reference.source_id in by_id and passage_relevant(facet, excerpt, by_id[reference.source_id])
+        and any((reference.source_id, reference.url) in by_id
+                and passage_relevant(facet, excerpt, by_id[(reference.source_id, reference.url)])
                 for reference in assessment.sources for excerpt in assessment.excerpts)
         for assessment in evidence.assessments
     )]
@@ -338,8 +339,11 @@ def _merge_evidence_passes(first: EvidenceReport, later: EvidenceReport) -> Evid
     def key(assessment):
         return (assessment.claim, tuple(assessment.excerpts),
                 tuple((str(reference.url), reference.source_id) for reference in assessment.sources))
-    later_keys = {key(item) for item in later.assessments}
-    missing = [item for item in first.assessments if key(item) not in later_keys]
+    later_by_key = {key(item): item for item in later.assessments}
+    missing = [item for item in first.assessments if key(item) not in later_by_key or (
+        item.status in {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED}
+        and later_by_key[key(item)].status in {EvidenceStatus.UNKNOWN, EvidenceStatus.WEAKLY_SUPPORTED}
+    )]
     if not missing and not later.provider_error_code:
         return later
     unresolved = list(dict.fromkeys((*first.unresolved, *later.unresolved,
@@ -386,26 +390,38 @@ def follow_up_unanswered_facets(
         results = search.search(SearchRequest(
             query=query, limit=_RESULTS_PER_QUERY, timeout_seconds=search_timeout,
         ))
+        if not isinstance(results, list):
+            raise ValueError("Invalid search response")
     except SearchProviderError as error:
         searches.append(SearchDebug(query=query, status="failed", result_count=0, accepted_count=0,
                                     invalid_count=0, error=str(error)))
         return replace(collection, queries_attempted=(*collection.queries_attempted, query),
                        search_failures=errors + 1, search_debug=tuple(searches),
                        follow_up_searches=collection.follow_up_searches + 1)
+    except (TypeError, ValueError):
+        searches.append(SearchDebug(query=query, status="failed", result_count=0, accepted_count=0,
+                                    invalid_count=0, error="The search provider returned an invalid response."))
+        return replace(collection, queries_attempted=(*collection.queries_attempted, query),
+                       search_failures=errors + 1, search_debug=tuple(searches),
+                       follow_up_searches=collection.follow_up_searches + 1)
     candidates = []
     invalid = 0
-    already_fetched = {item.url for item in fetches}
+    attempted_ids = {known.source_id for item in fetches
+                     if (known := collection.corpus.get(item.url)) is not None}
+    selected_ids = set(attempted_ids)
+    accepted_urls = []
     for result in results[:_RESULTS_PER_QUERY]:
         try:
-            collection.corpus.add_search_result(result, query=query)
-            if result["url"] not in already_fetched and not (known := collection.corpus.get(result["url"])).extracted_text:
-                candidates.append(result["url"])
+            known = collection.corpus.add_search_result(result, query=query)
+            accepted_urls.append(str(known.url))
+            if known.source_id not in selected_ids and not known.extracted_text:
+                candidates.append(str(known.url))
+                selected_ids.add(known.source_id)
         except (ValueError, KeyError, TypeError):
             invalid += 1
-    searches.append(SearchDebug(query=query, status="ok" if results else "empty",
-                                result_count=len(results), accepted_count=len(results[:_RESULTS_PER_QUERY]) - invalid,
-                                invalid_count=invalid, urls=[item["url"] for item in results[:_RESULTS_PER_QUERY]
-                                                             if isinstance(item, dict) and isinstance(item.get("url"), str)]))
+    searches.append(SearchDebug(query=query, status="ok" if accepted_urls else "empty",
+                                result_count=len(results), accepted_count=len(accepted_urls),
+                                invalid_count=invalid, urls=accepted_urls))
     for url in candidates[:page_slots]:
         remaining = deadline - monotonic() - 10
         if remaining <= 0:

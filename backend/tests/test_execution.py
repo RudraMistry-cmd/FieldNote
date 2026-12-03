@@ -5,10 +5,10 @@ from uuid import uuid4
 from app.coverage import material_facets
 from app.core.config import Settings
 from app.execution import (ConfiguredResearchRunner, DeadlineModel, ResearchBudget,
-                           _facet_verification_deadline, _merge_evidence_passes, collect_research,
+                           _facet_verification_deadline, _merge_evidence_passes, _unanswered_facets, collect_research,
                            follow_up_unanswered_facets)
 from app.llm import ModelProviderError, ModelRequest, ModelResponse
-from app.models.evidence import EvidenceAssessment, EvidenceReport
+from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus
 from app.models.research import ResearchRequest, ResearchStatus
 from app.models.source import DiscoveredLink, Source
 from app.search.base import SearchProvider, SearchProviderError, SearchRequest
@@ -203,6 +203,67 @@ def test_follow_up_evaluation_failure_preserves_first_verified_finding():
     assert merged.assessments == first.assessments
     assert merged.provider_error_code == "timeout"
     assert any("not jointly rechecked" in item for item in merged.unresolved)
+    downgraded = EvidenceReport(assessments=[first.assessments[0].model_copy(update={
+        "status": EvidenceStatus.WEAKLY_SUPPORTED, "direct_support": False,
+    })])
+    merged_downgrade = _merge_evidence_passes(first, downgraded)
+    assert any(item.status.value == "verified" for item in merged_downgrade.assessments)
+    assert merged_downgrade.unresolved
+
+
+def test_unanswered_facet_requires_matching_source_id_and_url():
+    question = "Compare Alder and Beech for compression."
+    facets = material_facets(question, [])
+    source = Source(url="https://example.org/alder", source_id="shared",
+                    title="Alder", extracted_text="Alder supports compression.")
+    assessment = EvidenceAssessment(
+        claim="Alder supports compression.", status=EvidenceStatus.VERIFIED,
+        direct_support=True, independent_source_count=1, rationale="Exact passage.",
+        excerpts=["Alder supports compression."],
+        sources=[{"url": "https://example.org/wrong", "source_id": "shared"}],
+    )
+    assert facets[0] in _unanswered_facets(facets, EvidenceReport(assessments=[assessment]), [source])
+
+
+def test_facet_follow_up_deduplicates_urls_and_excludes_rejected_urls_from_trace():
+    question = "Compare Alder and Beech for compression."
+    request = ResearchRequest(question=question)
+    query = "Alder Beech compression official documentation"
+    search = Search({"Alder Beech compression": [], query: [
+        "https://example.org/beech", "https://example.org/beech", "https://user:secret@example.org/private",
+    ]})
+    collection = collect_research(request, PlanModel([{"question": question, "queries": ["Alder compression"]}]),
+                                  search, lambda url: Source(url=url, title="unused", extracted_text="unused"),
+                                  budget=ResearchBudget(max_searches=1, max_follow_up_searches=0))
+    fetched = []
+    def fetch(url, remaining):
+        fetched.append(url)
+        return Source(url=url, title="Beech", extracted_text="Beech supports compression.")
+    outcome = follow_up_unanswered_facets(request, material_facets(question, []), EvidenceReport(),
+                                          collection, search, fetch, deadline=monotonic() + 60,
+                                          max_follow_ups=1, max_page_fetches=2)
+    assert fetched == ["https://example.org/beech"]
+    assert outcome.invalid_results == 1
+    assert all("secret" not in url for url in outcome.search_debug[-1].urls)
+
+
+def test_facet_follow_up_handles_malformed_search_response_without_erasing_corpus():
+    question = "Compare Alder and Beech for compression."
+    request = ResearchRequest(question=question)
+    search = Search({"Alder Beech compression": ["https://example.org/alder"]})
+    collection = collect_research(request, PlanModel([{"question": question, "queries": ["Alder compression"]}]),
+                                  search, lambda url: Source(url=url, title="Alder", extracted_text="Alder supports compression."),
+                                  budget=ResearchBudget(max_searches=1, max_follow_up_searches=0,
+                                                        max_page_fetches=1))
+    class MalformedSearch(SearchProvider):
+        def search(self, request):
+            return None
+    outcome = follow_up_unanswered_facets(request, material_facets(question, []), EvidenceReport(),
+                                          collection, MalformedSearch(), lambda url, remaining: None,
+                                          deadline=monotonic() + 60, max_follow_ups=1, max_page_fetches=2)
+    assert len(outcome.corpus.sources()) == 1
+    assert outcome.search_failures == 1
+    assert outcome.search_debug[-1].status == "failed"
 
 
 def test_runner_searches_unanswered_facet_and_uses_new_source(monkeypatch):
