@@ -79,3 +79,7 @@ Submit the NIST document question with the default search budget while the searc
 ## FN-15 — evidence is not a hypothesis test
 
 Create a hypothesis operation with one retained claim. Previously `services/analysis.py` marked it testable solely because that selection was nonempty. The expected status is unassessed until an actual testability evaluation occurs. The corrected result records the evidence count and `not_evaluated`, and explains that no test was performed. Comparison and dated-observation operations describe their calculation limits. Retain the regression with a real selected claim. New statistical functionality is outside this correction.
+
+## FN-16 — comparison passage selection and semantic coverage
+
+Fresh browser jobs on `bce2994` are recorded in [comparison acceptance](COMPARISON_ACCEPTANCE.md). PNG/JPEG answered four requested facets from one source, but IPv4/IPv6 returned no claims despite a retained page with a direct four-facet sentence. Bounded candidate ranking omitted that sentence. Grid/Flexbox accepted only Flexbox passages, and a placement passage ending in a “Dimensions” heading was incorrectly counted for the dimensions facet. The Python list/tuple holdout answered mutability but omitted item access. A bounded generic ranking tweak failed a live recheck and was reverted. Keep this release blocker open until passage selection and semantic facet support are verified on fresh held-out questions, with wrong attribution and misleading headings rejected.
