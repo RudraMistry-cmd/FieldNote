@@ -26,6 +26,7 @@ from app.llm.base import ModelRequest, ModelResponse
 from app.models.research import (
     EvidenceStageDebug,
     EvidenceTraceItem,
+    EvidenceTraceLink,
     EvidenceTraceRejection,
     FetchDebug,
     ModelResponseDebug,
@@ -36,7 +37,7 @@ from app.models.research import (
     ResearchStatus,
     SearchDebug,
 )
-from app.models.evidence import EvidenceReport, EvidenceStatus, QuestionFacet
+from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus, QuestionFacet
 from app.models.source import Source
 from app.planning import ResearchPlan, ResearchPlanningError, plan_research, recover_simple_plan
 from app.search.base import SearchProvider, SearchProviderError, SearchRequest
@@ -573,6 +574,7 @@ class ConfiguredResearchRunner:
             else evaluate_evidence(request, sources, DeadlineModel(model, deadline - reserve / 3), facets=facets,
                                    trace=audit_trace if settings.research_audit_trace else None)
         )
+        evaluated_passes: list[EvidenceReport] = [] if deadline_exhausted else [evidence]
         if facet_follow_up_enabled and not evidence.provider_error_code:
             prior_sources = len(sources)
             collection = follow_up_unanswered_facets(
@@ -585,6 +587,7 @@ class ConfiguredResearchRunner:
             if len(sources) > prior_sources and monotonic() < deadline - 10:
                 later = evaluate_evidence(request, sources, DeadlineModel(model, deadline - 10), facets=facets,
                                           trace=audit_trace if settings.research_audit_trace else None)
+                evaluated_passes.append(later)
                 evidence = _merge_evidence_passes(evidence, later)
         details = []
         diagnostic = None
@@ -599,16 +602,28 @@ class ConfiguredResearchRunner:
             details.append(f"Page retrievals failed: {collection.retrieval_failures}.")
         if collection.budget_exhausted or deadline_exhausted:
             details.append("Research budget exhausted before all planned work completed.")
-        packet = build_evidence_packet(evidence, sources, request.question, facets=facets)
+        packet_origins: dict[str, EvidenceAssessment] = {}
+        packet = build_evidence_packet(evidence, sources, request.question, facets=facets,
+                                       origin=packet_origins if settings.research_audit_trace else None)
         if settings.research_audit_trace:
             packet_texts = {claim.text for claim in packet.claims}
+            assessment_origins = {id(assessment): f"a{pass_index}-{index}"
+                                  for pass_index, report in enumerate(evaluated_passes, 1)
+                                  for index, assessment in enumerate(report.assessments, 1)}
+            packet_links = [EvidenceTraceLink(from_id=assessment_origins[id(packet_origins[claim.id])],
+                                               to_id=claim.id)
+                            for claim in packet.claims if claim.id in packet_origins
+                            and id(packet_origins[claim.id]) in assessment_origins]
             audit_trace.append(EvidenceStageDebug(
                 stage="packet", candidate_count=len(evidence.assessments),
                 items=[EvidenceTraceItem(
                     id=claim.id,
                     source_digest=sha256(claim.passages[0].source_id.encode("utf-8")).hexdigest()[:16],
+                    source_digests=[sha256(passage.source_id.encode("utf-8")).hexdigest()[:16]
+                                    for passage in claim.passages],
                 ) for claim in packet.claims],
                 selected_ids=[claim.id for claim in packet.claims],
+                link_count=len(packet_links), links=packet_links[:32],
                 rejected=[EvidenceTraceRejection(
                     id=f"claim-{index}",
                     reason=("unverified" if not assessment.direct_support or assessment.status not in

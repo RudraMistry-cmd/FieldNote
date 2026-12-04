@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections import Counter
 from itertools import zip_longest
 from collections.abc import Iterable, Sequence
 from hashlib import sha256
@@ -14,7 +15,7 @@ from app.comparison import attributed_predicates
 from app.llm import ModelMessage, ModelProvider, ModelProviderError, ModelRequest
 from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus, QuestionFacet, SourceEvidence
 from app.models.findings import Finding
-from app.models.research import (EvidenceStageDebug, EvidenceTraceItem, EvidenceTraceRejection,
+from app.models.research import (EvidenceStageDebug, EvidenceTraceItem, EvidenceTraceLink, EvidenceTraceRejection,
                                  ResearchRequest)
 from app.models.source import Source, SourceReference
 from app.planning import strip_json_fence
@@ -417,14 +418,15 @@ def evaluate_evidence(
 ) -> EvidenceReport:
     """Extract source-backed claims and classify them for later synthesis."""
     passages = _candidate_passages(request.question, sources, request.subject, facets)
+    prior_passes = sum(stage.stage == "selection" for stage in trace) if trace is not None else 0
     selection = EvidenceStageDebug(
-        stage="selection", candidate_count=len(passages),
+        stage="selection", pass_index=prior_passes + 1, candidate_count=len(passages),
         items=[EvidenceTraceItem(
             id=key,
             source_digest=sha256(item.source_id.encode("utf-8")).hexdigest()[:16],
             facet_ids=[value for value in item.facet_ids[:16] if re.fullmatch(r"facet-\d{1,3}", value)],
-        ) for key, item in list(passages.items())[:28]],
-    ) if trace is not None else None
+        ) for key, item in list(passages.items())[:32]],
+    ) if trace is not None and prior_passes < 2 else None
     if selection is not None:
         trace.append(selection)
     def reject(passage_id: str, reason: str) -> None:
@@ -458,7 +460,9 @@ def evaluate_evidence(
             raise ValueError("The evidence evaluation was truncated.")
         payload = _CandidatePayload.model_validate_json(strip_json_fence(response.text.strip()))
         candidates: list[Finding] = []
+        finding_passages: dict[int, str] = {}
         source_map = {_source_key(source): source for source in sources}
+        source_key_counts = Counter(_source_key(source) for source in sources)
         extractive_ids: set[str] = set()
         for candidate in payload.findings:
             if candidate.passage_ids:
@@ -478,10 +482,12 @@ def evaluate_evidence(
                                        or _attributable_comparison_passage(facets, passage.text, source)):
                         reject(key, "facet_mismatch")
                         continue
-                    candidates.append(Finding(
+                    finding = Finding(
                         text=passage.text, excerpt=passage.text,
                         sources=[SourceReference(url=source_map[passage.source_id].url, source_id=passage.source_id)],
-                    ))
+                    )
+                    candidates.append(finding)
+                    finding_passages[id(finding)] = key
                 continue
             # Compatibility for responses using the previous exact-excerpt schema.
             if selection is not None:
@@ -516,6 +522,20 @@ def evaluate_evidence(
                 candidates.insert(0, requirement)
         report = assess_findings(candidates, sources, request=request, facets=facets)
         if selection is not None:
+            for index, (finding, assessment) in enumerate(zip(candidates, report.assessments), 1):
+                passage_id = finding_passages.get(id(finding))
+                if (passage_id and source_key_counts[passages[passage_id].source_id] == 1
+                        and assessment.direct_support
+                        and assessment.status in {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED}
+                        and passage_id in passages and assessment.claim == passages[passage_id].text
+                        and any(reference.source_id == passages[passage_id].source_id
+                                and reference.url == source_map[passages[passage_id].source_id].url
+                                for reference in assessment.sources)
+                        and passages[passage_id].text in assessment.excerpts):
+                    selection.link_count += 1
+                    if len(selection.links) < 32:
+                        selection.links.append(EvidenceTraceLink(
+                            from_id=passage_id, to_id=f"a{selection.pass_index}-{index}"))
             verified_excerpts = {excerpt for item in report.assessments if item.direct_support
                                  for excerpt in item.excerpts}
             for key in selection.selected_ids:

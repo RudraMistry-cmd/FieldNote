@@ -39,7 +39,7 @@ def verified_passages(
 
 def build_evidence_packet(
     evidence: EvidenceReport, sources: Sequence[Source], question: str = "",
-    *, facets: Sequence[QuestionFacet] = (),
+    *, facets: Sequence[QuestionFacet] = (), origin: dict[str, EvidenceAssessment] | None = None,
 ) -> EvidencePacket:
     limitations = []
     if any(a.status is EvidenceStatus.CONFLICTING for a in evidence.assessments):
@@ -74,8 +74,11 @@ def build_evidence_packet(
             if len(passages) == _MAX_PASSAGES_PER_CLAIM:
                 break
         if passages:
-            claims.append(PacketClaim(id=f"claim-{len(claims) + 1}", text=text, status=assessment.status,
-                                      passages=tuple(passages)))
+            claim = PacketClaim(id=f"claim-{len(claims) + 1}", text=text, status=assessment.status,
+                                passages=tuple(passages))
+            claims.append(claim)
+            if origin is not None:
+                origin[claim.id] = assessment
             seen_claims.add(text.casefold())
     if facets:
         by_url = {source.url: source for source in sources}

@@ -138,7 +138,8 @@ class ResearchDebug(BaseModel):
     evidence_trace: list["EvidenceStageDebug"] = Field(default_factory=list, max_length=4)
 
 
-TraceId = Annotated[str, StringConstraints(pattern=r"^(?:p|claim-)\d{1,3}$")]
+TraceId = Annotated[str, StringConstraints(pattern=r"^(?:p|claim-)\d{1,3}$|^a[12]-\d{1,3}$")]
+SourceDigest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{16}$")]
 
 
 class EvidenceStageDebug(BaseModel):
@@ -146,16 +147,25 @@ class EvidenceStageDebug(BaseModel):
 
     stage: Literal["selection", "packet", "synthesis"]
     candidate_count: int = Field(default=0, ge=0)
+    pass_index: int | None = Field(default=None, ge=1, le=2)
     items: list["EvidenceTraceItem"] = Field(default_factory=list, max_length=32)
     selected_ids: list[TraceId] = Field(default_factory=list, max_length=32)
+    link_count: int = Field(default=0, ge=0)
+    links: list["EvidenceTraceLink"] = Field(default_factory=list, max_length=32)
     rejected: list["EvidenceTraceRejection"] = Field(default_factory=list, max_length=32)
     error_code: Literal["provider_failure", "malformed_response", "truncated_response", "synthesis_diagnostic", "legacy_schema"] | None = None
 
 
 class EvidenceTraceItem(BaseModel):
     id: TraceId
-    source_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{16}$")
+    source_digest: SourceDigest | None = None
+    source_digests: list[SourceDigest] = Field(default_factory=list, max_length=2)
     facet_ids: list[str] = Field(default_factory=list, max_length=16)
+
+
+class EvidenceTraceLink(BaseModel):
+    from_id: TraceId
+    to_id: TraceId
 
 
 class EvidenceTraceRejection(BaseModel):

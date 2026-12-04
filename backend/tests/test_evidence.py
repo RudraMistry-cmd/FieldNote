@@ -1,4 +1,5 @@
 import json
+import pytest
 
 from app.coverage import material_facets
 from app.evidence import _candidate_passages, assess_findings
@@ -6,7 +7,7 @@ from app.evidence import evaluate_evidence
 from app.llm import ModelProviderError, ModelRequest, ModelResponse
 from app.models.evidence import EvidenceStatus
 from app.models.findings import Finding
-from app.models.research import ResearchRequest
+from app.models.research import EvidenceStageDebug, EvidenceTraceItem, ResearchRequest
 from app.models.source import Source, SourcePage
 
 
@@ -95,6 +96,7 @@ def test_evidence_trace_caps_rejections_and_sanitizes_provider_failure():
     trace = []
     evaluate_evidence(ResearchRequest(question="signed requests"), [source], Broken(), trace=trace)
     assert trace[0].error_code == "provider_failure"
+    assert trace[0].links == []
     assert "secret" not in trace[0].model_dump_json()
 
     class Truncated:
@@ -109,6 +111,40 @@ def test_evidence_trace_caps_rejections_and_sanitizes_provider_failure():
     assert trace[0].error_code == "malformed_response"
     assert not hasattr(evaluate_evidence(ResearchRequest(question="signed requests"), [source],
                                          EvidenceModel('{"findings":[]}')), "selection_trace")
+
+
+def test_trace_does_not_link_ambiguous_duplicate_source_ids():
+    text = "The service supports signed requests."
+    sources = [Source(url=f"https://{host}.example/spec", source_id="duplicate",
+                      title="Service", extracted_text=text) for host in ("first", "second")]
+    trace = []
+    evaluate_evidence(ResearchRequest(question="signed requests"), sources,
+                      EvidenceModel('{"findings":[{"passage_ids":["p1"]}]}'), trace=trace)
+    assert trace[0].selected_ids == ["p1"]
+    assert trace[0].links == []
+
+
+def test_audit_link_schema_rejects_unbounded_or_untrusted_identifiers():
+    with pytest.raises(ValueError):
+        EvidenceStageDebug.model_validate({
+            "stage": "selection", "links": [{"from_id": "p1", "to_id": "a1-1"}] * 33,
+        })
+    with pytest.raises(ValueError):
+        EvidenceStageDebug.model_validate({
+            "stage": "selection", "links": [{"from_id": "https://private.example", "to_id": "a1-1"}],
+        })
+    with pytest.raises(ValueError):
+        EvidenceTraceItem(id="claim-1", source_digests=["not-a-digest"])
+
+
+def test_nonfaceted_audit_trace_keeps_all_32_bounded_candidates():
+    sources = [_source(f"https://example.org/{index}", " ".join(
+        f"Storage unit {index} property {part} is documented here." for part in range(4)
+    )) for index in range(8)]
+    trace = []
+    evaluate_evidence(ResearchRequest(question="What storage properties are documented?"),
+                      sources, EvidenceModel('{"findings":[]}'), trace=trace)
+    assert trace[0].candidate_count == len(trace[0].items) == 32
 
 
 def test_candidate_recall_does_not_verify_topical_or_uncertain_comparison_text():

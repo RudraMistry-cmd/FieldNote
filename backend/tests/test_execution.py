@@ -309,6 +309,11 @@ def test_runner_searches_unanswered_facet_and_uses_new_source(monkeypatch):
     assert [item.stage for item in trace] == ["selection", "selection", "packet", "synthesis"]
     assert trace[0].candidate_count > 0
     assert trace[-1].selected_ids == ["claim-1"]
+    assert trace[1].pass_index == 2
+    assert [(link.from_id, link.to_id) for link in trace[1].links] == [
+        (trace[1].selected_ids[0], "a2-1"),
+    ]
+    assert [(link.from_id, link.to_id) for link in trace[2].links] == [("a2-1", "claim-1")]
     assert ResearchDebug.model_validate_json(result.research_debug.model_dump_json()).evidence_trace == trace
     assert ResearchDebug.model_validate({"searches": [], "fetches": []}).evidence_trace == []
 
@@ -387,6 +392,110 @@ def test_exhausted_comparison_deadline_keeps_opt_in_packet_trace(monkeypatch):
     assert [stage.stage for stage in result.research_debug.evidence_trace] == ["packet", "synthesis"]
     assert result.research_debug.evidence_trace[0].selected_ids == []
     assert "budget exhausted" in (result.error or "").lower()
+
+
+def _run_two_source_trace(monkeypatch, *, legacy: bool):
+    question = "What does the service support?"
+    excerpt = "The service supports signed requests."
+    urls = ["https://one.example/spec", "https://two.example/spec"]
+
+    class Model:
+        def generate(self, request):
+            system = request.messages[0].content
+            if "research plan" in system.lower():
+                value = {"tasks": [{"question": question, "queries": ["service support"]}]}
+            elif "Extract only factual claims" in system:
+                payload = json.loads(request.messages[-1].content)
+                sources = payload["sources"]
+                value = {"findings": ([{"claim": excerpt, "excerpts": [
+                    {"source_id": source["source_id"], "text": excerpt} for source in sources
+                ]}] if legacy else [{"passage_ids": [source["passages"][0]["id"]]}
+                                    for source in sources])}
+            else:
+                value = {"answer": excerpt, "claim_ids": ["claim-1"]}
+            return ModelResponse(text=json.dumps(value), provider="test", model="test", finish_reason="stop")
+
+    settings = Settings(_env_file=None, model_provider="ollama", model_name="test",
+                        research_max_searches=1, research_max_follow_up_searches=0,
+                        research_max_page_fetches=2, research_audit_trace=True)
+    monkeypatch.setattr("app.execution.get_configured_model_provider", lambda _: Model())
+    monkeypatch.setattr("app.execution.get_configured_provider", lambda _: Search({"service support": urls}))
+    monkeypatch.setattr("app.execution.WebpageFetcher.fetch", lambda _self, url, **kwargs: Source(
+        url=url, source_id=str(url).split("//", 1)[-1].split("/", 1)[0],
+        title="Service reference", extracted_text=excerpt,
+    ))
+    return ConfiguredResearchRunner(settings).run(ResearchRequest(question=question))
+
+
+def test_trace_links_two_selected_passages_to_only_the_retained_duplicate_claim(monkeypatch):
+    result = _run_two_source_trace(monkeypatch, legacy=False)
+    selection, packet, synthesis = result.research_debug.evidence_trace
+    assert len(selection.links) == 2
+    assert {edge.to_id for edge in selection.links} == {"a1-1", "a1-2"}
+    assert len(packet.items) == len(packet.links) == 1
+    assert packet.links[0].from_id == "a1-1"
+    assert packet.links[0].to_id == "claim-1"
+    assert synthesis.selected_ids == ["claim-1"]
+
+
+def test_trace_maps_legacy_multisource_assessment_without_inventing_passage_links(monkeypatch):
+    result = _run_two_source_trace(monkeypatch, legacy=True)
+    selection, packet, synthesis = result.research_debug.evidence_trace
+    assert selection.error_code == "legacy_schema"
+    assert selection.links == []
+    assert packet.links[0].from_id == "a1-1"
+    assert packet.links[0].to_id == "claim-1"
+    assert len(set(packet.items[0].source_digests)) == 2
+    assert synthesis.selected_ids == ["claim-1"]
+    assert "one.example" not in "".join(stage.model_dump_json() for stage in result.research_debug.evidence_trace)
+
+
+def test_trace_preserves_both_pass_origins_after_follow_up_merge(monkeypatch):
+    question = "What are Cedar backup retention and encryption?"
+    first = "Cedar backup retention is 30 days."
+    second = "Cedar backup encryption uses AES."
+    facets = material_facets(question, [])
+    follow_up_query = f"{facets[0].label} official documentation"
+    search = Search({"cedar facts": ["https://example.org/retention"],
+                     follow_up_query: ["https://example.org/encryption"]})
+
+    class Model:
+        evaluations = 0
+
+        def generate(self, request):
+            system = request.messages[0].content
+            if "research plan" in system.lower():
+                value = {"tasks": [{"question": question, "queries": ["cedar facts"]}]}
+            elif "Extract only factual claims" in system:
+                self.evaluations += 1
+                payload = json.loads(request.messages[-1].content)
+                wanted = first if self.evaluations == 1 else second
+                matching = next(item["id"] for source in payload["sources"]
+                                for item in source["passages"] if item["text"] == wanted)
+                value = {"findings": [{"passage_ids": [matching]}]}
+            else:
+                value = {"answer": f"{first} {second}", "claim_ids": ["claim-1", "claim-2"]}
+            return ModelResponse(text=json.dumps(value), provider="test", model="test", finish_reason="stop")
+
+    settings = Settings(_env_file=None, model_provider="ollama", model_name="test",
+                        research_max_searches=1, research_max_follow_up_searches=1,
+                        research_max_page_fetches=2, research_audit_trace=True)
+    monkeypatch.setattr("app.execution._unanswered_facets", lambda *args: facets)
+    monkeypatch.setattr("app.execution.get_configured_model_provider", lambda _: Model())
+    monkeypatch.setattr("app.execution.get_configured_provider", lambda _: search)
+    monkeypatch.setattr("app.execution.WebpageFetcher.fetch", lambda _self, url, **kwargs: Source(
+        url=url, title="Cedar reference", extracted_text=first if str(url).endswith("retention") else second,
+    ))
+
+    result = ConfiguredResearchRunner(settings).run(ResearchRequest(question=question))
+
+    selection1, selection2, packet, synthesis = result.research_debug.evidence_trace
+    assert selection1.pass_index == 1 and selection2.pass_index == 2
+    assert {edge.to_id for edge in selection1.links} == {"a1-1"}
+    assert {edge.to_id for edge in selection2.links} == {"a2-1"}
+    assert {edge.from_id for edge in packet.links} == {"a1-1", "a2-1"}
+    assert len(packet.links) == 2
+    assert set(synthesis.selected_ids) == {"claim-1", "claim-2"}
 
 
 def test_collects_pages_with_provenance_and_retains_partial_failures():
