@@ -363,6 +363,32 @@ def test_comparison_paraphrase_is_cited_only_after_semantic_facet_verification(m
                for item in limited.research_debug.evidence_trace[1].rejected)
 
 
+def test_exhausted_comparison_deadline_keeps_opt_in_packet_trace(monkeypatch):
+    question = "Compare Alder and Beech for compression."
+    request = ResearchRequest(question=question)
+    collection = collect_research(
+        request, PlanModel([{"question": question, "queries": ["alder beech compression"]}]),
+        Search({}), lambda url: Source(url=url, title="Unused", extracted_text="Unused"),
+        budget=ResearchBudget(max_follow_up_searches=0),
+    )
+    settings = Settings(_env_file=None, model_provider="ollama", model_name="test",
+                        research_timeout_seconds=1, research_max_follow_up_searches=0,
+                        research_audit_trace=True)
+    monkeypatch.setattr("app.execution.collect_research", lambda *args, **kwargs: collection)
+    monkeypatch.setattr("app.execution.get_configured_model_provider", lambda _: PlanModel([]))
+    monkeypatch.setattr("app.execution.get_configured_provider", lambda _: Search({}))
+    times = iter([0, *([10] * 20)])
+    monkeypatch.setattr("app.execution.monotonic", lambda: next(times))
+
+    result = ConfiguredResearchRunner(settings).run(request)
+
+    assert result.status is ResearchStatus.FAILED
+    assert result.research_debug is not None
+    assert [stage.stage for stage in result.research_debug.evidence_trace] == ["packet", "synthesis"]
+    assert result.research_debug.evidence_trace[0].selected_ids == []
+    assert "budget exhausted" in (result.error or "").lower()
+
+
 def test_collects_pages_with_provenance_and_retains_partial_failures():
     request = ResearchRequest(question="Compare product details and supporting documentation.")
     model = PlanModel([

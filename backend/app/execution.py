@@ -635,9 +635,11 @@ class ConfiguredResearchRunner:
                 "claims": tuple(claim for claim in packet.claims if claim.id in supported_claim_ids),
             })
             if settings.research_audit_trace:
-                stage = audit_trace[-1]
-                stage.rejected.extend(EvidenceTraceRejection(id=claim_id, reason="facet_verification")
-                                      for claim_id in stage.selected_ids if claim_id not in supported_claim_ids)
+                packet_stage = next((stage for stage in reversed(audit_trace) if stage.stage == "packet"), None)
+                if packet_stage is not None:
+                    packet_stage.rejected.extend(EvidenceTraceRejection(id=claim_id, reason="facet_verification")
+                                                 for claim_id in packet_stage.selected_ids
+                                                 if claim_id not in supported_claim_ids)
         by_url = {source.url: source for source in sources}
         facet_claims = [(facet.label, frozenset(
             passage_id.rsplit(":", 1)[0] for passage_id in semantic_support.get(facet.id, frozenset())
