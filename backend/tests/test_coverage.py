@@ -7,6 +7,39 @@ from app.web.extract import extract_html
 
 from datetime import UTC, datetime
 import httpx2
+import pytest
+
+
+@pytest.mark.parametrize("question,subjects,criteria", [
+    ("Compare SQLite and PostgreSQL for concurrent write handling and operational overhead. "
+     "Address both databases for both criteria.", ("SQLite", "PostgreSQL"),
+     ("concurrent write handling", "operational overhead")),
+    ("Compare SQLite vs PostgreSQL on concurrent writes and operational overhead; cover each for both.",
+     ("SQLite", "PostgreSQL"), ("concurrent writes", "operational overhead")),
+    ("Compare PostgreSQL and SQLite for concurrent writes and operational overhead? "
+     "Cover both subjects for all dimensions.", ("PostgreSQL", "SQLite"),
+     ("concurrent writes", "operational overhead")),
+    ("Compare SQLite and PostgreSQL for concurrent writes and operational overhead, "
+     "address both systems for each criterion.", ("SQLite", "PostgreSQL"),
+     ("concurrent writes", "operational overhead")),
+    ("Compare SQLite and PostgreSQL for concurrent writes and operational overhead and "
+     "address both subjects for all criteria.", ("SQLite", "PostgreSQL"),
+     ("concurrent writes", "operational overhead")),
+])
+def test_comparison_scope_clauses_do_not_become_dimensions(question, subjects, criteria):
+    facets = material_facets(question, [])
+    assert [(facet.subject, facet.criterion) for facet in facets] == [
+        (subject, criterion) for criterion in criteria for subject in subjects
+    ]
+    assert all("address both" not in facet.label.casefold() and "cover both" not in facet.label.casefold()
+               for facet in facets)
+
+
+def test_comparison_preserves_both_criteria_as_actual_research_content():
+    question = "Compare Clause A and Clause B for how they address both criteria in the statute."
+    facets = material_facets(question, [])
+    assert len(facets) == 2
+    assert all(facet.criterion == "how they address both criteria in the statute" for facet in facets)
 
 
 def test_comparison_requires_both_subjects_on_both_dimensions():

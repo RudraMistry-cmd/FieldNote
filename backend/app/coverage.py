@@ -19,6 +19,10 @@ _NUMBERS = {name: i for i, name in enumerate(
 )}
 _URL = re.compile(r"https?://[^\s<>]+", re.I)
 _COMPARISON = re.compile(r"(?:\bcompare\s+|\bdifference between\s+)?(.+?)\s+(?:versus|vs\.?|and)\s+(.+?)(?:\s*[:;]\s*|\s+(?:on|for|in terms of|across|regarding|with respect to)\s+)(.+)", re.I)
+_TRAILING_SCOPE = re.compile(
+    r"(?is)^(?P<dimensions>.+?)(?:[.;!?]\s*|,\s*|\s+and\s+)"
+    r"(?P<instruction>(?:please\s+)?(?:address|cover)\s+[^.;!?]+)$"
+)
 _SECTION = re.compile(r"\b(?:section|guideline|chapter)\s+(\d+(?:\.\d+)*)(?![\d.])", re.I)
 _VERSION = re.compile(r"\b(?:v(?:ersion)?\.?\s*|release\s+)(\d+(?:\.\d+)*)(?![\d.])", re.I)
 _DOCUMENT_VERSION = re.compile(r"\b[A-Z][A-Z0-9-]{1,20}\s+(\d+\.\d+(?:\.\d+)*)\b")
@@ -81,6 +85,20 @@ def document_sections(body: str, section: str) -> list[str]:
             for match in start.finditer(body)]
 
 
+def _comparison_dimensions(value: str) -> str:
+    """Remove only a separate, explicit instruction about covering the comparison."""
+    match = _TRAILING_SCOPE.fullmatch(value.strip())
+    if match is None:
+        return value
+    instruction = match.group("instruction").casefold()
+    quantifiers = re.findall(r"\b(?:both|each|all)\b", instruction)
+    scope_noun = re.search(r"\b(?:criteria|dimensions?|subjects?|options?|databases?|systems?|products?|cases?|items?)\b",
+                           instruction)
+    if not (quantifiers and scope_noun or len(quantifiers) >= 2 and re.search(r"\bfor\b", instruction)):
+        return value
+    return match.group("dimensions").rstrip(" ,;.!?")
+
+
 def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet]:
     question = re.split(r"\n\s*\n(?:Task objective:|Assume familiarity|Explain for someone)", question, maxsplit=1)[0]
     original = re.split(r"\s+(?:use|cite|give the (?:section|physical page|page number|page locator))\b",
@@ -90,7 +108,10 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
     facets = []
     if comparison:
         left, right, dimensions = comparison.groups()
-        for dimension in re.split(r"\s*,\s*|\s+and\s+", dimensions):
+        for dimension in re.split(r"\s*,\s*|\s+and\s+", _comparison_dimensions(dimensions)):
+            dimension = dimension.strip(" ,;.!?")
+            if not dimension:
+                continue
             for subject, other in ((left.strip(), right.strip()), (right.strip(), left.strip())):
                 facets.append(QuestionFacet(label=f"{subject} — {dimension}", subject=subject,
                                             other_subject=other, criterion=dimension))

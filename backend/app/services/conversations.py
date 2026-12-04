@@ -1,5 +1,6 @@
 """Manage research conversations and project linked job results into their histories."""
 
+import re
 from datetime import UTC, datetime
 from sqlite3 import Connection, Row
 from uuid import UUID, uuid4
@@ -22,6 +23,16 @@ class ConversationNotFound(LookupError):
 
 class ConversationArchived(ValueError):
     pass
+
+
+def _automatic_title(question: str) -> str:
+    """Keep a readable first-clause label; the full question remains in the message."""
+    normalized = " ".join(question.split())
+    lead = re.split(r"(?<=[!?;])\s+|(?<=\.)\s+(?=[A-Z])", normalized, maxsplit=1)[0]
+    if len(lead) <= 64:
+        return lead
+    prefix = lead[:63].rsplit(" ", 1)[0] or lead[:63]
+    return f"{prefix.rstrip(' ,;:')}…"
 
 
 class ConversationService:
@@ -211,7 +222,7 @@ class ConversationService:
                 self.context_assembler.rebuild(connection, key, automatic=True)
             title = conversation["title"]
             if not prior and title == "New conversation":
-                title = " ".join(message.text.split())[:100]
+                title = _automatic_title(message.text)
             connection.execute(
                 "UPDATE conversations SET title = ?, updated_at = ?, revision = revision + 1 WHERE id = ?",
                 (title, now, key),

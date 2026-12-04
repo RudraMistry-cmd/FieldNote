@@ -11,7 +11,7 @@ from app.models.conversations import SendMessage
 from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus
 from app.models.research import ResearchResult, ResearchStatus
 from app.models.source import Source, SourceReference
-from app.services.conversations import ConversationService
+from app.services.conversations import ConversationService, _automatic_title
 from app.services.research_jobs import PersistentResearchJobStore, ResearchJobService, ResearchJobWorker
 from app.storage.conversations import ConversationStore
 
@@ -72,6 +72,36 @@ def test_api_crud_search_and_validation(services):
     assert client.get(path).status_code == 404
     assert client.get(base, params={"q": "what is ram"}).json() == []
     assert client.get(f"{base}/{uuid4()}").status_code == 404
+
+
+@pytest.mark.parametrize("question,expected", [
+    ("  What is RAM?   Explain its role in a computer.  ", "What is RAM?"),
+    ("Compare SQLite and PostgreSQL for concurrent write handling and operational overhead. "
+     "Address both databases for both criteria.",
+     "Compare SQLite and PostgreSQL for concurrent write handling…"),
+    ("How do   context variables\n propagate across asyncio tasks?", "How do context variables propagate across asyncio tasks?"),
+])
+def test_automatic_conversation_title_is_concise_and_normalized(question, expected):
+    assert _automatic_title(question) == expected
+    assert len(_automatic_title(question)) <= 64
+
+
+def test_auto_title_does_not_change_stored_question_search_or_explicit_names(services):
+    conversations, jobs = services
+    question = ("Compare SQLite and PostgreSQL for concurrent write handling and operational overhead. "
+                "Address both databases for both criteria.")
+    conversation = conversations.create("New conversation")
+    sent = conversations.send(conversation.id, SendMessage(text=question))
+    assert sent.title == _automatic_title(question)
+    assert sent.messages[0].text == question
+    assert jobs.get_job(sent.messages[-1].research_run_id).request.question == question
+    assert conversations.list("Address both databases", False, 10)[0].id == conversation.id
+
+    named = conversations.create("Project research notebook")
+    assert conversations.send(named.id, SendMessage(text=question)).title == "Project research notebook"
+    renamed = conversations.create("New conversation")
+    conversations.update(renamed.id, title="My exact research name")
+    assert conversations.send(renamed.id, SendMessage(text=question)).title == "My exact research name"
 
 
 def test_linked_worker_partial_citations_reuse_and_cancel(services):
