@@ -10,6 +10,7 @@ from app.execution import (ConfiguredResearchRunner, DeadlineModel, ResearchBudg
 from app.llm import ModelProviderError, ModelRequest, ModelResponse
 from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus
 from app.models.research import ResearchRequest, ResearchStatus
+from app.models.research import ResearchDebug
 from app.models.source import DiscoveredLink, Source
 from app.search.base import SearchProvider, SearchProviderError, SearchRequest
 from app.subjects import ResearchSubject
@@ -288,7 +289,8 @@ def test_runner_searches_unanswered_facet_and_uses_new_source(monkeypatch):
 
     settings = Settings(_env_file=None, model_provider="ollama", model_name="test",
                         research_max_searches=1, research_max_follow_up_searches=1,
-                        research_max_page_fetches=2, research_timeout_seconds=120)
+                        research_max_page_fetches=2, research_timeout_seconds=120,
+                        research_audit_trace=True)
     monkeypatch.setattr("app.execution.load_model_settings", lambda: settings)
     monkeypatch.setattr("app.execution.get_configured_model_provider", lambda _: Model())
     monkeypatch.setattr("app.execution.get_configured_provider", lambda _: search)
@@ -303,6 +305,12 @@ def test_runner_searches_unanswered_facet_and_uses_new_source(monkeypatch):
     assert result.synthesis.citations[0].excerpt == excerpt
     assert result.coverage[0].status == "supported"
     assert result.research_debug.searches[-1].query.endswith("official documentation")
+    trace = result.research_debug.evidence_trace
+    assert [item.stage for item in trace] == ["selection", "selection", "packet", "synthesis"]
+    assert trace[0].candidate_count > 0
+    assert trace[-1].selected_ids == ["claim-1"]
+    assert ResearchDebug.model_validate_json(result.research_debug.model_dump_json()).evidence_trace == trace
+    assert ResearchDebug.model_validate({"searches": [], "fetches": []}).evidence_trace == []
 
 
 def test_comparison_paraphrase_is_cited_only_after_semantic_facet_verification(monkeypatch):
@@ -330,7 +338,7 @@ def test_comparison_paraphrase_is_cited_only_after_semantic_facet_verification(m
             return ModelResponse(text=json.dumps(answer), provider="test", model="test", finish_reason="stop")
 
     settings = Settings(_env_file=None, model_provider="ollama", model_name="test",
-                        research_max_follow_up_searches=0)
+                        research_max_follow_up_searches=0, research_audit_trace=True)
     monkeypatch.setattr("app.execution.load_model_settings", lambda: settings)
     monkeypatch.setattr("app.execution.get_configured_model_provider", lambda _: Model())
     monkeypatch.setattr("app.execution.get_configured_provider", lambda _: Search({
@@ -348,6 +356,11 @@ def test_comparison_paraphrase_is_cited_only_after_semantic_facet_verification(m
     assert limited.evidence.assessments[0].status.value == "verified"
     assert limited.synthesis.citations == ()
     assert "Evidence limitation" in limited.answer
+    assert [stage.stage for stage in limited.research_debug.evidence_trace] == [
+        "selection", "packet", "synthesis",
+    ]
+    assert any(item.reason == "facet_verification"
+               for item in limited.research_debug.evidence_trace[1].rejected)
 
 
 def test_collects_pages_with_provenance_and_retains_partial_failures():

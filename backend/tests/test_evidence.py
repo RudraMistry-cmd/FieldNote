@@ -3,7 +3,7 @@ import json
 from app.coverage import material_facets
 from app.evidence import _candidate_passages, assess_findings
 from app.evidence import evaluate_evidence
-from app.llm import ModelRequest, ModelResponse
+from app.llm import ModelProviderError, ModelRequest, ModelResponse
 from app.models.evidence import EvidenceStatus
 from app.models.findings import Finding
 from app.models.research import ResearchRequest
@@ -62,6 +62,53 @@ def test_extraction_receives_separate_facet_hints_and_rejects_unknown_passages()
     report = evaluate_evidence(ResearchRequest(question=question), sources, Selector(""), facets=facets)
     assert [item.claim for item in report.assessments] == [source.extracted_text for source in sources]
     assert all(item.status is EvidenceStatus.VERIFIED for item in report.assessments)
+
+
+def test_opt_in_evidence_trace_records_bounded_ids_without_page_text_or_credentials():
+    source = _source("https://primary.example/spec?token=private", "The service supports signed requests.")
+    trace = []
+    model = EvidenceModel(json.dumps({"findings": [
+        {"passage_ids": ["p1", "p1"]},
+        {"passage_ids": ["https://user:secret@example.org/private"]},
+    ]}))
+    report = evaluate_evidence(ResearchRequest(question="signed requests"), [source], model, trace=trace)
+    assert report.assessments[0].status is EvidenceStatus.VERIFIED
+    assert trace[0].candidate_count == 1
+    assert trace[0].selected_ids == ["p1"]
+    assert {item.reason for item in trace[0].rejected} == {"duplicate", "unknown_id"}
+    encoded = trace[0].model_dump_json()
+    assert all(secret not in encoded for secret in ("private", "secret", "signed requests", "primary.example"))
+    assert len(trace[0].items[0].source_digest) == 16
+
+
+def test_evidence_trace_caps_rejections_and_sanitizes_provider_failure():
+    source = _source("https://primary.example/spec", "The service supports signed requests.")
+    repeated = EvidenceModel(json.dumps({"findings": [{"passage_ids": ["p1"] * 8}] * 24}))
+    trace = []
+    evaluate_evidence(ResearchRequest(question="signed requests"), [source], repeated, trace=trace)
+    assert len(trace[0].rejected) == 32
+    trace[0].model_validate_json(trace[0].model_dump_json())
+
+    class Broken:
+        def generate(self, request):
+            raise ModelProviderError("timeout", "secret provider detail")
+    trace = []
+    evaluate_evidence(ResearchRequest(question="signed requests"), [source], Broken(), trace=trace)
+    assert trace[0].error_code == "provider_failure"
+    assert "secret" not in trace[0].model_dump_json()
+
+    class Truncated:
+        def generate(self, request):
+            return ModelResponse(text='{"findings":', provider="test", model="test", finish_reason="length")
+    trace = []
+    evaluate_evidence(ResearchRequest(question="signed requests"), [source], Truncated(), trace=trace)
+    assert trace[0].error_code == "truncated_response"
+
+    trace = []
+    evaluate_evidence(ResearchRequest(question="signed requests"), [source], EvidenceModel("not-json"), trace=trace)
+    assert trace[0].error_code == "malformed_response"
+    assert not hasattr(evaluate_evidence(ResearchRequest(question="signed requests"), [source],
+                                         EvidenceModel('{"findings":[]}')), "selection_trace")
 
 
 def test_candidate_recall_does_not_verify_topical_or_uncertain_comparison_text():

@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 from enum import Enum
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
@@ -135,6 +135,32 @@ class ResearchDebug(BaseModel):
     budget_exhausted: bool = False
     retry_attempts: int = Field(default=0, ge=0)
     synthesis_error_code: str | None = None
+    evidence_trace: list["EvidenceStageDebug"] = Field(default_factory=list, max_length=4)
+
+
+TraceId = Annotated[str, StringConstraints(pattern=r"^(?:p|claim-)\d{1,3}$")]
+
+
+class EvidenceStageDebug(BaseModel):
+    """Bounded identifiers and fixed reason codes; never source text or prompts."""
+
+    stage: Literal["selection", "packet", "synthesis"]
+    candidate_count: int = Field(default=0, ge=0)
+    items: list["EvidenceTraceItem"] = Field(default_factory=list, max_length=32)
+    selected_ids: list[TraceId] = Field(default_factory=list, max_length=32)
+    rejected: list["EvidenceTraceRejection"] = Field(default_factory=list, max_length=32)
+    error_code: Literal["provider_failure", "malformed_response", "truncated_response", "synthesis_diagnostic", "legacy_schema"] | None = None
+
+
+class EvidenceTraceItem(BaseModel):
+    id: TraceId
+    source_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{16}$")
+    facet_ids: list[str] = Field(default_factory=list, max_length=16)
+
+
+class EvidenceTraceRejection(BaseModel):
+    id: TraceId
+    reason: Literal["unknown_id", "mixed_schema", "duplicate", "facet_mismatch", "unverified", "invalid_provenance", "packet_excluded", "facet_verification", "not_selected"]
 
 
 class ResearchResult(BaseModel):

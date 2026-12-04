@@ -1,6 +1,6 @@
 # Release remediation handoff
 
-Status on 2026-12-03: **release acceptance remains open**. This note distinguishes browser observations from offline corrections. It does not supersede the [comparison acceptance record](COMPARISON_ACCEPTANCE.md), [remediation verification](REMEDIATION_VERIFICATION.md), or [bug register](BUG_REGISTER.md).
+Status on 2026-12-04: **release acceptance remains open**. This note distinguishes browser observations from offline corrections. It does not supersede the [comparison acceptance record](COMPARISON_ACCEPTANCE.md), [remediation verification](REMEDIATION_VERIFICATION.md), or [bug register](BUG_REGISTER.md).
 
 ## Verified capabilities and observations
 
@@ -8,6 +8,7 @@ Status on 2026-12-03: **release acceptance remains open**. This note distinguish
 - On `bce2994`, one live PNG/JPEG comparison supported all four requested facets with four citations from a retrieved guide, but was partial after two failed fetches. A later live list/tuple run supported the two mutability facets, and a Grid/Flexbox run supported Grid placement. These narrower successes do not establish general comparison coverage or independent corroboration.
 - `b76acb6` added one evidence-driven search for an unanswered material facet, constrained by the existing search, fetch, and deadline budgets. A mocked normal research job retrieved a second page and cited its exact passage. No fresh live provider run has measured this checkpoint's yield.
 - The follow-up review fixed duplicate fetch attempts for one URL, excluded rejected credential-bearing URLs from the search trace, handled a malformed search result without discarding the corpus, required both source ID and URL for facet identity, and preserved an earlier verified assessment if a later evaluation downgraded the same finding. These are deterministic regression results, not live provider outcomes.
+- An opt-in audit trace (`WRA_RESEARCH_AUDIT_TRACE=true`) now retains up to two evidence-selection passes plus packet and synthesis stages in the existing research result debug record. It stores generated passage/claim IDs, fixed rejection/error codes, counts, and a 16-character SHA-256 source identity digest. It omits source text, prompts, model output, URLs, and credentials. The default is off, and older persisted jobs load with an empty trace. A trace explains pipeline decisions; it does not prove that a model chose the semantically best passage.
 
 ## Release gaps
 
@@ -18,8 +19,8 @@ Status on 2026-12-03: **release acceptance remains open**. This note distinguish
 
 ## Next three work items
 
-1. Retain bounded, sanitized passage candidate IDs, model-selected IDs, rejection categories, and source provenance in audit runs so missing evidence can be located precisely without storing credentials or unsafe raw prompts.
-2. Run fresh isolated frontend acceptance with the configured provider when available: technical, comparison, PDF section, and inaccessible-source cases. Record job IDs, budgets, follow-up queries, exact supporting passages, citation resolution, status, and provider errors; preserve failed runs.
+1. Run fresh isolated frontend acceptance with the configured provider when available: technical, comparison, PDF section, and inaccessible-source cases. Enable the audit trace only for these isolated jobs. Record job IDs, budgets, follow-up queries, exact supporting passages, citation resolution, status, and provider errors; preserve failed runs.
+2. Correlate passage IDs and source digests with the retained corpus inside the isolated audit environment, then trace each unanswered facet through selection, evaluation, packet filtering, and synthesis. The persisted trace alone intentionally contains no passage text.
 3. Fix the measured evidence-loss stage using source-grounded, subject- and criterion-aware checks. Keep unknown or ambiguous support unanswered; verify against held-out paraphrases, wrong versions, misleading headings, and swapped subjects before considering FN-16 resolved.
 
 No push, deployment, saved-provider change, or unrelated feature implementation is part of this handoff.

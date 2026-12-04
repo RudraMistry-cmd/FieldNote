@@ -14,7 +14,8 @@ from app.comparison import attributed_predicates
 from app.llm import ModelMessage, ModelProvider, ModelProviderError, ModelRequest
 from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus, QuestionFacet, SourceEvidence
 from app.models.findings import Finding
-from app.models.research import ResearchRequest
+from app.models.research import (EvidenceStageDebug, EvidenceTraceItem, EvidenceTraceRejection,
+                                 ResearchRequest)
 from app.models.source import Source, SourceReference
 from app.planning import strip_json_fence
 from app.subjects import ResearchSubject, mentions_other_version, mentions_subject, passage_matches_subject
@@ -412,9 +413,23 @@ def evaluate_evidence(
     model: ModelProvider,
     *,
     facets: Sequence[QuestionFacet] = (),
+    trace: list[EvidenceStageDebug] | None = None,
 ) -> EvidenceReport:
     """Extract source-backed claims and classify them for later synthesis."""
     passages = _candidate_passages(request.question, sources, request.subject, facets)
+    selection = EvidenceStageDebug(
+        stage="selection", candidate_count=len(passages),
+        items=[EvidenceTraceItem(
+            id=key,
+            source_digest=sha256(item.source_id.encode("utf-8")).hexdigest()[:16],
+            facet_ids=[value for value in item.facet_ids[:16] if re.fullmatch(r"facet-\d{1,3}", value)],
+        ) for key, item in list(passages.items())[:28]],
+    ) if trace is not None else None
+    if selection is not None:
+        trace.append(selection)
+    def reject(passage_id: str, reason: str) -> None:
+        if selection is not None and len(selection.rejected) < 32:
+            selection.rejected.append(EvidenceTraceRejection(id=passage_id, reason=reason))
     source_payload = [{
         "source_id": _source_key(source),
         "title": source.title[:200],
@@ -424,6 +439,7 @@ def evaluate_evidence(
     source_assessments = _source_assessments(request, sources)
     if not sources:
         return EvidenceReport(source_assessments=source_assessments, unresolved=["No retrieved source text was available."])
+    truncated = False
     try:
         response = model.generate(ModelRequest(
             messages=(
@@ -438,6 +454,7 @@ def evaluate_evidence(
             response_format="json_object",
         ))
         if response.finish_reason == "length":
+            truncated = True
             raise ValueError("The evidence evaluation was truncated.")
         payload = _CandidatePayload.model_validate_json(strip_json_fence(response.text.strip()))
         candidates: list[Finding] = []
@@ -446,15 +463,20 @@ def evaluate_evidence(
         for candidate in payload.findings:
             if candidate.passage_ids:
                 if candidate.excerpts or any(key not in passages for key in candidate.passage_ids):
+                    reject("p0", "mixed_schema" if candidate.excerpts else "unknown_id")
                     continue
                 for key in candidate.passage_ids:
                     if key in extractive_ids:
+                        reject(key, "duplicate")
                         continue
                     extractive_ids.add(key)
+                    if selection is not None:
+                        selection.selected_ids.append(key)
                     passage = passages[key]
                     source = source_map[passage.source_id]
                     if facets and not (any(passage_relevant(facet, passage.text, source) for facet in facets)
                                        or _attributable_comparison_passage(facets, passage.text, source)):
+                        reject(key, "facet_mismatch")
                         continue
                     candidates.append(Finding(
                         text=passage.text, excerpt=passage.text,
@@ -462,6 +484,8 @@ def evaluate_evidence(
                     ))
                 continue
             # Compatibility for responses using the previous exact-excerpt schema.
+            if selection is not None:
+                selection.error_code = "legacy_schema"
             if not candidate.claim or _is_instruction_like(candidate.claim) or any(
                 _is_instruction_like(item.text) for item in candidate.excerpts
             ):
@@ -491,11 +515,20 @@ def evaluate_evidence(
             if not any(item.excerpt == requirement.excerpt for item in candidates):
                 candidates.insert(0, requirement)
         report = assess_findings(candidates, sources, request=request, facets=facets)
+        if selection is not None:
+            verified_excerpts = {excerpt for item in report.assessments if item.direct_support
+                                 for excerpt in item.excerpts}
+            for key in selection.selected_ids:
+                if passages[key].text not in verified_excerpts and not any(item.id == key for item in selection.rejected):
+                    reject(key, "unverified")
         report.source_assessments = source_assessments
         if not report.assessments:
             report.unresolved.append("Retrieved sources did not yield a directly supported claim.")
         return report
     except (ModelProviderError, ValidationError, ValueError, json.JSONDecodeError) as error:
+        if selection is not None:
+            selection.error_code = ("provider_failure" if isinstance(error, ModelProviderError)
+                                    else "truncated_response" if truncated else "malformed_response")
         return EvidenceReport(
             source_assessments=source_assessments,
             unresolved=["Evidence evaluation could not verify a model-generated claim; source text is retained for review."],

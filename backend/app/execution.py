@@ -4,6 +4,7 @@ import re
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from hashlib import sha256
 from itertools import zip_longest
 from time import monotonic
 
@@ -16,13 +17,16 @@ from app.adaptive import generate_follow_up_queries
 from app.corpus import ResearchCorpus
 from app.coverage import assess_coverage, material_facets, passage_relevant, terms
 from app.evidence import evaluate_evidence
-from app.evidence_packet import build_evidence_packet
+from app.evidence_packet import build_evidence_packet, verified_passages
 from app.semantic_facets import verify_packet_facets
 from app.synthesis import synthesize
 from app.subjects import source_matches_subject, valid_subject_query
 from app.llm import ModelProvider, ModelProviderError, get_configured_model_provider
 from app.llm.base import ModelRequest, ModelResponse
 from app.models.research import (
+    EvidenceStageDebug,
+    EvidenceTraceItem,
+    EvidenceTraceRejection,
     FetchDebug,
     ModelResponseDebug,
     ResearchDebug,
@@ -560,12 +564,14 @@ class ConfiguredResearchRunner:
         task_name = collection.plan.title
         facets = material_facets(request.question, [task.question for task in collection.plan.tasks])
         sources = [source for source in collection.corpus.sources() if source.extracted_text]
+        audit_trace: list[EvidenceStageDebug] = []
         if progress and not deadline_exhausted:
             progress("evaluating", "Evaluating collected evidence.", None, None)
         evidence = (
             EvidenceReport(unresolved=["Evidence evaluation was skipped because the research deadline was reached."])
             if deadline_exhausted
-            else evaluate_evidence(request, sources, DeadlineModel(model, deadline - reserve / 3), facets=facets)
+            else evaluate_evidence(request, sources, DeadlineModel(model, deadline - reserve / 3), facets=facets,
+                                   trace=audit_trace if settings.research_audit_trace else None)
         )
         if facet_follow_up_enabled and not evidence.provider_error_code:
             prior_sources = len(sources)
@@ -577,7 +583,8 @@ class ConfiguredResearchRunner:
             )
             sources = [source for source in collection.corpus.sources() if source.extracted_text]
             if len(sources) > prior_sources and monotonic() < deadline - 10:
-                later = evaluate_evidence(request, sources, DeadlineModel(model, deadline - 10), facets=facets)
+                later = evaluate_evidence(request, sources, DeadlineModel(model, deadline - 10), facets=facets,
+                                          trace=audit_trace if settings.research_audit_trace else None)
                 evidence = _merge_evidence_passes(evidence, later)
         details = []
         diagnostic = None
@@ -593,6 +600,24 @@ class ConfiguredResearchRunner:
         if collection.budget_exhausted or deadline_exhausted:
             details.append("Research budget exhausted before all planned work completed.")
         packet = build_evidence_packet(evidence, sources, request.question, facets=facets)
+        if settings.research_audit_trace:
+            packet_texts = {claim.text for claim in packet.claims}
+            audit_trace.append(EvidenceStageDebug(
+                stage="packet", candidate_count=len(evidence.assessments),
+                items=[EvidenceTraceItem(
+                    id=claim.id,
+                    source_digest=sha256(claim.passages[0].source_id.encode("utf-8")).hexdigest()[:16],
+                ) for claim in packet.claims],
+                selected_ids=[claim.id for claim in packet.claims],
+                rejected=[EvidenceTraceRejection(
+                    id=f"claim-{index}",
+                    reason=("unverified" if not assessment.direct_support or assessment.status not in
+                            {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED}
+                            else "invalid_provenance" if not any(verified_passages(assessment, sources))
+                            else "packet_excluded"),
+                ) for index, assessment in enumerate(evidence.assessments[:24], 1)
+                    if " ".join(assessment.claim.split()) not in packet_texts],
+            ))
         compare_facets = any(facet.subject and facet.other_subject for facet in facets)
         facet_deadline = _facet_verification_deadline(monotonic(), deadline)
         semantic_support, verification_error = (
@@ -609,6 +634,10 @@ class ConfiguredResearchRunner:
             packet = packet.model_copy(update={
                 "claims": tuple(claim for claim in packet.claims if claim.id in supported_claim_ids),
             })
+            if settings.research_audit_trace:
+                stage = audit_trace[-1]
+                stage.rejected.extend(EvidenceTraceRejection(id=claim_id, reason="facet_verification")
+                                      for claim_id in stage.selected_ids if claim_id not in supported_claim_ids)
         by_url = {source.url: source for source in sources}
         facet_claims = [(facet.label, frozenset(
             passage_id.rsplit(":", 1)[0] for passage_id in semantic_support.get(facet.id, frozenset())
@@ -625,6 +654,15 @@ class ConfiguredResearchRunner:
             if progress else None,
             facet_claims=facet_claims,
         )
+        if settings.research_audit_trace:
+            used = set(outcome.record.claim_ids)
+            audit_trace.append(EvidenceStageDebug(
+                stage="synthesis", candidate_count=len(packet.claims),
+                selected_ids=list(outcome.record.claim_ids)[:32],
+                rejected=[EvidenceTraceRejection(id=claim.id, reason="not_selected")
+                          for claim in packet.claims if claim.id not in used],
+                error_code="synthesis_diagnostic" if outcome.diagnostics else None,
+            ))
         coverage = assess_coverage(facets, evidence, outcome.record, sources,
                                    semantic_support if compare_facets else None)
         if not sources:
@@ -636,6 +674,7 @@ class ConfiguredResearchRunner:
                     searches=list(collection.search_debug), fetches=list(collection.fetch_debug),
                     budget_exhausted=collection.budget_exhausted,
                     retry_attempts=collection.retry_attempts,
+                    evidence_trace=audit_trace,
                 ),
                 evidence=evidence,
                 diagnostic=diagnostic or ResearchDiagnostic(code="no_accessible_sources", stage="retrieval"),
@@ -662,6 +701,7 @@ class ConfiguredResearchRunner:
                 budget_exhausted=collection.budget_exhausted,
                 retry_attempts=collection.retry_attempts,
                 synthesis_error_code=";".join(outcome.diagnostics) or None,
+                evidence_trace=audit_trace,
             ),
             evidence=evidence,
             coverage=coverage,

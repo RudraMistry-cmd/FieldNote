@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     research_max_follow_up_searches: int = Field(default=4, ge=0, le=16)
     research_max_page_fetches: int = Field(default=8, ge=1, le=32)
     research_retry_attempts: int = Field(default=1, ge=0, le=3)
+    research_audit_trace: bool = False
     local_model_endpoint: HttpUrl | None = None
     cloud_model_endpoint: HttpUrl | None = None
     cloud_model_api_key: SecretStr | None = None
