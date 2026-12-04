@@ -498,6 +498,47 @@ def test_trace_preserves_both_pass_origins_after_follow_up_merge(monkeypatch):
     assert set(synthesis.selected_ids) == {"claim-1", "claim-2"}
 
 
+def test_facet_provider_failure_keeps_strict_grounded_partial_answer(monkeypatch):
+    question = "Compare Alder and Beech for compression."
+    excerpt = "Alder supports compression in its standard storage format."
+
+    class Model:
+        def generate(self, request):
+            system = request.messages[0].content
+            if "research plan" in system.lower():
+                value = {"tasks": [{"question": question, "queries": ["Alder Beech compression"]}]}
+            elif "Extract only factual claims" in system:
+                payload = json.loads(request.messages[-1].content)
+                passage = next(item["id"] for source in payload["sources"] for item in source["passages"]
+                               if item["text"] == excerpt)
+                value = {"findings": [{"passage_ids": [passage]}]}
+            elif "Decide which supplied source passages" in system:
+                raise ModelProviderError("server", "Provider unavailable")
+            else:
+                value = {"answer": excerpt, "claim_ids": ["claim-1"]}
+            return ModelResponse(text=json.dumps(value), provider="test", model="test", finish_reason="stop")
+
+    settings = Settings(_env_file=None, model_provider="ollama", model_name="test",
+                        research_max_searches=1, research_max_follow_up_searches=0,
+                        research_max_page_fetches=1, research_audit_trace=True)
+    monkeypatch.setattr("app.execution.get_configured_model_provider", lambda _: Model())
+    monkeypatch.setattr("app.execution.get_configured_provider", lambda _: Search({
+        "Alder Beech compression": ["https://example.org/alder"],
+    }))
+    monkeypatch.setattr("app.execution.WebpageFetcher.fetch", lambda _self, url, **kwargs: Source(
+        url=url, title="Alder reference", extracted_text=excerpt,
+    ))
+
+    result = ConfiguredResearchRunner(settings).run(ResearchRequest(question=question))
+
+    assert result.status is ResearchStatus.PARTIAL
+    assert result.diagnostic.code == "facet_provider_server"
+    assert len(result.synthesis.citations) == 1
+    assert result.synthesis.citations[0].excerpt == excerpt
+    assert [facet.status for facet in result.coverage] == ["supported", "unanswered"]
+    assert "verification was unavailable" in result.error.lower()
+
+
 def test_collects_pages_with_provenance_and_retains_partial_failures():
     request = ResearchRequest(question="Compare product details and supporting documentation.")
     model = PlanModel([

@@ -1,4 +1,5 @@
 import json
+import pytest
 
 from app.coverage import assess_coverage, material_facets
 from app.llm import ModelProviderError, ModelResponse
@@ -117,7 +118,7 @@ def test_coverage_requires_verified_exact_passage_edge():
     ))
 
 
-def test_malformed_verifier_response_fails_closed():
+def test_malformed_verifier_response_uses_only_strict_attributed_support():
     text = "Alder supports compression."
     source = Source(url="https://example.org/alder", title="Alder guide", source_id="s1", extracted_text=text)
     facets = material_facets("Compare Alder and Beech for compression.", [])
@@ -126,4 +127,80 @@ def test_malformed_verifier_response_fails_closed():
         def generate(self, request):
             return ModelResponse(provider="test", model="test", finish_reason="stop", text="not json")
 
-    assert verify_packet_facets(facets, packet(source, text), [source], Malformed()) == ({}, "invalid_json")
+    assert verify_packet_facets(facets, packet(source, text), [source], Malformed()) == (
+        {"facet-1": frozenset({"claim-1:1"})}, "invalid_json",
+    )
+
+
+@pytest.mark.parametrize("failure", ["server", "invalid_json", "truncated"])
+def test_verifier_failure_keeps_only_direct_database_write_facets(failure):
+    excerpts = (
+        "SQLite has one active writer and concurrent writes queue sequentially.",
+        "PostgreSQL MVCC permits concurrent reads/writes.",
+        "PostgreSQL serializable isolation may yield serialization errors.",
+    )
+    sources = [Source(url=f"https://example.org/{index}", title="Database reference",
+                      source_id=f"s{index}", extracted_text=text)
+               for index, text in enumerate(excerpts, 1)]
+    evidence_packet = EvidencePacket(claims=tuple(
+        PacketClaim(id=f"claim-{index}", text=text, status="verified", passages=(
+            EvidencePassage(source_id=source.source_id, title=source.title, url=source.url, excerpt=text),
+        )) for index, (source, text) in enumerate(zip(sources, excerpts), 1)
+    ))
+    facets = material_facets("Compare SQLite and PostgreSQL for concurrent write handling and operational overhead.", [])
+
+    class Broken:
+        def generate(self, request):
+            if failure == "server":
+                raise ModelProviderError("server", "unavailable")
+            return ModelResponse(provider="test", model="test",
+                                 finish_reason="length" if failure == "truncated" else "stop",
+                                 text="not-json")
+
+    mapping, error = verify_packet_facets(facets, evidence_packet, sources, Broken())
+    assert error == {"server": "provider_server", "invalid_json": "invalid_json",
+                     "truncated": "truncated"}[failure]
+    assert mapping == {"facet-1": frozenset({"claim-1:1"}),
+                       "facet-2": frozenset({"claim-2:1"})}
+
+
+def test_provider_failure_fallback_retains_scope_and_exact_source_guards():
+    class Broken:
+        def generate(self, request):
+            raise ModelProviderError("server", "unavailable")
+
+    facets = material_facets("Compare Alder and Beech for compression and transparency.", [])
+    valid = "Alder supports compression."
+    source = Source(url="https://example.org/alder", title="Alder guide", source_id="s1", extracted_text=valid)
+    base = packet(source, valid)
+    assert verify_packet_facets(facets, base, [source], Broken())[0] == {
+        "facet-1": frozenset({"claim-1:1"}),
+    }
+    for altered, retained in (
+        (base, [source, source.model_copy(update={"url": "https://example.org/duplicate"})]),
+        (EvidencePacket(claims=(base.claims[0].model_copy(update={"passages": (
+            base.claims[0].passages[0].model_copy(update={"url": "https://example.org/wrong"}),
+        )}),)), [source]),
+        (packet(source, "Alder supports compression and transparency."), [source]),
+        (EvidencePacket(claims=(base.claims[0].model_copy(update={"status": "weakly_supported"}),)), [source]),
+    ):
+        assert verify_packet_facets(facets, altered, retained, Broken())[0] == {}
+
+    beech = Source(url=source.url, title=source.title, source_id=source.source_id,
+                   extracted_text="Beech supports compression.")
+    wrong_subject = verify_packet_facets(facets, packet(beech, beech.extracted_text), [beech], Broken())[0]
+    assert "facet-1" not in wrong_subject
+    assert wrong_subject == {"facet-2": frozenset({"claim-1:1"})}
+
+    heading = "Alder supports compression.\n\nTransparency"
+    heading_source = source.model_copy(update={"extracted_text": heading})
+    heading_support = verify_packet_facets(facets, packet(heading_source, heading), [heading_source], Broken())[0]
+    assert "facet-3" not in heading_support
+
+    version = material_facets("Compare Widget version 3.0 and Beech for compression.", [])
+    old = Source(url="https://example.org/widget", title="Widget version 2.0", source_id="old",
+                 extracted_text="Widget version 2.0 supports compression.")
+    assert verify_packet_facets(version, packet(old, old.extracted_text), [old], Broken())[0] == {}
+
+    pdf_facet = facets[0].model_copy(update={"requires_pdf": True, "requires_page": True})
+    assert verify_packet_facets([pdf_facet], base, [source], Broken())[0] == {}

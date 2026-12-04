@@ -641,7 +641,7 @@ class ConfiguredResearchRunner:
             else ({}, "research_deadline" if compare_facets and packet.claims else None)
         )
         if verification_error:
-            details.append("Facet verification was unavailable; coverage remains unanswered.")
+            details.append("Facet verification was unavailable; conservative direct-passage checks were used where possible.")
             diagnostic = diagnostic or ResearchDiagnostic(code=f"facet_{verification_error}", stage="evaluating")
         if compare_facets:
             supported_claim_ids = {passage_id.rsplit(":", 1)[0]

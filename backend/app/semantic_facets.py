@@ -10,9 +10,9 @@ from app.comparison import attributed_predicates
 from app.coverage import _concepts, _matches_criterion, document_sections
 from app.evidence import _is_instruction_like, _tokens
 from app.llm import ModelMessage, ModelProvider, ModelProviderError, ModelRequest
-from app.models.evidence import QuestionFacet
+from app.models.evidence import EvidenceStatus, QuestionFacet
 from app.models.source import Source
-from app.models.synthesis import EvidencePacket
+from app.models.synthesis import EvidencePacket, EvidencePassage, PacketClaim
 from app.planning import strip_json_fence
 
 
@@ -73,6 +73,32 @@ def _scope_ok(facet: QuestionFacet, excerpt: str, source: Source, support_text: 
     return True
 
 
+def _strict_attributed_support(
+    facets: Sequence[QuestionFacet], passages: dict[str, tuple[PacketClaim, EvidencePassage]],
+    by_id: dict[str | None, Source], ambiguous_ids: set[str | None],
+) -> dict[str, set[str]]:
+    """Use only exact retained passages with a scoped predicate and matching criterion."""
+    supported: dict[str, set[str]] = {}
+    for passage_id, (claim, passage) in passages.items():
+        source = by_id.get(passage.source_id)
+        if (claim.status not in {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED}
+                or source is None or source.source_id in ambiguous_ids or source.url != passage.url
+                or passage.excerpt not in (source.extracted_text or "")
+                or _is_instruction_like(claim.text)
+                or len(_tokens(claim.text) & _tokens(passage.excerpt)) < min(2, len(_tokens(claim.text)))):
+            continue
+        for facet in facets:
+            if not facet.subject or not facet.other_subject:
+                continue
+            for predicate in attributed_predicates(
+                _body_without_trailing_heading(passage.excerpt), facet.subject, facet.other_subject,
+                f"{source.title} {source.url.path}",
+            ):
+                if _matches_criterion(facet, predicate) and _scope_ok(facet, passage.excerpt, source, predicate):
+                    supported.setdefault(facet.id, set()).add(passage_id)
+    return supported
+
+
 def verify_packet_facets(
     facets: Sequence[QuestionFacet], packet: EvidencePacket, sources: Sequence[Source], model: ModelProvider,
 ) -> tuple[dict[str, frozenset[str]], str | None]:
@@ -90,6 +116,9 @@ def verify_packet_facets(
         f"{claim.id}:{index}": (claim, passage)
         for claim in packet.claims for index, passage in enumerate(claim.passages, 1)
     }
+    def strict_fallback(error: str) -> tuple[dict[str, frozenset[str]], str]:
+        support = _strict_attributed_support(facets, passages, by_id, ambiguous_ids)
+        return {key: frozenset(value) for key, value in support.items()}, error
     request = {
         "facets": [{"id": facet.id, "subject": facet.subject, "criterion": facet.criterion,
                     "other_subject": facet.other_subject} for facet in facets],
@@ -104,12 +133,12 @@ def verify_packet_facets(
             response_format="json_object", max_output_tokens=450,
         ))
         if response.finish_reason == "length":
-            return {}, "truncated"
+            return strict_fallback("truncated")
         decision = _Decision.model_validate_json(strip_json_fence(response.text.strip()))
     except ModelProviderError as error:
-        return {}, f"provider_{error.code}"
+        return strict_fallback(f"provider_{error.code}")
     except (ValueError, ValidationError):
-        return {}, "invalid_json"
+        return strict_fallback("invalid_json")
     supported: dict[str, set[str]] = {}
     facets_by_id = {facet.id: facet for facet in facets}
     for item in decision.supports:
@@ -124,7 +153,8 @@ def verify_packet_facets(
         target_match = len(predicate_concepts & _concepts(facet.criterion))
         rival_match = max((len(predicate_concepts & _concepts(other.criterion))
                            for other in facets if other.id != facet.id and other.subject == facet.subject), default=0)
-        if (source is None or source.source_id in ambiguous_ids or source.url != passage.url
+        if (claim.status not in {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED}
+                or source is None or source.source_id in ambiguous_ids or source.url != passage.url
                 or passage.excerpt not in (source.extracted_text or "")
                 or len(overlap) < min(2, len(_tokens(claim.text)))
                 or rival_match > target_match
@@ -134,19 +164,6 @@ def verify_packet_facets(
     # A valid but incomplete model decision may omit an obvious exact
     # predicate. Retain only the existing conservative criterion check over
     # the attributed clause, never over adjacent headings or another subject.
-    for passage_id, (claim, passage) in passages.items():
-        source = by_id.get(passage.source_id)
-        if (source is None or source.source_id in ambiguous_ids or source.url != passage.url
-                or passage.excerpt not in (source.extracted_text or "")
-                or _is_instruction_like(claim.text)):
-            continue
-        for facet in facets:
-            if not facet.subject or not facet.other_subject:
-                continue
-            for predicate in attributed_predicates(
-                _body_without_trailing_heading(passage.excerpt), facet.subject, facet.other_subject,
-                f"{source.title} {source.url.path}",
-            ):
-                if _matches_criterion(facet, predicate) and _scope_ok(facet, passage.excerpt, source, predicate):
-                    supported.setdefault(facet.id, set()).add(passage_id)
+    for facet_id, ids in _strict_attributed_support(facets, passages, by_id, ambiguous_ids).items():
+        supported.setdefault(facet_id, set()).update(ids)
     return {key: frozenset(value) for key, value in supported.items()}, None
