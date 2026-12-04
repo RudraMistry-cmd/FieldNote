@@ -177,7 +177,7 @@ export function ConversationWorkspace({ openSettings }: { openSettings: () => vo
       {items.length === 0 ? <p>{archived ? "No archived conversations." : "No matching conversations."}</p> : null}
     </nav>
     <section className="conversation-thread" aria-label="Conversation">
-      <header className="conversation-heading">
+      <header className={`conversation-heading${active && active.title.length > 48 ? " conversation-heading--long" : ""}`}>
         <h1>{active?.title ?? "What are you looking into?"}</h1>
         {active ? <div className="conversation-actions">
           <Button disabled={busy} onClick={() => { setTitle(active.title); setAction("rename") }}>Rename</Button>

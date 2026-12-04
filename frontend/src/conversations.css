@@ -14,6 +14,12 @@
 .conversation-index [aria-current] { background: var(--accent-soft); }
 .conversation-heading { margin-block-end: 1.25rem; }
 .conversation-heading h1 { font-size: clamp(1.8rem, 4vw, 3.2rem); overflow-wrap: anywhere; }
+.conversation-heading--long h1 {
+  font-size: clamp(1.25rem, 2.2vw, 2rem);
+  line-height: 1.2;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
 .conversation-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .conversation-message { border-block-start: 1px solid var(--line); padding-block: 1rem; overflow-wrap: anywhere; }
 .conversation-message h2 { font: inherit; font-weight: 750; margin: 0 0 .5rem; }
