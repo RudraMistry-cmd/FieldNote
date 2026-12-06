@@ -18,6 +18,7 @@ from app.corpus import ResearchCorpus
 from app.coverage import assess_coverage, material_facets, passage_relevant, terms
 from app.evidence import evaluate_evidence
 from app.evidence_packet import build_evidence_packet, verified_passages
+from app.facet_refinement import refine_comparison_packet
 from app.semantic_facets import verify_packet_facets
 from app.synthesis import synthesize
 from app.subjects import source_matches_subject, valid_subject_query
@@ -635,8 +636,10 @@ class ConfiguredResearchRunner:
             ))
         compare_facets = any(facet.subject and facet.other_subject for facet in facets)
         facet_deadline = _facet_verification_deadline(monotonic(), deadline)
+        support_spans: dict[tuple[str, str], str] = {}
         semantic_support, verification_error = (
-            verify_packet_facets(facets, packet, sources, DeadlineModel(model, facet_deadline))
+            verify_packet_facets(facets, packet, sources, DeadlineModel(model, facet_deadline),
+                                 support_spans=support_spans)
             if compare_facets and packet.claims and facet_deadline is not None
             else ({}, "research_deadline" if compare_facets and packet.claims else None)
         )
@@ -644,17 +647,35 @@ class ConfiguredResearchRunner:
             details.append("Facet verification was unavailable; conservative direct-passage checks were used where possible.")
             diagnostic = diagnostic or ResearchDiagnostic(code=f"facet_{verification_error}", stage="evaluating")
         if compare_facets:
-            supported_claim_ids = {passage_id.rsplit(":", 1)[0]
-                                   for ids in semantic_support.values() for passage_id in ids}
-            packet = packet.model_copy(update={
-                "claims": tuple(claim for claim in packet.claims if claim.id in supported_claim_ids),
-            })
+            original_claim_ids = {claim.id for claim in packet.claims}
+            packet, semantic_support, refined_origins = refine_comparison_packet(
+                facets, packet, sources, semantic_support, support_spans,
+            )
             if settings.research_audit_trace:
                 packet_stage = next((stage for stage in reversed(audit_trace) if stage.stage == "packet"), None)
                 if packet_stage is not None:
+                    retained_origins = set(refined_origins.values())
+                    selected = {claim.id for claim in packet.claims}
+                    packet_stage.rejected = [item for item in packet_stage.rejected if item.id not in selected]
                     packet_stage.rejected.extend(EvidenceTraceRejection(id=claim_id, reason="facet_verification")
-                                                 for claim_id in packet_stage.selected_ids
-                                                 if claim_id not in supported_claim_ids)
+                                                 for claim_id in original_claim_ids - retained_origins
+                                                 if claim_id not in selected)
+                    packet_stage.items = [EvidenceTraceItem(
+                        id=claim.id,
+                        source_digest=sha256(claim.passages[0].source_id.encode("utf-8")).hexdigest()[:16],
+                        source_digests=[sha256(passage.source_id.encode("utf-8")).hexdigest()[:16]
+                                        for passage in claim.passages],
+                        facet_ids=[facet.id for facet in facets if any(
+                            passage_id.startswith(f"{claim.id}:") for passage_id in
+                            semantic_support.get(facet.id, frozenset()))],
+                    ) for claim in packet.claims]
+                    packet_stage.selected_ids = [claim.id for claim in packet.claims]
+                    packet_stage.links = [EvidenceTraceLink(
+                        from_id=assessment_origins[id(packet_origins[refined_origins[claim.id]])],
+                        to_id=claim.id,
+                    ) for claim in packet.claims if refined_origins[claim.id] in packet_origins
+                        and id(packet_origins[refined_origins[claim.id]]) in assessment_origins]
+                    packet_stage.link_count = len(packet_stage.links)
         by_url = {source.url: source for source in sources}
         facet_claims = [(facet.label, frozenset(
             passage_id.rsplit(":", 1)[0] for passage_id in semantic_support.get(facet.id, frozenset())

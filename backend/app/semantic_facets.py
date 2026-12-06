@@ -76,6 +76,7 @@ def _scope_ok(facet: QuestionFacet, excerpt: str, source: Source, support_text: 
 def _strict_attributed_support(
     facets: Sequence[QuestionFacet], passages: dict[str, tuple[PacketClaim, EvidencePassage]],
     by_id: dict[str | None, Source], ambiguous_ids: set[str | None],
+    support_spans: dict[tuple[str, str], str] | None = None,
 ) -> dict[str, set[str]]:
     """Use only exact retained passages with a scoped predicate and matching criterion."""
     supported: dict[str, set[str]] = {}
@@ -96,13 +97,20 @@ def _strict_attributed_support(
             ):
                 if _matches_criterion(facet, predicate) and _scope_ok(facet, passage.excerpt, source, predicate):
                     supported.setdefault(facet.id, set()).add(passage_id)
+                    if support_spans is not None:
+                        key = (facet.id, passage_id)
+                        if key not in support_spans or len(predicate) < len(support_spans[key]):
+                            support_spans[key] = predicate
     return supported
 
 
 def verify_packet_facets(
     facets: Sequence[QuestionFacet], packet: EvidencePacket, sources: Sequence[Source], model: ModelProvider,
+    *, support_spans: dict[tuple[str, str], str] | None = None,
 ) -> tuple[dict[str, frozenset[str]], str | None]:
     """Return validated facet-to-passage edges; failure never implies support."""
+    if support_spans is not None:
+        support_spans.clear()
     if not facets or not packet.claims:
         return {}, None
     by_id = {}
@@ -117,7 +125,7 @@ def verify_packet_facets(
         for claim in packet.claims for index, passage in enumerate(claim.passages, 1)
     }
     def strict_fallback(error: str) -> tuple[dict[str, frozenset[str]], str]:
-        support = _strict_attributed_support(facets, passages, by_id, ambiguous_ids)
+        support = _strict_attributed_support(facets, passages, by_id, ambiguous_ids, support_spans)
         return {key: frozenset(value) for key, value in support.items()}, error
     request = {
         "facets": [{"id": facet.id, "subject": facet.subject, "criterion": facet.criterion,
@@ -161,9 +169,13 @@ def verify_packet_facets(
                 or not _scope_ok(facet, passage.excerpt, source, item.support_text)):
             continue
         supported.setdefault(facet.id, set()).add(item.passage_id)
+        if support_spans is not None:
+            support_spans[(facet.id, item.passage_id)] = item.support_text
     # A valid but incomplete model decision may omit an obvious exact
     # predicate. Retain only the existing conservative criterion check over
     # the attributed clause, never over adjacent headings or another subject.
-    for facet_id, ids in _strict_attributed_support(facets, passages, by_id, ambiguous_ids).items():
+    for facet_id, ids in _strict_attributed_support(
+        facets, passages, by_id, ambiguous_ids, support_spans,
+    ).items():
         supported.setdefault(facet_id, set()).update(ids)
     return {key: frozenset(value) for key, value in supported.items()}, None

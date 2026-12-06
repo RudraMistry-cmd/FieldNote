@@ -354,8 +354,13 @@ def test_comparison_paraphrase_is_cited_only_after_semantic_facet_verification(m
     ))
     result = ConfiguredResearchRunner().run(ResearchRequest(question=question))
     assert result.evidence.assessments[0].status.value == "verified"
-    assert result.synthesis.citations[0].excerpt == excerpt
+    assert result.synthesis.citations[0].excerpt == "both support indexing and slicing"
     assert [facet.status for facet in result.coverage] == ["unanswered", "unanswered", "supported", "supported"]
+    packet_trace = result.research_debug.evidence_trace[1]
+    assert set(packet_trace.selected_ids) == {item.id for item in packet_trace.items}
+    assert {link.from_id for link in packet_trace.links} == {"a1-1"}
+    assert {link.to_id for link in packet_trace.links} == set(packet_trace.selected_ids)
+    assert {facet for item in packet_trace.items for facet in item.facet_ids} == {"facet-3", "facet-4"}
     Model.allow_support = False
     limited = ConfiguredResearchRunner().run(ResearchRequest(question=question))
     assert limited.evidence.assessments[0].status.value == "verified"
