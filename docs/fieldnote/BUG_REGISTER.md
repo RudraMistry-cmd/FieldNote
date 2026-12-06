@@ -4,7 +4,7 @@ See the [baseline audit](FINAL_AUDIT_REPORT.md) and [remediation results](REMEDI
 
 | ID | Classification | Severity and impact | Status | Disposition |
 | --- | --- | --- | --- | --- |
-| FN-01 | Research quality | High. A valid citation may support only a small part of the answer. | Technical, comparison and PDF facets were supported in the cloud follow-up at `a005cb6`. Open for wider and local-first acceptance | Fix before release |
+| FN-01 | Research quality | High. A valid citation may support only a small part of the answer. | Open. On `2e3cc47`, fresh technical and PDF jobs both returned partial with one material facet unanswered; the PDF checkpoint text was retained but not selected | Fix before release |
 | FN-02 | Search provider limitation | High. Ordinary keyword questions may yield no source under the keyless default. | Open, release-blocking | Fix before release |
 | FN-03 | Link-following quality | High. Low-value navigation can consume the fetch budget and obscure primary evidence. | Structural filtering and ranking added. Some low-value links remain in real traces | Fix before release |
 | FN-04 | Project isolation and analysis lookup | High. Project evidence could be opened without its project scope. | Resolved in `4e1c413` | Fix before release |
@@ -16,12 +16,12 @@ See the [baseline audit](FINAL_AUDIT_REPORT.md) and [remediation results](REMEDI
 | FN-10 | Conversation and project UX | Medium. Cross-workspace ownership is isolated, but project conversations appear in the same seat's global list. | Open | Fix before wider sharing |
 | FN-11 | Retention and purge | High for public use. Historical job input snapshots and backups can outlive memory deletion. | Open, release-blocking for public use | Fix before release |
 | FN-12 | Document/source availability | Medium. The first selected NIST publication PDF returned HTTP 404. | Audited as a source failure | Defer with explicit limitation |
-| FN-13 | Live and manual verification | High. Deployed scenarios, the topic-change briefing and the user's acceptance still need evidence. | Unverified, release-blocking | Fix before release |
+| FN-13 | Live and manual verification | High. Deployed scenarios, the topic-change briefing and the user's acceptance still need evidence. | Three isolated frontend scenarios were run on `2e3cc47`, all partial; deployed and other release checks remain unverified | Fix before release |
 | FN-14 | Search and retrieval budget | High. A slow search provider can consume the budget before an explicitly supplied source is fetched. | Search-before-fetch starvation corrected in `9567279`. Upstream deadline behavior remains transport-dependent | Fix before release |
 | FN-15 | Unsupported analysis capability claims | Medium. Evidence collection could be mistaken for hypothesis evaluation or statistical analysis. | Operation labeling corrected in `c746de4`. Statistical evaluation remains unsupported | Defer with explicit limitation |
-| FN-16 | Comparison evidence and answer attribution | High. Requested dimensions remain unanswered and a quoted mixed passage can be presented as a verified finding under the wrong dimension. | Open. Offline claim refinement now emits only the exact checked subject predicate; fixtures reject ambiguous table rows and wrong-subject edges. The live job `bc33ab18-a5f1-4bb3-afb0-d2c1cbd980ce` remains the observed failure; no post-fix live run yet | Fix before release |
+| FN-16 | Comparison evidence and answer attribution | High. Requested dimensions remain unanswered and a quoted mixed passage can be presented as a verified finding under the wrong dimension. | Open. Post-fix job `1a9a254d-ebd1-4055-b512-5c3ab95317a5` still cited two ambiguously flattened comparison rows for SQLite writes; SQLite overhead remained unanswered. The former mixed passage was not fetched in this run | Fix before release |
 | FN-17 | Comparison facet and conversation title presentation | Medium. A trailing coverage instruction became a facet; the full first prompt became an oversized heading. | Exact facet labels verified in fresh frontend job `bc33ab18-a5f1-4bb3-afb0-d2c1cbd980ce`; conversation heading verified in a separate mocked desktop/mobile check | Keep broader phrasing and title cases under review |
-| FN-18 | Research-history API proxy | Medium. After a fresh visit, server history could disappear from the frontend. | Resolved locally. Vite now proxies query-bearing research, health, settings and v1 routes; a real Vite-to-stub check and fresh browser reload returned JSON history without console/HTTP errors | Recheck in next live acceptance |
+| FN-18 | Research-history API proxy | Medium. After a fresh visit, server history could disappear from the frontend. | Resolved locally and rechecked in all three fresh frontend runs on `2e3cc47`; each job reappeared from server history on a new visit | Keep regression test |
 
 ## FN-01 — incomplete answers with grounded excerpts
 
