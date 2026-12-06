@@ -42,3 +42,9 @@ Three new frontend acceptance submissions on `2e3cc47` returned partial: compari
 3. Fix the measured evidence-loss stage using source-grounded, subject- and criterion-aware checks. Keep unknown or ambiguous support unanswered; verify against held-out paraphrases, wrong versions, misleading headings, and swapped subjects before considering FN-16 resolved.
 
 No push, deployment, saved-provider change, or unrelated feature implementation is part of this handoff.
+
+## Latest isolated browser recheck — 2026-12-06
+
+The correction after `2e3cc47` rejects ambiguous flattened comparison rows and restores exact numbered PDF requirement sentences to the bounded evidence candidates. Focused tests cover observed rows, legitimate prose, a wrapped section cross-reference, both requested checkpoint items and their physical page locators. Full backend suite: 370 passed. Frontend production build passed. The live recheck used saved Google `gemini-3.5-flash-lite` and Tavily on isolated ports 8013/5183 with a temporary database; no settings or regular services changed. Details and exact prompts are in [comparison acceptance](COMPARISON_ACCEPTANCE.md).
+
+Comparison job `1e7e4923-c370-43bd-9615-ba5140bfc7c0` was partial after 39.05 seconds: five sources, three exact citations, SQLite write and overhead facets supported, both PostgreSQL facets unanswered, and three fetch failures. The ambiguous rows were not fetched this time, so their live rejection remains unverified. PDF job `f26c83ab-c832-4e14-a2e2-8bd07fd35e2a` was partial after 31.69 seconds: six sources, three exact W3C PDF citations, including the substantive 9.1 and 9.4 requirements on physical page 18. One fetch failed and the broad Guideline 9 explanation remains limited. Neither job had a provider error. Both used deterministic evidence synthesis and reported `omitted_verified_facet_evidence`. The earlier technical question still lacks its second requested facet. Release acceptance remains open.

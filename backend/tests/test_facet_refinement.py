@@ -88,3 +88,33 @@ def test_refinement_rejects_changed_excerpt_and_duplicate_source_identity():
     duplicate = source.model_copy(update={"url": "https://example.org/other"})
     assert not refine_comparison_packet(facets, original, [changed], support, spans)[0].claims
     assert not refine_comparison_packet(facets, original, [source, duplicate], support, spans)[0].claims
+
+
+def test_flattened_column_values_cannot_become_subject_specific_write_claims():
+    facets = material_facets("Compare SQLite and PostgreSQL for concurrent write handling.", [])
+    rows = (
+        ("SQLite (WAL) Write-Ahead Logging Multi-Version Concurrency Separate WAL file "
+         "with shared memory index 32 Serialized or WAL Read Committed", "PostgreSQL MVCC"),
+        ("Write Concurrency Single writer, serialized Unlimited concurrent writers "
+         "Concurrent via InnoDB MVCC", "SQLite for production"),
+    )
+    for row, title in rows:
+        source = Source(url="https://example.org/comparison", title=title,
+                        source_id="source-1", extracted_text=row)
+        packet = _packet(source, row)
+        spans = {}
+        support, error = verify_packet_facets(facets, packet, [source], NoEdges(), support_spans=spans)
+        assert error is None
+        assert support == {}
+        assert not refine_comparison_packet(facets, packet, [source], support, spans)[0].claims
+
+    prose = "SQLite serializes concurrent writes. PostgreSQL allows concurrent writes."
+    source = Source(url="https://example.org/prose", title="Database comparison",
+                    source_id="source-2", extracted_text=prose)
+    packet = _packet(source, prose)
+    spans = {}
+    support, _ = verify_packet_facets(facets, packet, [source], NoEdges(), support_spans=spans)
+    refined, mapped, _ = refine_comparison_packet(facets, packet, [source], support, spans)
+    assert len(refined.claims) == 2
+    assert len(mapped) == 2
+    assert all(claim.text in prose for claim in refined.claims)

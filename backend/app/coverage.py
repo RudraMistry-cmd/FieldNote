@@ -80,9 +80,24 @@ def _matches_criterion(facet: QuestionFacet, text: str) -> bool:
 
 def document_sections(body: str, section: str) -> list[str]:
     start = re.compile(rf"(?im)^\s*(?:(?:guideline|section|chapter)\s+)?{re.escape(section)}(?:[.)]|\s+)(?!\d)")
-    boundary = re.compile(r"(?im)^\s*(?:guideline|section|chapter)\s+\d+")
+    # A wrapped cross-reference such as "guideline 1." is not a heading.
+    # Require heading text on the same line so later checkpoint requirements
+    # remain inside the enclosing guideline.
+    boundary = re.compile(r"(?im)^[ \t]*(?:guideline|section|chapter)[ \t]+\d+(?:\.\d+)*[.):]?[ \t]+\S")
     return [body[match.start():end.start() if (end := boundary.search(body, match.end())) else len(body)].lstrip()
             for match in start.finditer(body)]
+
+
+def requested_numbered_items(facet: QuestionFacet) -> tuple[str, ...]:
+    """Return explicitly requested subsection numbers, not a document version."""
+    match = re.search(
+        r"\b(?:checkpoints?|sections?|clauses?|items?)\s+"
+        r"(\d+\.\d+(?:\.\d+)*(?:\s*(?:,|and|&)\s*\d+\.\d+(?:\.\d+)*)*)",
+        facet.criterion, re.I,
+    )
+    if not match:
+        return ()
+    return tuple(dict.fromkeys(re.findall(r"\d+\.\d+(?:\.\d+)*", match.group(1))))[:8]
 
 
 def _comparison_dimensions(value: str) -> str:
@@ -122,7 +137,7 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
     section = _SECTION.search(question)
     version = _VERSION.search(original) or _DOCUMENT_VERSION.search(original)
     pdf_requested = bool(re.search(r"\.pdf(?:\b|[?#])|\bPDF\b", question, re.I))
-    page_requested = bool(re.search(r"\b(?:physical page|page number|page locator)\b", question, re.I))
+    page_requested = bool(re.search(r"\b(?:physical pages?|page numbers?|page locators?)\b", question, re.I))
     if page_requested:
         facets.append(QuestionFacet(label="Physical page of the requested material", criterion=original,
                                     requires_page=True))
@@ -142,11 +157,21 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
         facet.section = section[1] if section else None
         facet.version = version[1] if version else None
         facet.requires_pdf = pdf_requested
+        if page_requested and requested_numbered_items(facet):
+            facet.requires_page = True
     return facets
 
 
 def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context: str = "") -> bool:
     if facet.requires_pdf and not source.pages:
+        return False
+    requested_items = requested_numbered_items(facet)
+    if (facet.section and not requested_items and re.search(r"\bguideline\b", facet.criterion, re.I)
+            and not re.search(r"\bcheckpoint\b", facet.criterion, re.I)
+            and re.search(rf"(?m)^[ \t]*{re.escape(facet.section)}\.\d+[ \t]+", excerpt)):
+        return False
+    if requested_items and not any(re.search(rf"(?m)^[ \t]*{re.escape(item)}[ \t]+\S", excerpt)
+                                   for item in requested_items):
         return False
     section_topic = False
     if facet.section:
@@ -163,6 +188,11 @@ def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context
         versions = _VERSION.findall(f"{source.title} {context} {excerpt}") or _NUMBERED_VERSION.findall(source.title)
         if facet.version not in versions or any(value != facet.version for value in versions):
             return False
+    if requested_items:
+        # A numbered heading or cross-reference does not establish what the
+        # requested item requires. Require a substantive numbered statement.
+        return any((match := re.search(rf"(?m)^[ \t]*{re.escape(item)}[ \t]+([^.!?]+[.!?])", excerpt, re.S))
+                   and len(terms(match.group(1))) >= 7 for item in requested_items)
     if facet.subject and facet.other_subject:
         identity = f"{source.title} {urlsplit(str(source.url)).path}"
         return any(_matches_criterion(facet, predicate) for predicate in attributed_predicates(
@@ -198,7 +228,11 @@ def assess_coverage(facets: list[QuestionFacet], evidence: EvidenceReport, synth
             numbered.setdefault(citation.url, set()).update(
                 int(match[1]) for match in re.finditer(r"(?m)^\s*(\d+)[.)]\s+\S", citation.excerpt)
             )
-        covered = bool(citations) and (not facet.item_count or (facet.item_count <= 100 and
+        requested_items = requested_numbered_items(facet)
+        covered_items = {item for item in requested_items if any(
+            re.search(rf"(?m)^[ \t]*{re.escape(item)}[ \t]+\S", citation.excerpt)
+            for citation in citations)}
+        covered = bool(citations) and len(covered_items) == len(requested_items) and (not facet.item_count or (facet.item_count <= 100 and
                           any(set(range(1, facet.item_count + 1)) <= items for items in numbered.values())))
         status = "conflicting" if conflicting else "supported" if covered else "unanswered"
         results.append(facet.model_copy(update={"status": status, "citation_numbers": [item.number for item in citations]}))

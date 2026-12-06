@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationError
 
-from app.coverage import document_sections, passage_relevant, terms
+from app.coverage import document_sections, passage_relevant, requested_numbered_items, terms
 from app.comparison import attributed_predicates
 from app.llm import ModelMessage, ModelProvider, ModelProviderError, ModelRequest
 from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus, QuestionFacet, SourceEvidence
@@ -115,6 +115,8 @@ def _source_assessments(request: ResearchRequest, sources: Sequence[Source]) -> 
 
 def _candidate_matches_facet(facet: QuestionFacet, passage: str, source: Source) -> bool:
     """Offer plausible passages to extraction without declaring them evidence."""
+    if re.match(r"^\s*(?:\[[^\]]+\]\s*)?(?:refer(?: also)? to|techniques for)\b", passage, re.I):
+        return False
     if passage_relevant(facet, passage, source):
         return True
     if facet.requires_pdf and not source.pages:
@@ -182,6 +184,10 @@ def _candidate_passages(question: str, sources: Sequence[Source],
                         opener = first.group().strip()
                         section_openers.add(opener)
                         segments.append(opener)
+        for item in dict.fromkeys(item for facet in facets for item in requested_numbered_items(facet)):
+            for match in re.finditer(rf"(?m)^[ \t]*{re.escape(item)}[ \t]+\S", text):
+                if statement := _PASSAGE_BREAK.match(text, match.start()):
+                    segments.append(statement.group().strip())
         if any(facet.item_count for facet in facets):
             segments.extend(re.findall(r"(?m)^\s*\d+[.)]\s+\S[^\n]+", text))
         if quantity and "\n" in text:
@@ -215,15 +221,20 @@ def _candidate_passages(question: str, sources: Sequence[Source],
                                                         facet_ids=supported))
                                      for passage, owners, supported in matches if index in owners]
                 ranked = sorted(matches_for_facet, key=lambda item: (
+                    -bool(any(re.match(rf"^[ \t]*{re.escape(number)}[ \t]+\S", item.text)
+                              for number in requested_numbered_items(facet))),
+                    bool(facet.section and not facet.requires_page and re.match(
+                        r"\s*(?:section|chapter|guideline)\s+\d", item.text, re.I)),
                     -bool(facet.subject and facet.other_subject and tuple(attributed_predicates(
                         item.text, facet.subject, facet.other_subject,
                         f"{source.title} {urlsplit(str(source.url)).path}",
                     ))),
                     -passage_relevant(facet, item.text, source),
-                    -bool(facet.section and item.text in section_openers),
+                    -sum(bool(re.search(rf"(?m)^[ \t]*{re.escape(number)}[ \t]+\S", item.text))
+                         for number in requested_numbered_items(facet)),
+                    -len(terms(facet.criterion) & terms(item.text)),
+                    bool(facet.section and item.text in section_openers),
                     -bool(facet.section and re.match(r"\d+\.\d+\s", item.text)),
-                    bool(facet.section and not facet.requires_page and re.match(
-                        r"\s*(?:section|chapter|guideline)\s+\d", item.text, re.I)),
                     -bool(re.search(r"\b(?:only|requires?|must|cannot|copies|allows?|supports?)\b", item.text, re.I)),
                     -len(terms(facet.label) & terms(item.text)),
                     len(item.text),

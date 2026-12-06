@@ -17,6 +17,7 @@ _PREDICATE = re.compile(
 _INTRODUCTION = re.compile(r"^(?:(?:the|a|an|both|only|each)\s+)*$", re.I)
 _REFERENCE = re.compile(r"^(?:it|they|these|those|the former|the latter)\b", re.I)
 _COLLAPSED_COLUMNS = re.compile(r"\b\d+(?:\.\d+)?\s*(?P<unit>[a-z]{1,12})\s+\d+(?:\.\d+)?\s*(?P=unit)\b", re.I)
+_TABLE_LABEL = re.compile(r"(?<![\w.])[A-Z][a-zA-Z-]+")
 _MULTI_SCOPE = re.compile(r"\b(?:compare|comparison|versus|vs|convert\w*|migrat\w*)\b", re.I)
 _UNRESOLVED = re.compile(
     r"\b(?:whether|unconfirmed|proposed to|planned to|would potentially|may eventually|"
@@ -55,7 +56,11 @@ def attributed_predicates(excerpt: str, subject: str, other: str, identity: str)
         else:
             patterns.append(full)
     target, rival = patterns
-    if target.pattern == rival.pattern or _COLLAPSED_COLUMNS.search(excerpt):
+    # Flattened table cells have no retained column-to-subject relationship.
+    # A title or a subject in the first cell cannot safely own the other cells.
+    table_without_columns = (not re.search(r"[.!?]\s*$", excerpt.strip())
+                             and len(_TABLE_LABEL.findall(excerpt)) >= 4)
+    if target.pattern == rival.pattern or _COLLAPSED_COLUMNS.search(excerpt) or table_without_columns:
         return
     source_is_target = bool(target.search(identity) and not rival.search(identity) and not _MULTI_SCOPE.search(identity))
     if not target.search(excerpt) and not rival.search(excerpt) and source_is_target:

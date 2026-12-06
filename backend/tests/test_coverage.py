@@ -1,4 +1,4 @@
-from app.coverage import assess_coverage, material_facets, passage_relevant
+from app.coverage import assess_coverage, document_sections, material_facets, passage_relevant, requested_numbered_items
 from app.models.evidence import EvidenceReport
 from app.models.source import Source, SourcePage
 from app.models.synthesis import EvidencePacket, ResolvedCitation, SynthesisRecord
@@ -141,6 +141,45 @@ def test_wrapped_requirement_is_selected_from_target_section():
     assert body.text in text and "\nmechanical interface" in body.text
     assert facets[0].id in body.facet_ids
     assert all("red lead" not in p.text and "annual test" not in p.text for p in candidates.values())
+
+
+def test_pdf_cross_reference_does_not_end_guideline_or_hide_requested_checkpoints():
+    question = ("In the original WCAG 1.0 PDF, what does Guideline 9 require about device independence, "
+                "and what do checkpoints 9.1 and 9.4 specifically require? Cite the substantive passages "
+                "and physical pages in https://example.org/wcag.pdf")
+    guideline = ("Guideline 9. Design for device-independence.\n"
+                 "Use features that enable activation of page elements via a variety of input devices.\n"
+                 "Refer also to guideline 1. \nGenerally, pages should allow keyboard interaction.\n"
+                 "Checkpoints:\n")
+    first = ("9.1 Provide client-side image maps instead of server-side image maps except where\n"
+             "the regions cannot be defined with an available geometric shape.")
+    fourth = "9.4 Create a logical tab order through links, form controls, and objects."
+    page = guideline + first + " [Priority 1]\nTechniques for checkpoint 9.1\n" + fourth
+    body = "Guideline 8. Other material.\nUnrelated material.\n" + page + "\nGuideline 10. Use interim solutions."
+    source = Source(url="https://example.org/wcag.pdf", title="WCAG 1.0", source_id="wcag",
+                    extracted_text=body, pages=[SourcePage(page_number=18, text=page)])
+    facets = material_facets(question, [])
+    assert requested_numbered_items(facets[1]) == ("9.1", "9.4")
+    assert not requested_numbered_items(material_facets("What does section 9 say in version 3.2?", [])[0])
+    assert first in document_sections(body, "9")[0]
+    candidates = _candidate_passages(question, [source], facets=facets)
+    assert any(item.text == first and facets[1].id in item.facet_ids for item in candidates.values())
+    assert any(item.text == fourth and facets[1].id in item.facet_ids for item in candidates.values())
+    assert not passage_relevant(facets[1], "Techniques for checkpoint 9.1", source)
+
+    def citation(excerpt, number):
+        return ResolvedCitation(source_id="wcag", title=source.title, url=source.url,
+                                excerpt=excerpt, claim_id=f"claim-{number}", number=number,
+                                locator="page 18")
+
+    first_only = SynthesisRecord(packet=EvidencePacket(), mode="deterministic_evidence",
+                                 citations=(citation(first, 1),))
+    assert assess_coverage(facets, EvidenceReport(), first_only, [source])[1].status == "unanswered"
+    both = first_only.model_copy(update={"citations": (citation(first, 1), citation(fourth, 2))})
+    assert assess_coverage(facets, EvidenceReport(), both, [source])[1].status == "supported"
+    wrong_page = both.model_copy(update={"citations": (citation(first, 1),
+                                                        citation(fourth, 2).model_copy(update={"locator": "page 17"}))})
+    assert assess_coverage(facets, EvidenceReport(), wrong_page, [source])[1].status == "unanswered"
 
 
 def test_comparison_passages_are_balanced_and_do_not_misattribute_adjacent_labels():
