@@ -223,6 +223,7 @@ def collect_research(
     attempted: set[str] = set()
     fetch_debug: list[FetchDebug] = []
     link_context: dict[str, tuple[str, str]] = {}
+    deferred_direct_links: list[list[str]] = []
     def fetch_batches(*, explicit_only: bool = False) -> None:
         nonlocal retrieval_failures, budget_exhausted
         rank = 0
@@ -284,7 +285,10 @@ def collect_research(
                                     continue
                                 discovered.append(destination)
                         if discovered:
-                            batches.append(discovered)
+                            # User-supplied pages are fetched before search, but
+                            # their outgoing links must not take the search
+                            # result slots before the planned queries run.
+                            (deferred_direct_links if explicit_only else batches).append(discovered)
                     if progress:
                         progress("retrieving", f"Retrieved {url}", None, url)
                 except WebpageFetchError as error:
@@ -307,6 +311,7 @@ def collect_research(
 
     fetch_batches(explicit_only=True)
     search_queries(all_queries)
+    batches.extend(deferred_direct_links)
     fetch_batches()
 
     gaps = tuple(item.query for item in search_debug if item.status != "ok")

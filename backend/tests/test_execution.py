@@ -727,6 +727,32 @@ def test_follows_a_discovered_link_with_parent_trace():
     assert followed.reason
 
 
+def test_explicit_page_navigation_does_not_consume_planned_search_fetch_slot():
+    direct = "https://docs.example.org/reference"
+    navigation = "https://docs.example.org/navigation"
+    answer = "https://discussion.example.org/context-change"
+    search = Search({"context change behavior": [answer]})
+    fetched = []
+
+    def fetch(url):
+        fetched.append(str(url))
+        if str(url) == direct:
+            return Source(url=url, title="Reference", extracted_text="Context behavior overview.",
+                          discovered_links=[DiscoveredLink(url=navigation, title="Context change navigation")])
+        return Source(url=url, title="Context change", extracted_text="A directly retrieved answer passage.")
+
+    collection = collect_research(
+        ResearchRequest(question=f"How does context change? Use {direct}"),
+        PlanModel([{"question": "Context change behavior", "queries": ["context change behavior"]}]),
+        search, fetch,
+        budget=ResearchBudget(max_searches=1, max_follow_up_searches=0, max_page_fetches=2),
+    )
+    assert fetched == [direct, answer]
+    assert navigation not in fetched
+    assert collection.corpus.get(navigation) is not None  # Discovery provenance is retained.
+    assert collection.fetch_debug[0].status == collection.fetch_debug[1].status == "fetched"
+
+
 def test_budget_retries_transient_search_failure_once():
     class FlakySearch(SearchProvider):
         def __init__(self):
