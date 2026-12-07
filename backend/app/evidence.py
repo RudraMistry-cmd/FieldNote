@@ -35,8 +35,9 @@ Return JSON: {"findings":[{"passage_ids":["p1"]},{"passage_ids":["p3"]}]}.
 Choose at most eight substantive passages that directly answer the question.
 Check each material facet separately and select the best direct passage for each supported facet.
 For comparisons check both subjects for each criterion. For document requirements prefer the
-actual requirements over a heading or table of contents. The facet hints are retrieval hints,
-so accept a passage only if it actually answers that part of the question.
+actual requirements over a heading or table of contents. candidate_facet_ids are broad
+discovery hints; facet_ids pass a stricter lexical check. Neither proves support.
+Accept a passage only if it actually answers that part of the question.
 Select only supplied passage IDs. Do not copy excerpts, invent details, or infer unsupported claims.
 If the sources do not directly support a claim, return no finding for it.
 """
@@ -65,6 +66,7 @@ class _CandidateExcerpt(BaseModel):
     source_id: str = Field(min_length=1)
     text: str = Field(min_length=1)
     facet_ids: tuple[str, ...] = ()
+    candidate_facet_ids: tuple[str, ...] = ()
 
 
 class _CandidateFinding(BaseModel):
@@ -217,9 +219,10 @@ def _candidate_passages(question: str, sources: Sequence[Source],
                         tuple(facet.id for facet in facets if passage_relevant(facet, passage, source)))
                        for passage in passages]
             for index, facet in enumerate(facets):
-                matches_for_facet = [(_CandidateExcerpt(source_id=_source_key(source), text=passage,
-                                                        facet_ids=supported))
-                                     for passage, owners, supported in matches if index in owners]
+                matches_for_facet = [(_CandidateExcerpt(
+                    source_id=_source_key(source), text=passage, facet_ids=supported,
+                    candidate_facet_ids=tuple(facets[owner].id for owner in owners),
+                )) for passage, owners, supported in matches if index in owners]
                 ranked = sorted(matches_for_facet, key=lambda item: (
                     -bool(any(re.match(rf"^[ \t]*{re.escape(number)}[ \t]+\S", item.text)
                               for number in requested_numbered_items(facet))),
@@ -436,6 +439,8 @@ def evaluate_evidence(
             id=key,
             source_digest=sha256(item.source_id.encode("utf-8")).hexdigest()[:16],
             facet_ids=[value for value in item.facet_ids[:16] if re.fullmatch(r"facet-\d{1,3}", value)],
+            candidate_facet_ids=[value for value in item.candidate_facet_ids[:16]
+                                 if re.fullmatch(r"facet-\d{1,3}", value)],
         ) for key, item in list(passages.items())[:32]],
     ) if trace is not None and prior_passes < 2 else None
     if selection is not None:
@@ -446,7 +451,8 @@ def evaluate_evidence(
     source_payload = [{
         "source_id": _source_key(source),
         "title": source.title[:200],
-        "passages": [{"id": key, "text": item.text, "facet_ids": item.facet_ids} for key, item in passages.items()
+        "passages": [{"id": key, "text": item.text, "facet_ids": item.facet_ids,
+                      "candidate_facet_ids": item.candidate_facet_ids} for key, item in passages.items()
                      if item.source_id == _source_key(source)],
     } for source in sources]
     source_assessments = _source_assessments(request, sources)

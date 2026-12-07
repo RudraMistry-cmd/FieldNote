@@ -65,6 +65,66 @@ def test_extraction_receives_separate_facet_hints_and_rejects_unknown_passages()
     assert all(item.status is EvidenceStatus.VERIFIED for item in report.assessments)
 
 
+def test_causal_follow_up_offers_official_context_passage_without_promoting_topical_set():
+    question = ("How do Python asyncio.create_task and asyncio.to_thread propagate context variables, "
+                "and what happens when code inside each changes a context variable?")
+    facets = material_facets(question, [])
+    copied = "If no context is provided, the Task copies the current context and later runs its coroutine in the copied context."
+    set_value = "Call to set a new value for the context variable in the current context."
+    reverted = ("Exiting a context effectively reverts any changes made to context variables "
+                "while the context was entered (if needed, the values can be restored by re-entering the context).")
+    sources = [
+        _source("https://docs.python.org/3/library/asyncio-task.html", copied, "Coroutines and tasks"),
+        _source("https://docs.python.org/3/library/contextvars.html", set_value + "\n\n" + reverted,
+                "contextvars — Context Variables"),
+    ]
+    candidates = _candidate_passages(question, sources, facets=facets)
+    offered = next(item for item in candidates.values() if item.text == reverted)
+    assert facets[1].id in offered.candidate_facet_ids
+    assert facets[1].id not in offered.facet_ids
+
+    class Selector(EvidenceModel):
+        def generate(self, request):
+            payload = json.loads(request.messages[-1].content)
+            selected = next(item for source in payload["sources"] for item in source["passages"]
+                            if item["text"] == reverted)
+            assert facets[1].id in selected["candidate_facet_ids"]
+            self.text = json.dumps({"findings": [{"passage_ids": [selected["id"]]}]})
+            return super().generate(request)
+
+    trace = []
+    report = evaluate_evidence(ResearchRequest(question=question), sources, Selector(""), facets=facets, trace=trace)
+    assert not report.assessments  # Reversion alone does not establish what happens in both APIs.
+    assert any(item.reason == "facet_mismatch" for item in trace[0].rejected)
+    assert facets[1].id in next(item.candidate_facet_ids for item in trace[0].items
+                                if item.id in trace[0].selected_ids)
+
+
+def test_direct_causal_passage_keeps_exact_source_in_packet():
+    from app.evidence_packet import build_evidence_packet
+
+    question = ("How do asyncio.create_task and asyncio.to_thread propagate context variables, "
+                "and what happens when code inside each changes a context variable?")
+    sentence = ("When code inside asyncio.create_task changes a context variable, the change "
+                "remains in the copied context and the caller retains its value.")
+    source = _source("https://example.org/task-context", sentence, "Task context reference")
+    facets = material_facets(question, [])
+
+    class Selector(EvidenceModel):
+        def generate(self, request):
+            payload = json.loads(request.messages[-1].content)
+            passage = next(item for item in payload["sources"][0]["passages"] if item["text"] == sentence)
+            self.text = json.dumps({"findings": [{"passage_ids": [passage["id"]]}]})
+            return super().generate(request)
+
+    report = evaluate_evidence(ResearchRequest(question=question), [source], Selector(""), facets=facets)
+    packet = build_evidence_packet(report, [source], question, facets=facets)
+    assert report.assessments[0].status is EvidenceStatus.VERIFIED
+    assert packet.claims[0].passages[0].source_id == source.source_id
+    assert packet.claims[0].passages[0].url == source.url
+    assert packet.claims[0].passages[0].excerpt == sentence
+
+
 def test_opt_in_evidence_trace_records_bounded_ids_without_page_text_or_credentials():
     source = _source("https://primary.example/spec?token=private", "The service supports signed requests.")
     trace = []

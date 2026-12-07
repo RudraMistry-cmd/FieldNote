@@ -161,6 +161,7 @@ class EvidenceTraceItem(BaseModel):
     source_digest: SourceDigest | None = None
     source_digests: list[SourceDigest] = Field(default_factory=list, max_length=2)
     facet_ids: list[str] = Field(default_factory=list, max_length=16)
+    candidate_facet_ids: list[str] = Field(default_factory=list, max_length=16)
 
 
 class EvidenceTraceLink(BaseModel):
