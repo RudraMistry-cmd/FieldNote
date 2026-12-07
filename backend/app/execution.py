@@ -373,11 +373,31 @@ def follow_up_unanswered_facets(
     if not missing or remaining_slots <= 0 or page_slots <= 0 or deadline - monotonic() <= 15:
         return collection
     first = missing[0]
-    criteria = tuple(dict.fromkeys(facet.criterion for facet in missing if facet.subject == first.subject))[:2]
-    names = f"{first.subject} {first.other_subject}" if first.subject and first.other_subject else ""
-    query = " ".join((*names.split(), *criteria, "official documentation")) if names else (
-        f"{first.label} official documentation"
-    )
+    def search_text(value: str) -> str:
+        # Explicit URLs are fetched separately and must not enter a public
+        # search query or its retained search diagnostics.
+        words = " ".join(_REQUEST_URL.sub("", value).split())
+        return words if len(words) <= 160 else words[:160].rsplit(" ", 1)[0]
+
+    criteria = tuple(dict.fromkeys(search_text(facet.criterion)
+                                   for facet in missing if facet.subject == first.subject))[:2]
+    if first.subject and first.other_subject:
+        # This checkpoint targets one still-unanswered subject. Repeating the
+        # rival favors broad comparison pages with flattened table columns.
+        query = " ".join((first.subject, *criteria, "official documentation"))
+    else:
+        # A follow-up such as "what happens when code inside each changes..."
+        # needs the named APIs from the original question to remain searchable.
+        without_urls = _REQUEST_URL.sub("", request.question)
+        anchors = tuple(dict.fromkeys(re.findall(
+            r"(?<![\w.])[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+(?![\w.])", without_urls,
+        )))[:2]
+        label = search_text(first.label)
+        if request.subject and not valid_subject_query(label, request.subject):
+            label = f"{request.subject.label} {label}"
+        query = " ".join((*anchors, label, "official documentation"))
+    if len(query) > 240:
+        query = query[:240].rsplit(" ", 1)[0]
     key = " ".join(query.split()).casefold()
     if (any(" ".join(previous.split()).casefold() == key for previous in collection.queries_attempted)
             or request.subject and not valid_subject_query(query, request.subject)):

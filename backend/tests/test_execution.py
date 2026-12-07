@@ -8,7 +8,7 @@ from app.execution import (ConfiguredResearchRunner, DeadlineModel, ResearchBudg
                            _facet_verification_deadline, _merge_evidence_passes, _unanswered_facets, collect_research,
                            follow_up_unanswered_facets)
 from app.llm import ModelProviderError, ModelRequest, ModelResponse
-from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus
+from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus, QuestionFacet
 from app.models.research import ResearchRequest, ResearchStatus
 from app.models.research import ResearchDebug
 from app.models.source import DiscoveredLink, Source
@@ -101,7 +101,7 @@ def test_unanswered_facet_follow_up_uses_one_remaining_search_and_fetch_without_
     request = ResearchRequest(question=question)
     search = Search({
         "Alder Beech compression": ["https://example.org/alder"],
-        "Alder Beech compression official documentation": ["https://example.org/beech"],
+        "Alder compression official documentation": ["https://example.org/beech"],
     })
     texts = {"alder": "Alder supports compression.", "beech": "Beech supports compression."}
     def fetch(url):
@@ -120,7 +120,7 @@ def test_unanswered_facet_follow_up_uses_one_remaining_search_and_fetch_without_
     )
     assert len(follow_up.corpus.sources()) == 2
     assert follow_up.follow_up_searches == 1
-    assert follow_up.search_debug[-1].query == "Alder Beech compression official documentation"
+    assert follow_up.search_debug[-1].query == "Alder compression official documentation"
     assert follow_up.fetch_debug[-1].status == "fetched"
     assert len(follow_up.fetch_debug) == 2
     repeated = follow_up_unanswered_facets(
@@ -132,12 +132,87 @@ def test_unanswered_facet_follow_up_uses_one_remaining_search_and_fetch_without_
     assert len(search.queries) == 2
 
 
+def test_follow_up_targets_only_the_missing_comparison_subject():
+    question = "Compare Alder and Beech for compression."
+    request = ResearchRequest(question=question)
+    search = Search({"Alder Beech compression": ["https://example.org/alder"],
+                     "Beech compression official documentation": ["https://example.org/beech"]})
+    collection = collect_research(
+        request, PlanModel([{"question": question, "queries": ["Alder compression"]}]),
+        search, lambda url: Source(url=url, title="Alder", extracted_text="Alder supports compression."),
+        budget=ResearchBudget(max_searches=1, max_follow_up_searches=0, max_page_fetches=1),
+    )
+    alder = next(iter(collection.corpus.sources()))
+    evidence = EvidenceReport(assessments=[EvidenceAssessment(
+        claim="Alder supports compression.", status=EvidenceStatus.VERIFIED,
+        direct_support=True, independent_source_count=1, rationale="Exact passage.",
+        excerpts=["Alder supports compression."],
+        sources=[{"url": alder.url, "source_id": alder.source_id}],
+    )])
+    outcome = follow_up_unanswered_facets(
+        request, material_facets(question, []), evidence, collection, search,
+        lambda url, remaining: Source(url=url, title="Beech", extracted_text="Beech supports compression."),
+        deadline=monotonic() + 60, max_follow_ups=1, max_page_fetches=2,
+    )
+    assert outcome.search_debug[-1].query == "Beech compression official documentation"
+    assert len(outcome.corpus.sources()) == 2
+
+
+def test_follow_up_preserves_named_apis_when_facet_uses_pronouns():
+    question = ("How do asyncio.create_task and asyncio.to_thread propagate context variables, "
+                "and what happens when code inside each changes a context variable? "
+                "Use https://docs.python.org/3/library/contextvars.html")
+    request = ResearchRequest(question=question)
+    search = Search({})
+    collection = collect_research(
+        request, PlanModel([{"question": question, "queries": ["context variable propagation"]}]),
+        search, lambda url: Source(url=url, title="Reference", extracted_text="Reference."),
+        budget=ResearchBudget(max_searches=1, max_follow_up_searches=0, max_page_fetches=0),
+    )
+    facet = QuestionFacet(id="facet-1", label=("what happens when code inside each changes a context variable "
+                                             "https://docs.python.org/3/library/contextvars.html"),
+                          criterion="what happens when code inside each changes a context variable")
+    outcome = follow_up_unanswered_facets(
+        request, [facet], EvidenceReport(), collection, search,
+        lambda url, remaining: None, deadline=monotonic() + 60,
+        max_follow_ups=1, max_page_fetches=1,
+    )
+    assert outcome.search_debug[-1].query == (
+        "asyncio.create_task asyncio.to_thread what happens when code inside each changes a context variable "
+        "official documentation"
+    )
+    assert "docs.python.org" not in outcome.search_debug[-1].query
+
+
+def test_follow_up_keeps_resolved_subject_and_excludes_facet_url():
+    subject = ResearchSubject(label="Infinix GT 30 Pro", origin_message_id=uuid4())
+    request = ResearchRequest(question="How much watt charging does it support?", subject=subject)
+    search = Search({})
+    collection = collect_research(
+        request, PlanModel([{"question": request.question,
+                             "queries": ["Infinix GT 30 Pro charging wattage"]}]),
+        search, lambda url: Source(url=url, title="Unused", extracted_text="Unused."),
+        budget=ResearchBudget(max_searches=1, max_follow_up_searches=0, max_page_fetches=0),
+    )
+    facet = QuestionFacet(id="facet-1", label="How much watt does it support? https://example.org/?key=private",
+                          criterion="charging wattage")
+    outcome = follow_up_unanswered_facets(
+        request, [facet], EvidenceReport(), collection, search,
+        lambda url, remaining: None, deadline=monotonic() + 60,
+        max_follow_ups=1, max_page_fetches=1,
+    )
+    query = outcome.search_debug[-1].query
+    assert query.startswith("Infinix GT 30 Pro")
+    assert "example.org" not in query and "private" not in query
+    assert len(query) <= 240
+
+
 def test_facet_follow_up_skips_deadline_dedupe_and_wrong_subject():
     question = "Compare Alder and Beech for compression."
     request = ResearchRequest(question=question)
     search = Search({})
     collection = collect_research(
-        request, PlanModel([{"question": question, "queries": ["Alder Beech compression official documentation"]}]),
+        request, PlanModel([{"question": question, "queries": ["Alder compression official documentation"]}]),
         search, lambda url: Source(url=url, title="unused", extracted_text="unused"),
         budget=ResearchBudget(max_searches=2, max_follow_up_searches=0),
     )
@@ -157,7 +232,7 @@ def test_facet_follow_up_skips_deadline_dedupe_and_wrong_subject():
 def test_facet_follow_up_preserves_sources_on_search_configuration_failure():
     question = "Compare Alder and Beech for compression."
     request = ResearchRequest(question=question)
-    query = "Alder Beech compression official documentation"
+    query = "Alder compression official documentation"
     search = Search({"Alder Beech compression": ["https://example.org/alder"],
                      query: SearchProviderError("Search provider is not configured.")})
     collection = collect_research(request, PlanModel([{"question": question, "queries": ["Alder compression"]}]),
@@ -229,7 +304,7 @@ def test_unanswered_facet_requires_matching_source_id_and_url():
 def test_facet_follow_up_deduplicates_urls_and_excludes_rejected_urls_from_trace():
     question = "Compare Alder and Beech for compression."
     request = ResearchRequest(question=question)
-    query = "Alder Beech compression official documentation"
+    query = "Alder compression official documentation"
     search = Search({"Alder Beech compression": [], query: [
         "https://example.org/beech", "https://example.org/beech", "https://user:secret@example.org/private",
     ]})
