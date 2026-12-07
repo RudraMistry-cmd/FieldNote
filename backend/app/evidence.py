@@ -422,6 +422,60 @@ def _explicit_section_rule(request: ResearchRequest, sources: Sequence[Source],
     return None
 
 
+def _strict_passage_fallback(
+    passages: dict[str, _CandidateExcerpt], sources: Sequence[Source],
+    request: ResearchRequest, facets: Sequence[QuestionFacet],
+    source_assessments: list[SourceEvidence], error_code: str,
+    selection: EvidenceStageDebug | None,
+) -> EvidenceReport:
+    """Retain bounded verbatim evidence when the selector provider is unavailable."""
+    by_key = {_source_key(source): source for source in sources}
+    counts = Counter(_source_key(source) for source in sources)
+    by_facet = {facet.id: facet for facet in facets}
+    findings: list[Finding] = []
+    selected: list[str] = []
+    for key, passage in passages.items():
+        if len(findings) >= 6:
+            break
+        source = by_key.get(passage.source_id)
+        if (not passage.facet_ids or not source or not source.source_id or counts[passage.source_id] != 1
+                or not source.extracted_text or _is_instruction_like(source.extracted_text)
+                or passage.text not in source.extracted_text
+                or _is_instruction_like(passage.text)
+                or not re.search(r"[.!?]\s*$", passage.text)
+                or request.subject and not passage_matches_subject(
+                    passage.text, source_title=source.title, source_url=str(source.url),
+                    source_text=source.extracted_text, subject=request.subject)):
+            continue
+        valid = [by_facet[facet_id] for facet_id in passage.facet_ids if facet_id in by_facet
+                 and passage_relevant(by_facet[facet_id], passage.text, source)
+                 and (not by_facet[facet_id].requires_page
+                      or any(passage.text in page.text for page in source.pages))]
+        if not valid:
+            continue
+        if any(facet.subject and facet.other_subject for facet in valid):
+            identity = f"{source.title} {urlsplit(str(source.url)).path}"
+            if not any(facet.subject and facet.other_subject and tuple(attributed_predicates(
+                passage.text, facet.subject, facet.other_subject, identity)) for facet in valid):
+                continue
+        findings.append(Finding(text=passage.text, excerpt=passage.text,
+                                sources=[SourceReference(url=source.url, source_id=source.source_id)]))
+        selected.append(key)
+    report = assess_findings(findings, sources, request=request, facets=facets)
+    report.source_assessments = source_assessments
+    report.provider_error_code = error_code
+    report.unresolved.append("Evidence selection provider failed; only exact, strictly matched source passages were retained for a partial answer.")
+    if selection is not None:
+        selection.selected_ids.extend(selected)
+        for index, key in enumerate(selected, 1):
+            assessment = report.assessments[index - 1]
+            if assessment.direct_support and assessment.status in {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED}:
+                selection.link_count += 1
+                if len(selection.links) < 32:
+                    selection.links.append(EvidenceTraceLink(from_id=key, to_id=f"a{selection.pass_index}-{index}"))
+    return report
+
+
 def evaluate_evidence(
     request: ResearchRequest,
     sources: Sequence[Source],
@@ -566,6 +620,9 @@ def evaluate_evidence(
         if selection is not None:
             selection.error_code = ("provider_failure" if isinstance(error, ModelProviderError)
                                     else "truncated_response" if truncated else "malformed_response")
+        if isinstance(error, ModelProviderError) and facets:
+            return _strict_passage_fallback(passages, sources, request, facets, source_assessments,
+                                            error.code, selection)
         return EvidenceReport(
             source_assessments=source_assessments,
             unresolved=["Evidence evaluation could not verify a model-generated claim; source text is retained for review."],
