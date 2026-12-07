@@ -86,7 +86,9 @@ class ProjectService:
         with self.store.connection() as connection:
             project = self._project(connection, self._find(connection, project_id))
             key = str(project_id)
-            conversations = [ProjectConversationLink.model_validate(dict(row)) for row in connection.execute("SELECT * FROM project_conversations WHERE project_id = ? ORDER BY attached_at DESC", (key,))]
+            conversations = [ProjectConversationLink.model_validate(dict(row)) for row in connection.execute("""SELECT pc.*, c.title FROM project_conversations pc
+                JOIN conversations c ON c.id = pc.conversation_id AND c.deleted = 0
+                WHERE pc.project_id = ? ORDER BY pc.attached_at DESC""", (key,))]
             runs = [ProjectResearchLink.model_validate(dict(row)) for row in connection.execute("SELECT * FROM project_research_runs WHERE project_id = ? ORDER BY linked_at DESC", (key,))]
             sources = [self._source(row) for row in connection.execute("SELECT * FROM project_sources WHERE project_id = ? ORDER BY pinned_at DESC", (key,))]
             findings = [self._finding(row) for row in connection.execute("SELECT * FROM project_findings WHERE project_id = ? ORDER BY updated_at DESC", (key,))]

@@ -17,7 +17,7 @@ export type Project = {
 }
 
 export type ProjectDetail = Project & {
-  conversations: { conversation_id: string; project_id: string; provenance: string; attached_at: string }[]
+  conversations: { conversation_id: string; project_id: string; provenance: string; attached_at: string; title?: string | null }[]
   research_runs: { job_id: string; project_id: string; origin_conversation_id: string | null; linked_at: string }[]
   sources: { id: string; project_id: string; source_id: string; url: string; title: string; domain: string; excerpt: string | null; metadata: Record<string, unknown>; pinned_at: string }[]
   findings: { id: string; project_id: string; claim: string; status: string; source_ids: string[]; excerpts: string[]; provenance: string; created_at: string; updated_at: string }[]

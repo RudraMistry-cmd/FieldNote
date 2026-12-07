@@ -56,6 +56,7 @@ def test_project_conversation_scope_and_conversion_provenance(project_services):
     assert run is not None
     assert run.request.project_context == ()
     assert projects.get(project.id).conversation_count == 1
+    assert projects.get(project.id).conversations[0].title == "Global"
     converted = projects.convert(project.id, ProjectConversionRequest(conversation_id=global_conversation.id, message_ids=[sent.messages[0].id], include_sources=False, include_findings=False))
     assert converted.selected["message_ids"] == [str(sent.messages[0].id)]
     assert converted.selected["provenance"].startswith("Selective import")

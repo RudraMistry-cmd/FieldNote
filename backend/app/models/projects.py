@@ -115,6 +115,7 @@ class ProjectConversationLink(BaseModel):
     project_id: UUID
     provenance: str
     attached_at: datetime
+    title: str | None = None
 
 
 class ProjectResearchLink(BaseModel):

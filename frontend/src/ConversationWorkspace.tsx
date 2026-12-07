@@ -49,8 +49,8 @@ function AssistantReply({ message, repeat }: { message: Message; repeat?: (reuse
   </>
 }
 
-export function ConversationWorkspace({ openSettings }: { openSettings: () => void }) {
-  const [selected, setSelected] = useState(() => isRemoteWorkspace ? null : localStorage.getItem(selectionKey))
+export function ConversationWorkspace({ openSettings, initialConversationId }: { openSettings: () => void; initialConversationId?: string | null }) {
+  const [selected, setSelected] = useState(() => initialConversationId ?? (isRemoteWorkspace ? null : localStorage.getItem(selectionKey)))
   const [detail, setDetail] = useState<ConversationDetail | null>(null)
   const [items, setItems] = useState<Conversation[]>([])
   const [query, setQuery] = useState("")
@@ -69,6 +69,10 @@ export function ConversationWorkspace({ openSettings }: { openSettings: () => vo
   const draftInput = useRef<HTMLTextAreaElement>(null)
   const active = detail?.id === selected ? detail : null
   const researching = active?.messages.some(pending) ?? false
+
+  useEffect(() => {
+    if (initialConversationId && !isRemoteWorkspace) localStorage.setItem(selectionKey, initialConversationId)
+  }, [initialConversationId])
 
   useEffect(() => {
     const controller = new AbortController()

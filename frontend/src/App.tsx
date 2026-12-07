@@ -272,6 +272,7 @@ function CollapsedRail({ busy, health, newResearch, openSearch, openArchives, se
 
 function App({ signOut }: { signOut?: () => void }) {
   const [workspaceMode, setWorkspaceMode] = useState<"conversation" | "research" | "projects" | "evidence" | "analysis" | "workflows" | "monitors">("conversation")
+  const [projectConversationId, setProjectConversationId] = useState<string | null>(null)
   const reduceMotion = useReducedMotion()
   const [theme, setTheme] = useState(currentTheme)
   const [history, setHistory] = useState(readHistory)
@@ -531,7 +532,7 @@ function App({ signOut }: { signOut?: () => void }) {
             <div className="topbar-context">
               <Button variant="icon" className="mobile-menu" aria-label="Open research navigation"
                 aria-haspopup="dialog" onClick={() => setDialog("navigation")}><Menu aria-hidden="true" size={20} /></Button>
-              <Button aria-pressed={workspaceMode === "conversation"} onClick={() => setWorkspaceMode("conversation")}>Conversations</Button>
+              <Button aria-pressed={workspaceMode === "conversation"} onClick={() => { setProjectConversationId(null); setWorkspaceMode("conversation") }}>Conversations</Button>
               <Button aria-pressed={workspaceMode === "projects"} onClick={() => setWorkspaceMode("projects")}>Projects</Button>
               <Button aria-pressed={workspaceMode === "evidence"} onClick={() => setWorkspaceMode("evidence")}>Evidence</Button>
               <Button aria-pressed={workspaceMode === "analysis"} onClick={() => setWorkspaceMode("analysis")}>Analysis</Button>
@@ -544,9 +545,9 @@ function App({ signOut }: { signOut?: () => void }) {
           <main ref={main} id="workspace" tabIndex={-1}>
             <AnimatePresence mode="wait" initial={false}>
             {workspaceMode === "conversation" ? (
-              <ConversationWorkspace key="conversations" openSettings={() => setDialog("model-settings")} />
+              <ConversationWorkspace key="conversations" initialConversationId={projectConversationId} openSettings={() => setDialog("model-settings")} />
             ) : workspaceMode === "projects" ? (
-              <ProjectWorkspace key="projects" onBack={() => setWorkspaceMode("conversation")} />
+              <ProjectWorkspace key="projects" onBack={() => { setProjectConversationId(null); setWorkspaceMode("conversation") }} onOpenConversation={(id) => { setProjectConversationId(id); setWorkspaceMode("conversation") }} />
             ) : workspaceMode === "evidence" ? (
               <EvidenceWorkspace key="evidence" />
             ) : workspaceMode === "analysis" ? (
