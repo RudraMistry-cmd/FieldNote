@@ -83,8 +83,19 @@ class ConversationService:
 
     def list(self, query: str, archived: bool, limit: int) -> list[Conversation]:
         with self.store.connection() as connection:
+            # Older conversation-only stores may not have the project migration.
+            # Once present, either ownership column or link table scopes the
+            # conversation away from the global list and conversion picker.
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(conversations)")}
+            has_links = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='project_conversations'"
+            ).fetchone() is not None
+            scope = (" AND c.project_id IS NULL" if "project_id" in columns else "")
+            if has_links:
+                scope += (" AND NOT EXISTS (SELECT 1 FROM project_conversations pc "
+                          "WHERE pc.conversation_id = c.id)")
             rows = connection.execute(
-                """SELECT c.* FROM conversations c WHERE c.deleted = 0 AND c.archived = ?
+                f"""SELECT c.* FROM conversations c WHERE c.deleted = 0 AND c.archived = ?{scope}
                 AND (instr(lower(c.title), lower(?)) > 0 OR ? = '' OR EXISTS (
                     SELECT 1 FROM conversation_messages m WHERE m.conversation_id = c.id
                     AND instr(lower(m.text), lower(?)) > 0))

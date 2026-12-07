@@ -74,6 +74,36 @@ def test_api_crud_search_and_validation(services):
     assert client.get(f"{base}/{uuid4()}").status_code == 404
 
 
+def test_global_conversation_list_excludes_project_scope_and_conversion_keeps_unscoped_choice(services):
+    conversations, _ = services
+    app = FastAPI()
+    app.include_router(conversation_router(conversations))
+    client = TestClient(app)
+    global_id = client.post("/v1/conversations", json={"title": "Global candidate"}).json()["id"]
+    scoped_id = client.post("/v1/conversations", json={"title": "Project discussion"}).json()["id"]
+    project_id = client.post("/v1/projects", json={"title": "Notebook"}).json()["id"]
+    linked = client.post(f"/v1/projects/{project_id}/conversations", json={"conversation_id": scoped_id})
+    assert linked.status_code == 200
+
+    def listed(query=""):
+        response = client.get("/v1/conversations", params={"q": query, "archived": False})
+        assert response.status_code == 200
+        return {item["id"] for item in response.json()}
+
+    assert listed() == {global_id}
+    assert listed("Project discussion") == set()
+    assert client.post(f"/v1/conversations/{scoped_id}/archive").status_code == 200
+    assert client.get("/v1/conversations", params={"archived": True}).json() == []
+    assert scoped_id in {item["conversation_id"] for item in client.get(f"/v1/projects/{project_id}").json()["conversations"]}
+    converted = client.post(f"/v1/projects/{project_id}/convert", json={
+        "conversation_id": global_id, "include_sources": False, "include_findings": False,
+    })
+    assert converted.status_code == 201
+    assert converted.json()["conversation_id"] == global_id
+    assert listed() == set()
+    assert {item["conversation_id"] for item in client.get(f"/v1/projects/{project_id}").json()["conversations"]} == {global_id, scoped_id}
+
+
 @pytest.mark.parametrize("question,expected", [
     ("  What is RAM?   Explain its role in a computer.  ", "What is RAM?"),
     ("Compare SQLite and PostgreSQL for concurrent write handling and operational overhead. "

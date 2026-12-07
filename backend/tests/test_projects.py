@@ -61,6 +61,21 @@ def test_project_conversation_scope_and_conversion_provenance(project_services):
     assert converted.selected["provenance"].startswith("Selective import")
 
 
+def test_global_list_excludes_either_project_ownership_record(project_services):
+    _, conversations, projects = project_services
+    project = projects.create(ProjectCreate(title="Scoped notebook"))
+    unscoped = conversations.create("Unscoped")
+    column_only = conversations.create("Column scoped")
+    link_only = conversations.create("Link scoped")
+    projects.attach_conversation(project.id, ProjectAttachConversation(conversation_id=column_only.id))
+    projects.attach_conversation(project.id, ProjectAttachConversation(conversation_id=link_only.id))
+    with conversations.store.connection(write=True) as connection:
+        connection.execute("DELETE FROM project_conversations WHERE conversation_id=?", (str(column_only.id),))
+        connection.execute("UPDATE conversations SET project_id=NULL WHERE id=?", (str(link_only.id),))
+    assert [item.id for item in conversations.list("", False, 10)] == [unscoped.id]
+    assert conversations.list("Link scoped", False, 10) == []
+
+
 def test_project_isolation_and_invalid_links(project_services):
     jobs, conversations, projects = project_services
     first = projects.create(ProjectCreate(title="First"))

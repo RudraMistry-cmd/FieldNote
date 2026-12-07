@@ -13,7 +13,7 @@ See the [baseline audit](FINAL_AUDIT_REPORT.md) and [remediation results](REMEDI
 | FN-07 | Monitoring coverage | Medium. Relevant changes beyond retained excerpts or requiring semantic comparison can be missed. | Open | Defer with explicit limitation |
 | FN-08 | Accessibility | Medium. The light-theme sidebar connectivity text is difficult to read. | Resolved locally: rail-specific status colors and non-color labels, with measured contrast in both themes | Verify in hosted acceptance |
 | FN-09 | Hosted operations | High. Authentication and recovery passed locally. Hosted routing and load remain unverified. | Blocked on infrastructure, release-blocking for sharing | Fix before wider sharing |
-| FN-10 | Conversation and project UX | Medium. Cross-workspace ownership is isolated, but project conversations appear in the same seat's global list. | Open | Fix before wider sharing |
+| FN-10 | Conversation and project UX | Medium. Cross-workspace ownership is isolated, but project conversations appeared in the same seat's global list. | Global-list scope fixed locally; project UI still lists conversation IDs without a direct resume control | Verify navigation before wider sharing |
 | FN-11 | Retention and purge | High for public use. Historical job input snapshots and backups can outlive memory deletion. | Open, release-blocking for public use | Fix before release |
 | FN-12 | Document/source availability | Medium. The first selected NIST publication PDF returned HTTP 404. | Audited as a source failure | Defer with explicit limitation |
 | FN-13 | Live and manual verification | High. Deployed scenarios, the topic-change briefing and the user's acceptance still need evidence. | Three isolated frontend scenarios were run on `2e3cc47`, all partial; deployed and other release checks remain unverified | Fix before release |
@@ -67,6 +67,8 @@ Use two test seats against deployed HTTPS on the Oracle VM from the actual Verce
 ## FN-10 — same-seat conversation navigation
 
 Start a conversation from a project and open the global Conversations list. The workspace list is populated without a project predicate in `services/conversations.py`, so the project conversation is visible alongside unscoped conversations. This is within one authenticated seat. Project memories still require project scope. Provide scoped lists and direct project conversation navigation, then test that global discovery and scoped continuation behave as intended.
+
+Correction, 2026-12-07: The global list now excludes rows with either a `project_id` or a `project_conversations` link, including archived/search results. Conversation-only databases without the project migration retain their previous list behavior. API and service regressions show an unscoped conversation in the global list, a scoped conversation absent globally but present in project detail, and conversion of an eligible unscoped conversation into the project. The project workspace's existing conversation section displays linked conversation IDs and provenance, but does not provide a direct resume control; that remaining navigation behavior was not changed in this scoped correction.
 
 ## FN-11 — historical copies after memory deletion
 
