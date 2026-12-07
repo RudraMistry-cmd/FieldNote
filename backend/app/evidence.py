@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationError
 
-from app.coverage import document_sections, passage_relevant, requested_numbered_items, terms
+from app.coverage import _api_identity_match, document_sections, passage_relevant, requested_numbered_items, terms
 from app.comparison import attributed_predicates
 from app.llm import ModelMessage, ModelProvider, ModelProviderError, ModelRequest
 from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus, QuestionFacet, SourceEvidence
@@ -129,6 +129,8 @@ def _candidate_matches_facet(facet: QuestionFacet, passage: str, source: Source)
         return False
     identity = f"{source.title} {urlsplit(str(source.url)).path} {passage}"
     if facet.subject:
+        if "." in facet.subject:
+            return _api_identity_match(facet.subject, passage, source)
         subject_words = re.findall(r"[a-z0-9]+", facet.subject.casefold())
         identity_words = set(re.findall(r"[a-z0-9]+", identity.casefold()))
         if not subject_words or not (set(subject_words) <= identity_words or subject_words[-1] in identity_words):
@@ -432,11 +434,9 @@ def _strict_passage_fallback(
     by_key = {_source_key(source): source for source in sources}
     counts = Counter(_source_key(source) for source in sources)
     by_facet = {facet.id: facet for facet in facets}
-    findings: list[Finding] = []
-    selected: list[str] = []
+    requested_urls = {url.rstrip(".,;!?)}") for url in _PUBLIC_URL.findall(request.question)}
+    eligible: list[tuple[str, _CandidateExcerpt, Source, set[str]]] = []
     for key, passage in passages.items():
-        if len(findings) >= 6:
-            break
         source = by_key.get(passage.source_id)
         if (not passage.facet_ids or not source or not source.source_id or counts[passage.source_id] != 1
                 or not source.extracted_text or _is_instruction_like(source.extracted_text)
@@ -458,9 +458,22 @@ def _strict_passage_fallback(
             if not any(facet.subject and facet.other_subject and tuple(attributed_predicates(
                 passage.text, facet.subject, facet.other_subject, identity)) for facet in valid):
                 continue
-        findings.append(Finding(text=passage.text, excerpt=passage.text,
-                                sources=[SourceReference(url=source.url, source_id=source.source_id)]))
-        selected.append(key)
+        eligible.append((key, passage, source, {facet.id for facet in valid}))
+    ranked = sorted(eligible, key=lambda item: (str(item[2].url) not in requested_urls, len(item[1].text)))
+    chosen: list[tuple[str, _CandidateExcerpt, Source, set[str]]] = []
+    for facet in facets:
+        if len(chosen) >= 6:
+            break
+        match = next((item for item in ranked if facet.id in item[3] and item not in chosen), None)
+        if match is not None:
+            chosen.append(match)
+    if len(chosen) < 6:
+        chosen.extend(item for item in ranked if item not in chosen)
+    chosen = chosen[:6]
+    findings = [Finding(text=passage.text, excerpt=passage.text,
+                        sources=[SourceReference(url=source.url, source_id=source.source_id)])
+                for _, passage, source, _ in chosen]
+    selected = [key for key, _, _, _ in chosen]
     report = assess_findings(findings, sources, request=request, facets=facets)
     report.source_assessments = source_assessments
     report.provider_error_code = error_code

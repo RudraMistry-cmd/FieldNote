@@ -37,9 +37,11 @@ def terms(value: str) -> set[str]:
 
 def _concepts(value: str) -> set[str]:
     value = re.sub(r"\bcontextvars\b", "context variable", value, flags=re.I)
+    value = re.sub(r"\bvariables\b", "variable", value, flags=re.I)
     value = re.sub(r"\b(?:simultaneous(?:ly)?|concurr\w*)\b", "concurrent", value, flags=re.I)
     value = re.sub(r"\b(?:writ(?:e|er|ing)s?)\b", "write", value, flags=re.I)
     value = re.sub(r"\bpropagat\w*\b", "propagate", value, flags=re.I)
+    value = re.sub(r"\bchang(?:e|es|ed|ing)\b", "change", value, flags=re.I)
     value = re.sub(r"\b(?:im|in|un)(?=[a-z]{3,}(?:able|ible|ability|ibility)\b)", "", value, flags=re.I)
     value = re.sub(r"\b([a-z]{3,})(?:ability|ibility|able|ible)\b", r"\1abil", value, flags=re.I)
     return terms(value)
@@ -53,6 +55,10 @@ def _matches_criterion(facet: QuestionFacet, text: str) -> bool:
     if not criterion:
         return False
     concepts = _concepts(text)
+    if {"change", "context", "variabil"} <= criterion:
+        return ("context" in concepts
+                and bool(re.search(r"\bset\s*\(\s*\)|\b(?:sets?|changes?)\b", text, re.I))
+                and bool(re.search(r"\b(?:parent|caller|unaffected|cop(?:y|ies|ied)|back)\b", text, re.I)))
     if criterion == {"concurrent", "write"}:
         return bool(re.search(
             r"\b(?:one|single|only one|multiple|parallel|concurrent|simultaneous)\s+writers?\b"
@@ -70,7 +76,7 @@ def _matches_criterion(facet: QuestionFacet, text: str) -> bool:
             text, re.I,
         ))
     matched = criterion & concepts
-    if {"context", "variable", "propagate"} <= criterion:
+    if {"context", "variabil", "propagate"} <= criterion:
         return "context" in concepts and ("propagate" in concepts or bool(
             re.search(r"\b(?:cop(?:y|ies|ied)|inherit\w*)\s+(?:\w+\s+){0,4}context\b", text, re.I)
         ))
@@ -133,7 +139,16 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
     else:
         split = [part.strip(" .?") for part in re.split(r"[?;]|\s+and\s+(?=(?:how|what|when|why|where|which|does|is)\b)", original, flags=re.I) if part.strip(" .?")]
         labels = split or list(planned[:1])
-        facets.extend(QuestionFacet(label=label, criterion=label) for label in dict.fromkeys(labels) if label)
+        api_names = tuple(dict.fromkeys(re.findall(r"\b[a-z_]\w*(?:\.[a-z_]\w*)+\b", labels[0], re.I))) if labels else ()
+        if (len(api_names) == 2 and len(labels) == 2 and re.search(r"\binside each\b", labels[1], re.I)
+                and (last := list(re.finditer(re.escape(api_names[-1]), labels[0], re.I)))):
+            dimensions = (labels[0][last[-1].end():].strip(" ,;.!?"),
+                          re.split(r"\binside each\b", labels[1], maxsplit=1, flags=re.I)[-1].strip(" ,;.!?"))
+            if all(dimensions):
+                facets.extend(QuestionFacet(label=f"{api} — {dimension}", subject=api, criterion=dimension)
+                              for dimension in dimensions for api in api_names)
+        if not facets:
+            facets.extend(QuestionFacet(label=label, criterion=label) for label in dict.fromkeys(labels) if label)
     section = _SECTION.search(question)
     version = _VERSION.search(original) or _DOCUMENT_VERSION.search(original)
     pdf_requested = bool(re.search(r"\.pdf(?:\b|[?#])|\bPDF\b", question, re.I))
@@ -198,10 +213,32 @@ def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context
         return any(_matches_criterion(facet, predicate) for predicate in attributed_predicates(
             excerpt, facet.subject, facet.other_subject, identity,
         ))
+    if facet.subject and "." in facet.subject:
+        if (not _api_identity_match(facet.subject, excerpt, source)
+                or excerpt.rstrip().endswith("?")
+                or not re.search(r"[.!?]\s*$", excerpt)):
+            return False
     return _matches_criterion(facet, excerpt) or (
         section_topic and not facet.requires_page and len(terms(excerpt.partition("\n")[2] or excerpt)) >= 6
         and bool(re.search(r"[.!?](?:\s|$)", excerpt))
     )
+
+
+def _api_identity_match(subject: str, excerpt: str, source: Source) -> bool:
+    """Allow an unqualified API name only in its named library, with a guarded class alias."""
+    namespace, leaf = subject.rsplit(".", 1)
+    if re.search(rf"(?<![\w.]){re.escape(subject)}(?!\w)", excerpt, re.I):
+        return True
+    if re.search(rf"#{re.escape(subject)}(?:$|[/?])", str(source.url), re.I):
+        return True
+    if not re.search(rf"\b{re.escape(namespace)}\b", f"{source.title} {source.url} {source.extracted_text or ''}", re.I):
+        return False
+    if re.search(rf"(?<![\w.]){re.escape(leaf)}(?!\w)", excerpt, re.I):
+        return True
+    alias = leaf.removeprefix("create_") if leaf.startswith("create_") else ""
+    return bool(alias and re.search(rf"\b{re.escape(alias)}s?\b", excerpt, re.I)
+                and (re.search(rf"(?<![\w.]){re.escape(subject)}(?!\w)", source.extracted_text or "", re.I)
+                     or re.search(rf"\b{re.escape(alias)}s?\b", source.title, re.I)))
 
 
 def assess_coverage(facets: list[QuestionFacet], evidence: EvidenceReport, synthesis: SynthesisRecord,

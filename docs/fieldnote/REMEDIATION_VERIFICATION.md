@@ -93,3 +93,11 @@ The final run used isolated SQLite data, Gemini `gemini-3.5-flash-lite` and the 
 All final citations matched exact retained text and source URLs. The four new browser runs had no browser console errors or failed browser requests. Provider-side fetch failures are reported separately. The fresh Python report allowed its citation to be opened and dismissed with the keyboard at 1440 × 900 and 390 × 844 without horizontal overflow.
 
 The final backend suite passed 297 tests and the focused coverage, extraction, synthesis, execution, and planning suite passed 63. The frontend production build and `git diff --check` passed. Local Ollama inference was skipped by request. The configured model's availability, qualified-subject holdout, and local-model acceptance remain open. The earlier replay correction remains unchanged.
+
+## Offline coverage repair — 2026-12-08
+
+The retained Python context-variable question exposed two separate requested dimensions for each of two APIs. Coverage now expands that form into four API-qualified facets, requires the cited passage to match the named API and the requested behavior, and allocates strict fallback passages across unanswered facets before filling remaining packet slots. Candidate hints, reset-only passages, wrong-API passages, and evidence about mutating an object stored in a context variable do not count as support.
+
+Replaying `tmp/audit-2026-12-07-fetch-priority/job.json` offline with model selection forced to fail retained six claims and six citations. The four facets were all supported: context propagation by `asyncio.create_task`, context propagation by `asyncio.to_thread`, the effect of changes inside the task, and the effect of changes inside the thread. The saved provider diagnostic `server` remains visible; this replay does not demonstrate a live provider or browser run and does not close FN-01.
+
+Verification on the working tree: focused evidence/coverage/fallback tests passed (43); the full backend suite passed (384); `npm.cmd run build` passed; `git diff --check` passed. No provider calls were made. Hosted acceptance and the other technical, comparison, and PDF live scenarios remain outstanding.

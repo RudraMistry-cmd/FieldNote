@@ -79,25 +79,24 @@ def test_causal_follow_up_offers_official_context_passage_without_promoting_topi
                 "contextvars — Context Variables"),
     ]
     candidates = _candidate_passages(question, sources, facets=facets)
-    offered = next(item for item in candidates.values() if item.text == reverted)
-    assert facets[1].id in offered.candidate_facet_ids
-    assert facets[1].id not in offered.facet_ids
+    assert len(facets) == 4
+    assert not any(item.text == reverted and item.facet_ids for item in candidates.values())
 
     class Selector(EvidenceModel):
         def generate(self, request):
             payload = json.loads(request.messages[-1].content)
             selected = next(item for source in payload["sources"] for item in source["passages"]
-                            if item["text"] == reverted)
-            assert facets[1].id in selected["candidate_facet_ids"]
+                            if item["text"] == copied)
+            assert facets[0].id in selected["facet_ids"]
             self.text = json.dumps({"findings": [{"passage_ids": [selected["id"]]}]})
             return super().generate(request)
 
     trace = []
     report = evaluate_evidence(ResearchRequest(question=question), sources, Selector(""), facets=facets, trace=trace)
-    assert not report.assessments  # Reversion alone does not establish what happens in both APIs.
-    assert any(item.reason == "facet_mismatch" for item in trace[0].rejected)
-    assert facets[1].id in next(item.candidate_facet_ids for item in trace[0].items
+    assert [item.claim for item in report.assessments] == [copied]
+    assert facets[0].id in next(item.facet_ids for item in trace[0].items
                                 if item.id in trace[0].selected_ids)
+    assert all(facets[2].id not in item.facet_ids for item in trace[0].items)
 
 
 def test_direct_causal_passage_keeps_exact_source_in_packet():
