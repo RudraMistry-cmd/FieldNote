@@ -178,7 +178,7 @@ def test_follow_up_preserves_named_apis_when_facet_uses_pronouns():
         max_follow_ups=1, max_page_fetches=1,
     )
     assert outcome.search_debug[-1].query == (
-        "asyncio.create_task asyncio.to_thread what happens when code inside each changes a context variable "
+        "asyncio.create_task asyncio.to_thread code changes context variable "
         "official documentation"
     )
     assert "docs.python.org" not in outcome.search_debug[-1].query
@@ -257,7 +257,7 @@ def test_facet_follow_up_excludes_wrong_subject_version_after_fetch():
     collection = collect_research(request, PlanModel([{"question": question, "queries": ["Infinix GT 30 Pro charging"]}]),
                                   search, lambda url: Source(url=url, title="unused", extracted_text="unused"),
                                   budget=ResearchBudget(max_searches=1, max_follow_up_searches=0))
-    query = f"{question.rstrip('?')} official documentation"
+    query = "charging wattage Infinix GT 30 Pro support official documentation"
     search.results[query] = ["https://example.org/gt-20-pro"]
     outcome = follow_up_unanswered_facets(
         request, material_facets(question, []), EvidenceReport(), collection, search,
@@ -346,7 +346,7 @@ def test_runner_searches_unanswered_facet_and_uses_new_source(monkeypatch):
     question = "What is Cedar backup retention?"
     excerpt = "Cedar backup retention is 30 days."
     search = Search({"cedar backup": ["https://example.org/overview"],
-                     "What is Cedar backup retention official documentation": ["https://example.org/retention"]})
+                     "Cedar backup retention official documentation": ["https://example.org/retention"]})
 
     class Model:
         def generate(self, request):
@@ -375,7 +375,7 @@ def test_runner_searches_unanswered_facet_and_uses_new_source(monkeypatch):
     ))
     result = ConfiguredResearchRunner().run(ResearchRequest(question=question))
     assert [query for query, _ in search.queries] == [
-        "cedar backup", "What is Cedar backup retention official documentation",
+        "cedar backup", "Cedar backup retention official documentation",
     ]
     assert result.synthesis.citations[0].excerpt == excerpt
     assert result.coverage[0].status == "supported"
@@ -535,7 +535,7 @@ def test_trace_preserves_both_pass_origins_after_follow_up_merge(monkeypatch):
     first = "Cedar backup retention is 30 days."
     second = "Cedar backup encryption uses AES."
     facets = material_facets(question, [])
-    follow_up_query = f"{facets[0].label} official documentation"
+    follow_up_query = "Cedar backup retention encryption official documentation"
     search = Search({"cedar facts": ["https://example.org/retention"],
                      follow_up_query: ["https://example.org/encryption"]})
 

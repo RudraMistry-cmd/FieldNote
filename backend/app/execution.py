@@ -379,6 +379,15 @@ def follow_up_unanswered_facets(
         words = " ".join(_REQUEST_URL.sub("", value).split())
         return words if len(words) <= 160 else words[:160].rsplit(" ", 1)[0]
 
+    def search_terms(value: str) -> str:
+        # Search for the unresolved predicate, not the conversational wording
+        # of a facet. Keep negation and entity/version tokens intact.
+        filler = {"a", "an", "and", "are", "as", "at", "by", "do", "does", "each",
+                  "for", "happens", "how", "in", "inside", "is", "it", "of", "on", "the",
+                  "them", "these", "those", "to", "what", "when", "which", "who"}
+        words = re.findall(r"[\w]+(?:[.\-][\w]+)*", search_text(value))
+        return " ".join(word for word in words if word.casefold() not in filler)[:160].rstrip()
+
     criteria = tuple(dict.fromkeys(search_text(facet.criterion)
                                    for facet in missing if facet.subject == first.subject))[:2]
     if first.subject and first.other_subject:
@@ -392,7 +401,7 @@ def follow_up_unanswered_facets(
         anchors = tuple(dict.fromkeys(re.findall(
             r"(?<![\w.])[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+(?![\w.])", without_urls,
         )))[:2]
-        label = search_text(first.label)
+        label = search_terms(first.criterion or first.label) or search_text(first.label)
         if request.subject and not valid_subject_query(label, request.subject):
             label = f"{request.subject.label} {label}"
         query = " ".join((*anchors, label, "official documentation"))
