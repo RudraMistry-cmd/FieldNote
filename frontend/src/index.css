@@ -24,6 +24,9 @@
   --rail-line: light-dark(#496052, #354b3b);
   --rail-ink: #f8fbf5;
   --rail-muted: #b8cbba;
+  --rail-status-success: #b6deb9;
+  --rail-status-warning: #eac88f;
+  --rail-status-error: #ffb0aa;
   --rail-hover: light-dark(#344f40, #263b2c);
   --scroll-thumb: light-dark(#73856f, #829b85);
   --scroll-track: var(--page);
@@ -77,6 +80,9 @@
   --rail-line: #2b4032;
   --rail-ink: #e8f0e7;
   --rail-muted: #a8bda9;
+  --rail-status-success: #afd8b4;
+  --rail-status-warning: #e5c184;
+  --rail-status-error: #f0a6a2;
   --rail-hover: #19291f;
   --scroll-thumb: #718b77;
   --rail-active: #1d3023;
@@ -144,9 +150,9 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 .collapsed-rail-footer { display: grid; justify-items: center; gap: var(--s2); margin-block-start: auto; padding-block-start: var(--s4); }
 .collapsed-health { display: grid; place-items: center; inline-size: 34px; block-size: 28px; color: var(--rail-muted); }
 .collapsed-health > span { inline-size: 8px; block-size: 8px; border-radius: 50%; background: currentColor; }
-.collapsed-health.health--online { color: var(--success); }
-.collapsed-health.health--offline { color: var(--error); }
-.collapsed-health.health--checking { color: var(--warning); }
+.collapsed-health.health--online { color: var(--rail-status-success); }
+.collapsed-health.health--offline { color: var(--rail-status-error); }
+.collapsed-health.health--checking { color: var(--rail-status-warning); }
 .sidebar-resize-handle { position: absolute; z-index: 2; inset-block: 0; inset-inline-end: 0; inline-size: 6px; cursor: col-resize; background: transparent; }
 .sidebar-resize-handle:hover, .sidebar-resize-handle:focus-visible { background: var(--rail-line); outline: none; }
 .rail-top { position: relative; z-index: 3; display: flex; align-items: center; justify-content: space-between; padding: var(--s3) var(--s4) var(--s3) var(--s5); min-block-size: 76px; gap: var(--s2); }
@@ -201,9 +207,9 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 .sidebar-footer { display: grid; gap: var(--s2); padding-block: var(--s3); border-block-start: 1px solid var(--rail-line); }
 .sidebar-health { display: flex; align-items: center; gap: var(--s2); padding-inline: var(--s2); color: var(--rail-muted); font-size: .72rem; font-weight: 700; }
 .sidebar-health > span { inline-size: 7px; block-size: 7px; border-radius: 50%; background: currentColor; }
-.sidebar-health.health--online { color: var(--success); }
-.sidebar-health.health--offline { color: var(--error); }
-.sidebar-health.health--checking { color: var(--warning); }
+.sidebar-health.health--online { color: var(--rail-status-success); }
+.sidebar-health.health--offline { color: var(--rail-status-error); }
+.sidebar-health.health--checking { color: var(--rail-status-warning); }
 .collapsed-health > span, .sidebar-health > span {
   @media (prefers-reduced-motion: no-preference) {
     animation: status-pulse 1.8s ease-in-out infinite;

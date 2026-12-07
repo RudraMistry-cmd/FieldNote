@@ -11,7 +11,7 @@ See the [baseline audit](FINAL_AUDIT_REPORT.md) and [remediation results](REMEDI
 | FN-05 | Research status | High. A single verified claim could label multi-part work complete. | Completion uses material facets in `8808c69`. The heading-only PDF false completion was corrected in `ee2e738` and checked against retained live evidence | Fix before release |
 | FN-06 | Analysis replay | High. A revised claim can change a replay without changing the input checksum. | Resolved in `c746de4` for new snapshot-backed analyses. Legacy recipes report unavailable inputs | Fix before release |
 | FN-07 | Monitoring coverage | Medium. Relevant changes beyond retained excerpts or requiring semantic comparison can be missed. | Open | Defer with explicit limitation |
-| FN-08 | Accessibility | Medium. The light-theme sidebar connectivity text is difficult to read. | Open | Fix before wider sharing |
+| FN-08 | Accessibility | Medium. The light-theme sidebar connectivity text is difficult to read. | Resolved locally: rail-specific status colors and non-color labels, with measured contrast in both themes | Verify in hosted acceptance |
 | FN-09 | Hosted operations | High. Authentication and recovery passed locally. Hosted routing and load remain unverified. | Blocked on infrastructure, release-blocking for sharing | Fix before wider sharing |
 | FN-10 | Conversation and project UX | Medium. Cross-workspace ownership is isolated, but project conversations appear in the same seat's global list. | Open | Fix before wider sharing |
 | FN-11 | Retention and purge | High for public use. Historical job input snapshots and backups can outlive memory deletion. | Open, release-blocking for public use | Fix before release |
@@ -57,6 +57,8 @@ Activate a selected-source monitor, establish a baseline, then make a change aft
 ## FN-08 — low-contrast sidebar status
 
 Switch to the light theme, open the expanded sidebar, and inspect “API connected” on the dark forest rail. The renderer uses the light-theme success color `#236347` on `#1d3529`. Measure the palette in the affected component, then use a contrast-appropriate status token for the rail and test connected, offline, and warning states. The main surface and theme direction remain consistent with FieldNote.
+
+Correction, 2026-12-07: Expanded and collapsed rail status indicators now use rail-specific success/warning/error colors, with readable text or an accessible status label. The focused contrast regression checks WCAG text contrast against the actual rail background: light connected 8.87:1, checking 8.26:1, unavailable 7.56:1; dark connected 11.37:1, checking 10.51:1, unavailable 9.13:1. Mocked local browser checks at 1440×900 and 390×844 in light and dark themes rendered connected/unavailable status with the expected computed colors, no horizontal overflow and no console errors. Checking was verified by stylesheet/contrast test, not captured in a transient browser screenshot. The visual surface and other theme colors were not changed. Hosted rendering and assistive-technology announcement remain unverified.
 
 ## FN-09 — deployment and capacity validation
 

@@ -238,7 +238,7 @@ function Sidebar({ history, active, busy, health, newResearch, open, settings, r
         <div className="archive-section" id="archive-section"><h2>Archives</h2>{archivedGroups.size ? Array.from(archivedGroups, ([date, sessions]) => renderGroup(date, sessions, true)) : <p className="history-empty">Archived investigations will appear here.</p>}</div>
       </div>
       <div className="sidebar-footer">
-        <div className={`sidebar-health health--${health}`}><span aria-hidden="true" />{healthLabels[health]}</div>
+        <div className={`sidebar-health health--${health}`} role="status"><span aria-hidden="true" />{healthLabels[health]}</div>
         <Button className="settings-button" onClick={settings}>
           <Settings2 aria-hidden="true" size={17} /> Settings
         </Button>
@@ -265,7 +265,7 @@ function CollapsedRail({ busy, health, newResearch, openSearch, openArchives, se
       <Button variant="icon" aria-label="New research" title="New research" disabled={busy} onClick={newResearch}><Plus aria-hidden="true" size={19} /></Button>
       <Button variant="icon" aria-label="Search research history" title="Search research history" onClick={openSearch}><Search aria-hidden="true" size={19} /></Button>
       <Button variant="icon" aria-label="Open archives" title="Open archives" onClick={openArchives}><Archive aria-hidden="true" size={19} /></Button>
-      <div className="collapsed-rail-footer"><span className={`collapsed-health health--${health}`} title={healthLabels[health]}><span aria-hidden="true" /></span><Button variant="icon" aria-label="Settings" title="Settings" onClick={settings}><Settings2 aria-hidden="true" size={19} /></Button></div>
+      <div className="collapsed-rail-footer"><span className={`collapsed-health health--${health}`} role="status" aria-label={healthLabels[health]} title={healthLabels[health]}><span aria-hidden="true" /></span><Button variant="icon" aria-label="Settings" title="Settings" onClick={settings}><Settings2 aria-hidden="true" size={19} /></Button></div>
     </div>
   )
 }
