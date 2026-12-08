@@ -109,6 +109,26 @@ def test_transient_planning_timeout_recovers_and_preserves_diagnostic(monkeypatc
     assert result.status is ResearchStatus.PARTIAL
 
 
+def test_planner_failure_decomposes_comparison_search_by_criterion():
+    question = "Compare SQLite and PostgreSQL for concurrent write handling and operational overhead."
+
+    class FailingModel:
+        def generate(self, _request):
+            raise ModelProviderError("server", "Provider unavailable.")
+
+    search = Search({})
+    collection = collect_research(
+        ResearchRequest(question=question), FailingModel(), search, lambda _url: None,
+        budget=ResearchBudget(max_searches=3, max_follow_up_searches=0, max_page_fetches=0),
+    )
+    assert search.queries == [
+        ("SQLite PostgreSQL concurrent write handling", 3),
+        ("SQLite PostgreSQL operational overhead", 3),
+        ("SQLite PostgreSQL concurrent write handling operational overhead", 3),
+    ]
+    assert collection.planning_error_code == "server"
+
+
 def test_transient_planning_failure_does_not_recover_workflows_or_auth_errors():
     workflow = WorkflowResearchScope(workflow_id=uuid4(), task_id=uuid4(), role="researcher",
                                      objective="Research flash memory", scope="Technical background",

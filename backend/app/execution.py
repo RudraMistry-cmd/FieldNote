@@ -151,13 +151,22 @@ def collect_research(
         if plan.subject_guard_applied:
             progress("context", "Replaced or removed search phrases that did not match the resolved subject.", None, None)
     corpus = ResearchCorpus()
-    comparison_queries = tuple(dict.fromkeys(
-        f"{facet.subject} {facet.other_subject} " + " ".join(dict.fromkeys(
-            item.criterion for item in facets if item.subject == facet.subject
+    if planning_error_code and (first_comparison := next(
+        ((facet.subject, facet.other_subject) for facet in facets if facet.subject and facet.other_subject), None,
+    )):
+        left, right = first_comparison
+        comparison_queries = tuple(dict.fromkeys(
+            f"{left} {right} {facet.criterion}" for facet in facets
+            if facet.subject == left and facet.other_subject == right
         ))
-        for facet in facets if facet.subject and facet.other_subject
-        and next(item.subject for item in facets if item.subject) == facet.subject
-    ))
+    else:
+        comparison_queries = tuple(dict.fromkeys(
+            f"{facet.subject} {facet.other_subject} " + " ".join(dict.fromkeys(
+                item.criterion for item in facets if item.subject == facet.subject
+            ))
+            for facet in facets if facet.subject and facet.other_subject
+            and next(item.subject for item in facets if item.subject) == facet.subject
+        ))
     queries = tuple(dict.fromkeys((*comparison_queries, *_queries(plan))))[:budget.max_searches]
     batches: list[list[str]] = []
     # Explicit public documents are part of the user's scope. They still go
