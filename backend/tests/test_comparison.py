@@ -34,6 +34,23 @@ def test_comparison_predicates_have_local_owners(question, title, text, criterio
     assert identified == expected
 
 
+def test_use_case_scope_does_not_merge_into_comparison_dimensions():
+    question = ("Compare SQLite and PostgreSQL for a small team application across "
+                "concurrent writes and operational overhead. Address both databases for both criteria.")
+    facets = material_facets(question, [])
+    assert [(facet.subject, facet.criterion) for facet in facets] == [
+        ("SQLite", "concurrent writes"), ("PostgreSQL", "concurrent writes"),
+        ("SQLite", "operational overhead"), ("PostgreSQL", "operational overhead"),
+    ]
+
+
+def test_application_criterion_is_not_removed_as_use_case_scope():
+    facets = material_facets("Compare SQLite and PostgreSQL for application performance.", [])
+    assert [(facet.subject, facet.criterion) for facet in facets] == [
+        ("SQLite", "application performance"), ("PostgreSQL", "application performance"),
+    ]
+
+
 @pytest.mark.parametrize("text", [
     "Zero configuration; the database is a file. No users, ports, or daemons Alder",
     "Alder: compression, mode, and properties",

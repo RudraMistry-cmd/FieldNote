@@ -175,8 +175,20 @@ def declared_list_entries(facet: QuestionFacet, source: Source) -> tuple[tuple[s
 
 
 def _comparison_dimensions(value: str) -> str:
-    """Remove only a separate, explicit instruction about covering the comparison."""
-    match = _TRAILING_SCOPE.fullmatch(value.strip())
+    """Keep comparison criteria separate from a clearly marked use-case scope."""
+    value = value.strip()
+    # A use-case qualifier such as "for a small team application across X and Y"
+    # is context for the comparison, while X and Y are its actual dimensions.
+    # Restrict this to explicit scope nouns followed by "across" so substantive
+    # criteria such as "application performance" are not stripped.
+    use_case = re.match(
+        r"(?is)^(?:a|an|the)\s+(?:[\w-]+\s+){0,4}"
+        r"(?:application|app|workload|deployment|use\s+case|scenario)\s+across\s+(.+)$",
+        value,
+    )
+    if use_case:
+        value = use_case.group(1).strip()
+    match = _TRAILING_SCOPE.fullmatch(value)
     if match is None:
         return value
     instruction = match.group("instruction").casefold()
