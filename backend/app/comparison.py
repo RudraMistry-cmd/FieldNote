@@ -35,6 +35,8 @@ _MIXED_CASE_NAME = re.compile(r"\b[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*\b")
 
 
 def _name(label: str, *, bare: bool = False) -> re.Pattern[str]:
+    if label.casefold() == "postgresql":
+        return re.compile(r"(?<!\w)postgres(?:ql)?(?!\w)", re.I)
     if re.fullmatch(r"[\w]+(?:\.[\w]+)+", label):
         return re.compile(r"(?<![\w.])" + re.escape(label) + r"(?![\w.])", re.I)
     words = _WORD.findall(label)
@@ -115,7 +117,9 @@ def attributed_predicates(excerpt: str, subject: str, other: str, identity: str)
             continue
         pieces = []
         end = len(unit)
-        for join in reversed(list(_CONTRAST.finditer(unit))):
+        joins = list(_CONTRAST.finditer(unit))
+        joins.extend(re.finditer(rf",\s*(?=(?:{target.pattern}|{rival.pattern}))", unit, re.I))
+        for join in reversed(sorted(joins, key=lambda item: item.start())):
             if (start := (target.match(unit, join.end()) or rival.match(unit, join.end()))) and (
                 (predicate := _PREDICATE.search(unit, start.end(), end))
                 and len(_WORD.findall(unit[start.end():predicate.start()])) <= 4

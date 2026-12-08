@@ -212,3 +212,13 @@ def test_pronoun_single_owner_chain_remains_attributable():
                     extracted_text=passage)
     assert passage_relevant(facets[1], passage, source)
     assert not passage_relevant(facets[0], passage, source)
+
+
+def test_comma_separated_subject_predicates_keep_their_own_comparison_facets():
+    question = "Compare SQLite and PostgreSQL for concurrent write handling and operational overhead."
+    passage = "SQLite wins significantly on reads, Postgres wins on write concurrency."
+    facets = material_facets(question, [])
+    source = Source(url="https://example.org/compare", title="SQLite vs PostgreSQL",
+                    source_id="ref", extracted_text=passage)
+    assert not passage_relevant(facets[0], passage, source)
+    assert passage_relevant(facets[1], passage, source)
