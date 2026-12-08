@@ -66,6 +66,8 @@ def _defines_target(target: str, excerpt: str) -> bool:
                              r"(?P<verb>is|are|means|refers to|stands for)\s+(?P<body>[^.!?]{12,260})[.!?]", excerpt, re.I):
         expansion = match.group("expansion")
         body = match.group("body")
+        if re.match(r"one of\b", body, re.I):
+            continue
         if acronym and not (expansion or match.group("verb").casefold() in {"means", "stands for"}):
             continue
         if expansion and acronym:

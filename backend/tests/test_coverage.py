@@ -71,6 +71,7 @@ def test_simple_acronym_definition_requires_the_definition_not_a_heading_or_prop
     for bad in (heading, comparison_intro, property_only,
                 "ROM is read-only memory; RAM is mentioned in this article about memory.",
                 "RAM is discussed here alongside volatile storage and ROM.",
+                "RAM (Random Access Memory) is one of the most important components inside your computer, yet many people do not understand it.",
                 "RAM (Read Only Memory) is a type of memory that stores programs for a computer."):
         assert not passage_relevant(facet, bad, source)
     assert passage_relevant(facet, definition, source)
