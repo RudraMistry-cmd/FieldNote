@@ -238,6 +238,42 @@ def test_valid_but_incomplete_selection_recovers_exact_omitted_facet_candidate()
     assert [item.status for item in coverage] == ["supported", "supported", "unanswered", "supported"]
 
 
+def test_valid_but_incomplete_comparison_selection_recovers_attributed_missing_facet():
+    question = "Compare SQLite and PostgreSQL for operational overhead."
+    sqlite_passage = "SQLite is a self-contained database that runs without a server."
+    subjective_sqlite = "SQLite is better when you want zero operational overhead and your workload fits its concurrency model."
+    postgres_passage = "PostgreSQL requires a server, connection management, and ongoing administration."
+    sqlite_source = _source("https://example.org/sqlite", sqlite_passage, "SQLite guide")
+    subjective_source = _source("https://example.org/sqlite-opinion", subjective_sqlite, "SQLite discussion")
+    postgres_source = _source("https://example.org/postgresql", postgres_passage, "PostgreSQL guide")
+    sources = [sqlite_source, subjective_source, postgres_source]
+    facets = material_facets(question, [])
+
+    class OmittingSelector(EvidenceModel):
+        def generate(self, request: ModelRequest) -> ModelResponse:
+            payload = json.loads(request.messages[-1].content)
+            selected = next(passage for item in payload["sources"] for passage in item["passages"]
+                            if passage["text"] == postgres_passage)
+            self.text = json.dumps({"findings": [{"passage_ids": [selected["id"]]}]})
+            return super().generate(request)
+
+    trace = []
+    report = evaluate_evidence(ResearchRequest(question=question), sources, OmittingSelector(""),
+                               facets=facets, trace=trace)
+
+    assert any(sqlite_passage in item.excerpts and item.direct_support
+               and item.status is EvidenceStatus.VERIFIED for item in report.assessments)
+    assert all(subjective_sqlite not in item.excerpts for item in report.assessments)
+    assert trace[0].error_code == "incomplete_facet_selection"
+
+    request = ResearchRequest(question=question)
+    packet = build_evidence_packet(report, sources, question, facets=facets)
+    outcome = synthesize(request, packet, EvidenceModel(""), can_call_model=lambda: False)
+    coverage = assess_coverage(facets, report, outcome.record, sources)
+    assert [facet.status for facet in coverage] == ["supported", "supported"]
+    assert sqlite_passage in outcome.answer
+
+
 def test_causal_follow_up_offers_official_context_passage_without_promoting_topical_set():
     question = ("How do Python asyncio.create_task and asyncio.to_thread propagate context variables, "
                 "and what happens when code inside each changes a context variable?")
@@ -494,9 +530,14 @@ def test_actual_comparison_passage_can_reach_semantic_verifier_without_keyword_h
             self.text = json.dumps({"findings": [{"passage_ids": [passage["id"]]}]})
             return super().generate(request)
 
-    report = evaluate_evidence(ResearchRequest(question=question), [source], SelectIndexing(""), facets=facets)
-    assert [item.claim for item in report.assessments] == [text.split("\n\n")[1]]
-    assert report.assessments[0].status is EvidenceStatus.VERIFIED
+    trace = []
+    report = evaluate_evidence(ResearchRequest(question=question), [source], SelectIndexing(""),
+                               facets=facets, trace=trace)
+    claims = [item.claim for item in report.assessments]
+    assert text.split("\n\n")[1] in claims
+    assert any(claim.startswith("Lists are mutable; tuples are immutable.") for claim in claims)
+    assert all(item.status is EvidenceStatus.VERIFIED for item in report.assessments)
+    assert trace[0].error_code == "incomplete_facet_selection"
 
 
 def test_actual_ipv4_ipv6_sentence_outranks_matching_headings():

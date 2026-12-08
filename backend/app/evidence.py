@@ -531,7 +531,12 @@ def _supplement_omitted_facet_candidates(
     request: ResearchRequest, facets: Sequence[QuestionFacet],
 ) -> tuple[EvidenceReport, list[tuple[str, EvidenceAssessment]]]:
     """Add only exact, strictly facet-matched candidates omitted by valid model selection."""
-    if not facets or any(facet.item_count or facet.other_subject for facet in facets):
+    if not facets or any(facet.item_count for facet in facets):
+        return report, []
+    # Comparison recovery is only for omissions from an otherwise valid
+    # selection. A selector that returns only unknown/rejected IDs must not
+    # cause the backend to invent a substitute selection on the model's behalf.
+    if any(facet.other_subject for facet in facets) and not report.assessments:
         return report, []
     source_by_id: dict[str, Source] = {}
     source_counts = Counter(_source_key(source) for source in sources)
