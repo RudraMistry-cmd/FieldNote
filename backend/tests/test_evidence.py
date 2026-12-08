@@ -75,6 +75,31 @@ def test_unqualified_sqlite_concurrency_denial_is_not_promoted_into_answer_packe
     assert qualified_report.assessments[0].status is EvidenceStatus.VERIFIED
 
 
+def test_comparison_throughput_estimates_need_independent_source_corroboration():
+    question = "Compare SQLite and PostgreSQL for concurrent write handling and operational overhead."
+    facets = material_facets(question, [])
+    excerpt = "SQLite handles 10,000-50,000 write transactions per second on NVMe."
+    first = _source("https://bench-one.example/sqlite", excerpt, "SQLite benchmark")
+    request = ResearchRequest(question=question)
+    single = assess_findings(Finding(
+        text=excerpt, sources=[{"url": first.url, "source_id": first.source_id}], excerpt=excerpt,
+    ), [first], request=request, facets=facets)
+    single_packet = build_evidence_packet(single, [first], question, facets=facets)
+
+    second = _source("https://bench-two.example/results", "Independent setup details. " + excerpt, "Results")
+    corroborated = assess_findings(Finding(
+        text=excerpt,
+        sources=[{"url": first.url, "source_id": first.source_id},
+                 {"url": second.url, "source_id": second.source_id}],
+        excerpt=excerpt,
+    ), [first, second], request=request, facets=facets)
+
+    assert single.assessments[0].status is EvidenceStatus.WEAKLY_SUPPORTED
+    assert not single_packet.claims
+    assert corroborated.assessments[0].status is EvidenceStatus.CORROBORATED
+    assert corroborated.assessments[0].independent_source_count == 2
+
+
 def test_extraction_receives_separate_facet_hints_and_rejects_unknown_passages():
     question = "Compare Cedar and Birch for retry behavior."
     facets = material_facets(question, [])

@@ -366,6 +366,18 @@ def _ambiguous_sqlite_concurrency_claim(claim: str, excerpt: str, facets: Sequen
     )
 
 
+def _uncorroborated_comparison_benchmark(claim: str, facets: Sequence[QuestionFacet], independent: int) -> bool:
+    """Treat concrete throughput/rate estimates as weak without independent corroboration."""
+    if independent >= 2 or not any(facet.subject and facet.other_subject for facet in facets):
+        return False
+    return bool(re.search(
+        r"\b\d[\d,]*(?:\.\d+)?(?:\s*[–-]\s*\d[\d,]*(?:\.\d+)?)?\s+"
+        r"(?:writes?|write\s+transactions?|transactions?|queries|requests|ops|operations)\s*"
+        r"(?:/|per)\s*(?:second|sec)\b",
+        claim, re.I,
+    ))
+
+
 def assess_findings(
     findings: Iterable[Finding] | Finding,
     sources: Sequence[Source],
@@ -392,7 +404,10 @@ def assess_findings(
         ambiguous_sqlite_claim = direct and _ambiguous_sqlite_concurrency_claim(
             finding.text, finding.excerpt or "", facets,
         )
-        status = EvidenceStatus.WEAKLY_SUPPORTED if ambiguous_sqlite_claim else (
+        uncorroborated_benchmark = direct and _uncorroborated_comparison_benchmark(
+            finding.text, facets, independent,
+        )
+        status = EvidenceStatus.WEAKLY_SUPPORTED if ambiguous_sqlite_claim or uncorroborated_benchmark else (
             EvidenceStatus.CORROBORATED if independent >= 2 and direct else (
             EvidenceStatus.VERIFIED if direct else EvidenceStatus.WEAKLY_SUPPORTED if supporting else EvidenceStatus.UNKNOWN
             )
@@ -405,7 +420,8 @@ def assess_findings(
             direct_support=direct,
             independent_source_count=independent,
             rationale=("The unqualified SQLite concurrency denial may confuse serialized single-writer behavior with no concurrent-write handling."
-                       if ambiguous_sqlite_claim else "The excerpt is present verbatim in the retrieved source."
+                       if ambiguous_sqlite_claim else "This comparison benchmark lacks an independent source for its workload-specific rate."
+                       if uncorroborated_benchmark else "The excerpt is present verbatim in the retrieved source."
                        if direct else "A source was associated, but no exact supporting excerpt was verified."),
         ))
 
