@@ -126,6 +126,42 @@ def test_numbered_request_requires_item_coverage():
     assert facets[-1].status == "unanswered"
 
 
+def test_pdf_definition_and_page_instruction_does_not_become_a_research_facet():
+    question = (
+        "What is cloud computing according to NIST SP 800-145? Give the exact definition and "
+        "cite the physical PDF page. Use "
+        "https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-145.pdf"
+    )
+
+    facets = material_facets(question, [])
+
+    assert len(facets) == 2
+    assert "cloud computing" in facets[0].criterion.lower()
+    assert "give the exact definition" not in facets[0].criterion.lower()
+    assert facets[1].requires_page is True
+    assert facets[1].requires_pdf is True
+
+
+def test_authority_qualified_pdf_definition_matches_its_exact_page_passage():
+    question = "What is cloud computing according to NIST SP 800-145? Cite the physical PDF page."
+    facets = material_facets(question, [])
+    excerpt = (
+        "Cloud computing is a model for enabling ubiquitous, convenient, on-demand network access "
+        "to a shared pool of configurable computing resources that can be rapidly provisioned and "
+        "released with minimal management effort or service provider interaction."
+    )
+    source = Source(
+        url="https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-145.pdf",
+        title="NIST SP 800-145, The NIST Definition of Cloud Computing",
+        extracted_text=excerpt,
+        pages=[SourcePage(page_number=6, text=excerpt)],
+    )
+
+    assert len(facets) == 2
+    assert passage_relevant(facets[0], excerpt, source)
+    assert passage_relevant(facets[1], excerpt, source)
+
+
 def test_declared_labeled_pdf_list_requires_all_items_and_physical_pages():
     question = ("What five essential characteristics of cloud computing does NIST define? "
                 "Give exact definitions and the physical page from https://example.org/cloud.pdf")

@@ -62,10 +62,17 @@ def _concepts(value: str) -> set[str]:
 
 
 def _simple_definition_target(facet: QuestionFacet) -> str | None:
-    match = re.fullmatch(r"\s*(?:what\s+(?:is|are)|define)\s+(?:a\s+|an\s+|the\s+)?([\w.-]+(?:\s+[\w.-]+){0,4})\s*", facet.criterion, re.I)
-    return (match.group(1) if match and not facet.subject and not facet.item_count
-            and (facet.criterion.lstrip().casefold().startswith("define ") or len(match.group(1).split()) == 1)
-            and not re.search(r"\b(?:and|or|versus|vs)\b", match.group(1), re.I) else None)
+    match = re.fullmatch(
+        r"\s*(?:what\s+(?:is|are)|define)\s+(?:a\s+|an\s+|the\s+)?"
+        r"(?P<target>[\w.-]+(?:\s+[\w.-]+){0,4}?)"
+        r"(?:\s+according\s+to\b.+)?\s*", facet.criterion, re.I,
+    )
+    target = match.group("target") if match else ""
+    authority_qualified = bool(re.search(r"\s+according\s+to\b", facet.criterion, re.I))
+    return (target if match and not facet.subject and not facet.item_count
+            and (facet.criterion.lstrip().casefold().startswith("define ")
+                 or len(target.split()) == 1 or authority_qualified)
+            and not re.search(r"\b(?:and|or|versus|vs)\b", target, re.I) else None)
 
 
 def _defines_target(target: str, excerpt: str) -> bool:
@@ -228,6 +235,13 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
         r"\s+(?:give|provide)\s+(?:exact\s+)?definitions?\s+and\s+(?:the\s+)?(?:physical\s+)?page\s+from\s*$",
         "", original, flags=re.I,
     ).strip(" .?")
+    # A citation instruction may be truncated at "cite" above, leaving a
+    # dangling "Give the exact definition and" fragment that is not a separate
+    # research facet (the definition is already the user's main question).
+    original = re.sub(
+        r"\s+(?:give|provide)\s+(?:the\s+)?(?:exact\s+)?definitions?\s+and\s*$",
+        "", original, flags=re.I,
+    ).strip(" .?")
     original = re.sub(
         r"\s+(?:address|answer|cover|discuss|explain)\s+(?:each|both|all)\s+"
         r"[\w. ]*?\s+(?:separately|individually)\.?$",
@@ -285,7 +299,10 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
     section = _SECTION.search(question)
     version = _VERSION.search(original) or _DOCUMENT_VERSION.search(original)
     pdf_requested = bool(re.search(r"\.pdf(?:\b|[?#])|\bPDF\b", question, re.I))
-    page_requested = bool(re.search(r"\b(?:physical pages?|page numbers?|page locators?)\b", question, re.I))
+    page_requested = bool(re.search(
+        r"\b(?:physical\s+(?:PDF\s+)?pages?|PDF\s+pages?|page numbers?|page locators?)\b",
+        question, re.I,
+    ))
     if page_requested:
         facets.append(QuestionFacet(label="Physical page of the requested material", criterion=original,
                                     requires_page=True))

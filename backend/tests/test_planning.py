@@ -1,10 +1,12 @@
 import json
+from uuid import uuid4
 
 import pytest
 
 from app.llm import ModelProviderError, ModelRequest, ModelResponse
-from app.models.research import ResearchRequest
+from app.models.research import ResearchRequest, ResearchSubject
 from app.planning import ResearchPlanningError, plan_research, recover_simple_plan
+from app.subjects import valid_subject_query
 
 
 class StubModel:
@@ -106,3 +108,19 @@ def test_planner_outage_recovers_long_explicit_url_api_comparison_as_bounded_fac
     assert any("copied or propagated" in task.question for task in plan.tasks)
     assert any("rebinding" in task.question for task in plan.tasks)
     assert all("https://" not in query for task in plan.tasks for query in task.queries)
+
+
+def test_planner_outage_preserves_resolved_subject_in_each_recovered_facet():
+    question = (
+        "What is cloud computing according to NIST SP 800-145? Give the exact definition and "
+        "cite the physical PDF page. Use "
+        "https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-145.pdf"
+    )
+    subject = ResearchSubject(label="NIST SP 800-145", origin_message_id=uuid4())
+
+    plan = recover_simple_plan(ResearchRequest(question=question, subject=subject), None)
+
+    assert plan is not None
+    assert len(plan.tasks) == 2
+    assert all(valid_subject_query(task.queries[0], subject) for task in plan.tasks)
+    assert all("NIST SP 800-145" in task.queries[0] for task in plan.tasks)

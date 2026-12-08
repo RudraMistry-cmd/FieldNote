@@ -194,7 +194,7 @@ def recover_simple_plan(request: ResearchRequest, response: ModelResponse | None
         tasks: list[ResearchTask] = []
         for facet in facets:
             query = " ".join(dict.fromkeys(part.strip() for part in (
-                facet.subject or "", facet.criterion,
+                request.subject.label if request.subject else "", facet.subject or "", facet.criterion,
             ) if part.strip()))
             query = " ".join(_EMBEDDED_URL.sub("", query).split()).strip(" .?!")
             if len(query) < 2 or len(query) > 240:
