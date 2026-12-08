@@ -166,23 +166,44 @@ def collect_research(
         if plan.subject_guard_applied:
             progress("context", "Replaced or removed search phrases that did not match the resolved subject.", None, None)
     corpus = ResearchCorpus()
-    if planning_error_code and (first_comparison := next(
-        ((facet.subject, facet.other_subject) for facet in facets if facet.subject and facet.other_subject), None,
-    )):
-        left, right = first_comparison
-        comparison_queries = tuple(dict.fromkeys(
-            f"{left} {right} {facet.criterion}" for facet in facets
-            if facet.subject == left and facet.other_subject == right
-        ))
+    comparison_facets = [facet for facet in facets if facet.subject and facet.other_subject]
+    comparison_queries: tuple[str, ...] = ()
+    combined_queries: tuple[str, ...] = ()
+    broad_query = ""
+    balanced_comparison = False
+    if comparison_facets:
+        # Search each side of each requested criterion independently before
+        # broad comparison pages. Combined searches repeatedly favored one
+        # generic comparison article, leaving weak or one-sided evidence.
+        criteria = tuple(dict.fromkeys(facet.criterion for facet in comparison_facets))
+        subjects = tuple(dict.fromkeys(facet.subject for facet in comparison_facets))
+        subject_queries = tuple(
+            f"{subject} {criterion}"
+            for criterion in criteria
+            for subject in subjects
+        )
+        combined_queries = tuple(
+            f"{subjects[0]} {subjects[1]} {criterion}"
+            for criterion in criteria
+        ) if len(subjects) == 2 else ()
+        broad_query = (" ".join((subjects[0], subjects[1], *criteria))
+                       if len(subjects) == 2 else "")
+        if len(subject_queries) <= budget.max_searches:
+            comparison_queries = subject_queries
+            balanced_comparison = True
+        else:
+            # A small search budget cannot cover every side/criterion pair.
+            # Preserve the complete request in the first broad query, then
+            # spend remaining slots on criterion-specific subject queries.
+            comparison_queries = tuple(dict.fromkeys((broad_query, *combined_queries, *subject_queries)))
+    if balanced_comparison:
+        # Keep model-planned lexical variants in the budget. They often name
+        # the implementation terms used by primary sources, while the
+        # deterministic searches guarantee balanced subject/criterion coverage.
+        query_candidates = (*comparison_queries, *_queries(plan), *combined_queries, broad_query)
     else:
-        comparison_queries = tuple(dict.fromkeys(
-            f"{facet.subject} {facet.other_subject} " + " ".join(dict.fromkeys(
-                item.criterion for item in facets if item.subject == facet.subject
-            ))
-            for facet in facets if facet.subject and facet.other_subject
-            and next(item.subject for item in facets if item.subject) == facet.subject
-        ))
-    queries = tuple(dict.fromkeys((*comparison_queries, *_queries(plan))))[:budget.max_searches]
+        query_candidates = (*comparison_queries, *_queries(plan))
+    queries = tuple(dict.fromkeys(query_candidates))[:budget.max_searches]
     comparison_work = any(facet.subject and facet.other_subject for facet in facets)
     reserved_follow_up_pages = (
         min(2, max(0, budget.max_page_fetches - 1))

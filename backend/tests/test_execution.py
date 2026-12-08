@@ -157,11 +157,40 @@ def test_planner_failure_decomposes_comparison_search_by_criterion():
         budget=ResearchBudget(max_searches=3, max_follow_up_searches=0, max_page_fetches=0),
     )
     assert search.queries == [
+        ("SQLite PostgreSQL concurrent write handling operational overhead", 3),
         ("SQLite PostgreSQL concurrent write handling", 3),
         ("SQLite PostgreSQL operational overhead", 3),
-        ("SQLite PostgreSQL concurrent write handling operational overhead", 3),
     ]
     assert collection.planning_error_code == "server"
+
+
+def test_comparison_search_targets_both_sides_of_each_criterion_with_full_budget():
+    question = "Compare SQLite and PostgreSQL for concurrent write handling and operational overhead."
+    search = Search({})
+    collection = collect_research(
+        ResearchRequest(question=question),
+        PlanModel([{"question": question, "queries": [
+            "SQLite WAL mode concurrent writers performance",
+            "SQLite zero configuration administration",
+            "PostgreSQL MVCC concurrent writers",
+        ]}]),
+        search, lambda _url: None,
+        budget=ResearchBudget(max_searches=8, max_follow_up_searches=0, max_page_fetches=0),
+    )
+
+    assert [query for query, _ in search.queries[:4]] == [
+        "SQLite concurrent write handling",
+        "PostgreSQL concurrent write handling",
+        "SQLite operational overhead",
+        "PostgreSQL operational overhead",
+    ]
+    assert [query for query, _ in search.queries[4:7]] == [
+        "SQLite WAL mode concurrent writers performance",
+        "SQLite zero configuration administration",
+        "PostgreSQL MVCC concurrent writers",
+    ]
+    assert len(search.queries) == 8
+    assert collection.queries_attempted == tuple(query for query, _ in search.queries)
 
 
 def test_long_explicit_url_api_question_searches_after_transient_planner_failure():
@@ -457,7 +486,7 @@ def test_facet_follow_up_skips_deadline_dedupe_and_wrong_subject():
     collection = collect_research(
         request, PlanModel([{"question": question, "queries": ["Alder compression official documentation"]}]),
         search, lambda url: Source(url=url, title="unused", extracted_text="unused"),
-        budget=ResearchBudget(max_searches=2, max_follow_up_searches=0),
+        budget=ResearchBudget(max_searches=4, max_follow_up_searches=0),
     )
     facets = material_facets(question, [])
     args = (request, facets, EvidenceReport(), collection, search, lambda url, remaining: None)
