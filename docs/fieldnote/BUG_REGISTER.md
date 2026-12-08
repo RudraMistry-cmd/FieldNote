@@ -167,6 +167,10 @@ In the repeated SQLite/PostgreSQL live trace, initial and intermediate retrieval
 
 FN-19 live follow-up, 2026-12-08: Fresh frontend job `cbb68a84-41d0-4f06-b9d8-eb83ea257988` on `3e3c2d1` used eight retrieval attempts and fetched three sources during the final evidence-driven facet search. All four facets were labeled supported in the response, which remained partial after two retrieval failures. This confirms the final retrieval stage ran, but the citations revealed a separate title-only false positive (FN-20); the run predates the title guard and is not complete-quality acceptance.
 
+FN-19 follow-up, 2026-12-08: After the title guard, fresh frontend job `4ca15862-75ff-4634-9679-0a4458623d54` also used eight retrieval attempts and fetched three final-stage pages. It returned three directly supported facets and left SQLite operational overhead unanswered, with one retrieval failure. This verifies the final follow-up path remains available and that incomplete coverage is reported; it is not a complete comparison acceptance.
+
 FN-20 — article title can be accepted as substantive evidence
 
 Job `cbb68a84-41d0-4f06-b9d8-eb83ea257988` cited the PostgreSQL page title repeated verbatim in extracted text as direct support for concurrent writes. A heading describes a topic but does not substantiate its claim. Coverage and semantic verification now reject an excerpt that normalizes to the source title. Regressions cover both the facet-relevance and semantic-verification paths. Full backend suite: 428 passed; diff check passed. The live report predates the guard; a provider-backed recheck remains required.
+
+FN-20 follow-up, 2026-12-08: Fresh frontend job `4ca15862-75ff-4634-9679-0a4458623d54` on `8d947e6` did not fetch the prior title-only page, so it did not exercise that exact false-positive input. The title citation did not appear; SQLite operational overhead remained unanswered. The exact title-equality path is still validated by unit regressions only. Preserve the live-verification distinction.
