@@ -23,9 +23,9 @@ def sources():
                title="Coroutines and Tasks", extracted_text="asyncio.create_task()\n\n" + TASK_COPY),
         Source(url="https://example.org/thread", source_id="thread-copy", title="asyncio thread guide",
                extracted_text=THREAD_COPY),
-        Source(url="https://example.org/task", source_id="task-set", title="Changes from Tasks",
+        Source(url="https://docs.python.org/3/library/asyncio-task-change.html", source_id="task-set", title="Changes from Tasks",
                extracted_text="asyncio.create_task()\n\n" + TASK_SET),
-        Source(url="https://example.org/thread-set", source_id="thread-set", title="asyncio thread guide",
+        Source(url="https://docs.python.org/3/library/asyncio-thread-change.html", source_id="thread-set", title="asyncio thread guide",
                extracted_text=THREAD_SET),
     ]
 
@@ -75,3 +75,11 @@ def test_retained_change_passages_are_strict_but_reset_and_wrong_api_are_not():
     mutation_question = QUESTION.replace("changes a context variable", "mutates an object stored in a context variable")
     mutation_facets = material_facets(mutation_question, [])
     assert not passage_relevant(mutation_facets[2], TASK_SET, retained[2])
+
+
+def test_api_identity_does_not_scan_unrelated_page_text_for_a_subject_anchor():
+    facets = material_facets(QUESTION, [])
+    excerpt = "The Task copies the current context; changes remain local to the child."
+    unrelated = Source(url="https://docs.python.org/3/reference/datamodel.html", source_id="unrelated",
+                       title="3. Data model", extracted_text="asyncio.create_task()\n\n" + excerpt + "\n\n" + "reference " * 20_000)
+    assert not passage_relevant(facets[2], excerpt, unrelated)

@@ -231,14 +231,14 @@ def _api_identity_match(subject: str, excerpt: str, source: Source) -> bool:
         return True
     if re.search(rf"#{re.escape(subject)}(?:$|[/?])", str(source.url), re.I):
         return True
-    if not re.search(rf"\b{re.escape(namespace)}\b", f"{source.title} {source.url} {source.extracted_text or ''}", re.I):
+    identity = f"{source.title} {source.url}"
+    if not re.search(rf"\b{re.escape(namespace)}\b", identity, re.I):
         return False
     if re.search(rf"(?<![\w.]){re.escape(leaf)}(?!\w)", excerpt, re.I):
         return True
     alias = leaf.removeprefix("create_") if leaf.startswith("create_") else ""
     return bool(alias and re.search(rf"\b{re.escape(alias)}s?\b", excerpt, re.I)
-                and (re.search(rf"(?<![\w.]){re.escape(subject)}(?!\w)", source.extracted_text or "", re.I)
-                     or re.search(rf"\b{re.escape(alias)}s?\b", source.title, re.I)))
+                and re.search(rf"\b{re.escape(alias)}s?\b", identity, re.I))
 
 
 def assess_coverage(facets: list[QuestionFacet], evidence: EvidenceReport, synthesis: SynthesisRecord,
