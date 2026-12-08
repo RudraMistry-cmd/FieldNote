@@ -56,6 +56,35 @@ def test_comparison_requires_both_subjects_on_both_dimensions():
     ]
 
 
+def test_simple_acronym_definition_requires_the_definition_not_a_heading_or_property():
+    question = "What is RAM?"
+    facet = material_facets(question, [])[0]
+    definition = ("RAM (Random Access Memory) is fast, volatile semiconductor memory the CPU uses "
+                  "to hold programs and data while they are actively running; it is wiped the moment you switch the device off.")
+    heading = "ROM: Read-only memory RAM - UMBC CSEE."
+    comparison_intro = "The differences between ROM (Read Only Memory) and RAM (Random Access Memory) are:"
+    property_only = "RAM, on the other hand, is considered a volatile memory, only holding data while the computer runs."
+    source = Source(url="https://example.org/memory", source_id="memory", title="RAM and ROM",
+                    extracted_text="\n\n".join((heading, comparison_intro, property_only, definition)))
+    candidates = _candidate_passages(question, [source], facets=[facet])
+    assert any(item.text == definition and facet.id in item.facet_ids for item in candidates.values())
+    for bad in (heading, comparison_intro, property_only,
+                "ROM is read-only memory; RAM is mentioned in this article about memory.",
+                "RAM is discussed here alongside volatile storage and ROM.",
+                "RAM (Read Only Memory) is a type of memory that stores programs for a computer."):
+        assert not passage_relevant(facet, bad, source)
+    assert passage_relevant(facet, definition, source)
+
+    def coverage(excerpt):
+        citation = ResolvedCitation(source_id="memory", title=source.title, url=source.url,
+                                    excerpt=excerpt, claim_id="claim-1", number=1)
+        record = SynthesisRecord(packet=EvidencePacket(), citations=(citation,), mode="deterministic_evidence")
+        return assess_coverage([facet], EvidenceReport(), record, [source])[0].status
+
+    assert coverage(heading) == "unanswered"
+    assert coverage(definition) == "supported"
+
+
 def test_exact_pdf_excerpt_from_wrong_section_and_wrong_version_do_not_cover_question():
     question = "What does section 9 say about concurrent writes in version 3.2?"
     facet = material_facets(question, [])[0]

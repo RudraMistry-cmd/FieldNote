@@ -51,6 +51,33 @@ def _concepts(value: str) -> set[str]:
     return terms(value)
 
 
+def _simple_definition_target(facet: QuestionFacet) -> str | None:
+    match = re.fullmatch(r"\s*(?:what\s+(?:is|are)|define)\s+(?:a\s+|an\s+|the\s+)?([\w.-]+(?:\s+[\w.-]+){0,4})\s*", facet.criterion, re.I)
+    return (match.group(1) if match and not facet.subject and not facet.item_count
+            and (facet.criterion.lstrip().casefold().startswith("define ") or len(match.group(1).split()) == 1)
+            and not re.search(r"\b(?:and|or|versus|vs)\b", match.group(1), re.I) else None)
+
+
+def _defines_target(target: str, excerpt: str) -> bool:
+    """Require an actual definition, not a heading or a related property."""
+    name = re.escape(target)
+    acronym = bool(re.fullmatch(r"[A-Z0-9]{2,12}", target))
+    for match in re.finditer(rf"(?<!\w){name}(?!\w)(?:\s*\((?P<expansion>[^)]{{3,80}})\))?\s+"
+                             r"(?P<verb>is|are|means|refers to|stands for)\s+(?P<body>[^.!?]{12,260})[.!?]", excerpt, re.I):
+        expansion = match.group("expansion")
+        body = match.group("body")
+        if acronym and not (expansion or match.group("verb").casefold() in {"means", "stands for"}):
+            continue
+        if expansion and acronym:
+            initials = "".join(word[0] for word in re.findall(r"[A-Za-z]+", expansion)
+                               if word.casefold() not in {"a", "an", "of", "the"})
+            if initials.casefold() != target.casefold():
+                continue
+        if len(terms(body)) >= 4:
+            return True
+    return False
+
+
 def _matches_criterion(facet: QuestionFacet, text: str) -> bool:
     criterion = _concepts(_DOCUMENT_VERSION.sub("", _VERSION.sub("", _SECTION.sub("", facet.criterion))))
     criterion -= _concepts(facet.subject or "") | _NUMBERS.keys()
@@ -276,6 +303,8 @@ def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context
                 or excerpt.rstrip().endswith("?")
                 or not re.search(r"[.!?]\s*$", excerpt)):
             return False
+    if target := _simple_definition_target(facet):
+        return _defines_target(target, excerpt)
     return _matches_criterion(facet, excerpt) or (
         section_topic and not facet.requires_page and len(terms(excerpt.partition("\n")[2] or excerpt)) >= 6
         and bool(re.search(r"[.!?](?:\s|$)", excerpt))
