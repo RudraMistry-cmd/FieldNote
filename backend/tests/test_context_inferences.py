@@ -30,7 +30,7 @@ CONTEXT_PASSAGE = (
 )
 
 
-def _fixture():
+def _fixture(question=QUESTION):
     sources = [
         Source(
             url="https://docs.python.org/3/library/asyncio-task.html", source_id="task",
@@ -51,9 +51,31 @@ def _fixture():
         Finding(text=THREAD_PASSAGE, excerpt=THREAD_PASSAGE,
                 sources=[SourceReference(url=sources[1].url, source_id="thread")]),
     ]
-    facets = material_facets(QUESTION, [])
-    evidence = assess_findings(findings, sources, request=ResearchRequest(question=QUESTION), facets=facets)
+    facets = material_facets(question, [])
+    evidence = assess_findings(findings, sources, request=ResearchRequest(question=question), facets=facets)
     return sources, facets, evidence
+
+
+def test_url_prefixed_numbered_contextvar_question_uses_joined_source_inference():
+    question = (
+        "Using the official Python docs at https://docs.python.org/3/library/asyncio-task.html "
+        "and https://docs.python.org/3/library/asyncio-task.html#asyncio.to_thread, "
+        "compare asyncio.create_task and asyncio.to_thread: "
+        "(1) which Context is copied or propagated when scheduled, and "
+        "(2) does rebinding a ContextVar inside the task or thread change the caller's value "
+        "after it completes? Cite exact source passages for both APIs."
+    )
+    sources, facets, evidence = _fixture(question)
+
+    packet = build_evidence_packet(evidence, sources, question, facets=facets)
+
+    inferred = [claim for claim in packet.claims if claim.status.value == "inferred"]
+    assert len(inferred) == 2
+    assert {claim.facet_ids[0] for claim in inferred} == {facets[2].id, facets[3].id}
+    outcome = synthesize(ResearchRequest(question=question), packet, None, can_call_model=lambda: False)
+    coverage = assess_coverage(facets, evidence, outcome.record, sources)
+    assert [item.status for item in coverage] == ["supported"] * 4
+    assert [item.support_basis for item in coverage] == ["direct", "direct", "inferred", "inferred"]
 
 
 def test_context_write_outcomes_are_joined_and_marked_as_inference():

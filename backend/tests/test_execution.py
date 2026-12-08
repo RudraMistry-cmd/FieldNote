@@ -5,13 +5,16 @@ from uuid import uuid4
 from app.coverage import material_facets
 from app.core.config import Settings
 from app.execution import (ConfiguredResearchRunner, DeadlineModel, ResearchBudget,
-                           _facet_verification_deadline, _merge_evidence_passes, _unanswered_facets, collect_research,
+                           ResearchCollection, _facet_verification_deadline, _merge_evidence_passes,
+                           _unanswered_facets, collect_research,
                            follow_up_unanswered_facets)
 from app.llm import ModelProviderError, ModelRequest, ModelResponse
 from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus, QuestionFacet
 from app.models.research import ResearchRequest, ResearchStatus
 from app.models.research import ResearchDebug, WorkflowResearchScope
 from app.models.source import DiscoveredLink, Source
+from app.planning import ResearchPlan
+from app.corpus import ResearchCorpus
 from app.search.base import SearchProvider, SearchProviderError, SearchRequest
 from app.subjects import ResearchSubject
 from app.web import WebpageFetchError, WebpageFetcher
@@ -335,6 +338,66 @@ def test_follow_up_preserves_named_apis_when_facet_uses_pronouns():
         "official documentation"
     )
     assert "docs.python.org" not in outcome.search_debug[-1].query
+
+
+def test_unanswered_contextvar_mutation_targets_official_context_semantics():
+    question = (
+        "Using the official Python docs at https://docs.python.org/3/library/asyncio-task.html "
+        "and https://docs.python.org/3/library/asyncio-task.html#asyncio.to_thread, "
+        "compare asyncio.create_task and asyncio.to_thread: "
+        "(1) which Context is copied or propagated when scheduled, and "
+        "(2) does rebinding a ContextVar inside the task or thread change the caller's value "
+        "after it completes? Cite exact source passages for both APIs."
+    )
+    facets = material_facets(question, [])
+    task = Source(
+        url="https://docs.python.org/3/library/asyncio-task.html", source_id="task-docs",
+        title="Coroutines and tasks",
+        extracted_text=("If no context is provided, asyncio.create_task copies the current context "
+                        "and later runs its coroutine in the copied context."),
+    )
+    thread = Source(
+        url="https://docs.python.org/3/library/asyncio-task.html?to_thread=1", source_id="thread-docs",
+        title="Coroutines and tasks",
+        extracted_text=("asyncio.to_thread propagates the current contextvars.Context, allowing context "
+                        "variables from the event loop thread to be accessed in the separate thread."),
+    )
+    corpus = ResearchCorpus()
+    retrieved_task = corpus.add_source(task)
+    retrieved_thread = corpus.add_source(thread)
+    evidence = EvidenceReport(assessments=[
+        EvidenceAssessment(
+            claim=source.extracted_text, status=EvidenceStatus.VERIFIED, direct_support=True,
+            independent_source_count=1, rationale="Exact official API passage.",
+            excerpts=[source.extracted_text], sources=[{"url": source.url, "source_id": source.source_id}],
+        ) for source in (retrieved_task, retrieved_thread)
+    ])
+    plan = ResearchPlan(question=question, tasks=[{"question": question, "queries": ["context semantics"]}])
+    collection = ResearchCollection(
+        plan=plan, corpus=corpus, queries_attempted=(), search_failures=0, invalid_results=0,
+        retrieval_failures=0, search_debug=(), fetch_debug=(),
+    )
+    context_url = "https://docs.python.org/3/library/contextvars.html"
+    semantics = (
+        "Each thread has its own effective stack of Context objects. The current context is the Context object "
+        "at the top of the current thread's stack. Any changes to ContextVar values via the ContextVar.set() "
+        "method are recorded in the current context."
+    )
+    search = Search({
+        "site:docs.python.org/3/library/contextvars.html Python ContextVar.set current context copy changes caller": [
+            context_url
+        ],
+    })
+    outcome = follow_up_unanswered_facets(
+        ResearchRequest(question=question), facets, evidence, collection, search,
+        lambda url, _remaining: Source(url=url, source_id="contextvars", title="Context Variables",
+                                       extracted_text=semantics),
+        deadline=monotonic() + 60, max_follow_ups=1, max_page_fetches=4,
+    )
+
+    assert search.queries[0][0].startswith("site:docs.python.org/3/library/contextvars.html")
+    assert outcome.fetch_debug[-1].status == "fetched"
+    assert len(outcome.corpus.sources()) == 3
 
 
 def test_follow_up_keeps_resolved_subject_and_excludes_facet_url():

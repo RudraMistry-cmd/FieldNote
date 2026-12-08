@@ -51,6 +51,7 @@ def is_title_only_passage(excerpt: str, source: Source) -> bool:
 def _concepts(value: str) -> set[str]:
     value = re.sub(r"\bcontextvars\b", "context variable", value, flags=re.I)
     value = re.sub(r"\bvariables\b", "variable", value, flags=re.I)
+    value = re.sub(r"\bcop(?:y|ies|ied)\b", "copy", value, flags=re.I)
     value = re.sub(r"\b(?:simultaneous(?:ly)?|concurr\w*)\b", "concurrent", value, flags=re.I)
     value = re.sub(r"\b(?:writ(?:e|er|ing)s?)\b", "write", value, flags=re.I)
     value = re.sub(r"\bpropagat\w*\b", "propagate", value, flags=re.I)

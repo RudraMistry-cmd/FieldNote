@@ -447,6 +447,14 @@ def follow_up_unanswered_facets(
         # This checkpoint targets one still-unanswered subject. Repeating the
         # rival favors broad comparison pages with flattened table columns.
         query = " ".join((first.subject, *criteria, "official documentation"))
+    elif _needs_contextvar_semantics(first, facets, missing):
+        # The asyncio API pages establish that work runs with a copied or
+        # propagated Context; Python's ContextVar documentation supplies the
+        # separate premise needed to reason about where set() is recorded.
+        query = (
+            "site:docs.python.org/3/library/contextvars.html Python ContextVar.set current context "
+            "copy changes caller"
+        )
     else:
         # A follow-up such as "what happens when code inside each changes..."
         # needs the named APIs from the original question to remain searchable.
@@ -538,6 +546,26 @@ def follow_up_unanswered_facets(
                    search_failures=errors, invalid_results=invalid_results + invalid,
                    retrieval_failures=retrieval_failures, search_debug=tuple(searches), fetch_debug=tuple(fetches),
                    follow_up_searches=collection.follow_up_searches + 1)
+
+
+def _needs_contextvar_semantics(
+    missing_facet: QuestionFacet, facets: Sequence[QuestionFacet], missing: Sequence[QuestionFacet],
+) -> bool:
+    """Use the official Context reference only when an API premise is already supported."""
+    api = missing_facet.subject
+    criterion = " ".join(missing_facet.criterion.casefold().split())
+    if api not in {"asyncio.create_task", "asyncio.to_thread"}:
+        return False
+    if not (("contextvar" in criterion or "context" in criterion and "variabl" in criterion)
+            and any(term in criterion for term in ("chang", "rebind", "mutat", ".set"))):
+        return False
+    supported_propagation = any(
+        facet.subject == api and facet not in missing
+        and "context" in facet.criterion.casefold()
+        and ("propagat" in facet.criterion.casefold() or "cop" in facet.criterion.casefold())
+        for facet in facets
+    )
+    return supported_propagation
 
 
 def _debug_response(response) -> ModelResponseDebug | None:

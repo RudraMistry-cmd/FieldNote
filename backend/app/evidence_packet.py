@@ -170,7 +170,11 @@ def _context_write_inferences(
         if api not in {"asyncio.create_task", "asyncio.to_thread"}:
             continue
         criterion = " ".join(facet.criterion.casefold().split())
-        if not ("context" in criterion and "chang" in criterion and "variabl" in criterion):
+        asks_about_contextvar_mutation = (
+            ("contextvar" in criterion or "context" in criterion and "variabl" in criterion)
+            and any(term in criterion for term in ("chang", "rebind", "mutat", ".set"))
+        )
+        if not asks_about_contextvar_mutation:
             continue
         if any(assessment.status in _ACCEPTED and assessment.direct_support
                and any((source_map.get((str(reference.source_id), reference.url)) is not None)
