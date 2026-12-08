@@ -55,6 +55,44 @@ def test_flattened_table_is_removed_from_verified_comparison_finding_and_citatio
     assert outcome.record.citations[0].excerpt == claim.text
 
 
+def test_pronoun_comparison_citation_keeps_the_immediately_named_owner_sentence():
+    facets = material_facets("Compare SQLite and PostgreSQL for concurrent write handling.", [])
+    facet = next(item for item in facets if item.subject == "PostgreSQL")
+    excerpt = ("PostgreSQL is a full client-server relational database. "
+               "It handles massive concurrent workloads, complex queries, and terabytes of data.")
+    source = Source(url="https://example.org/postgresql", title="What is PostgreSQL?",
+                    source_id="source-1", extracted_text=excerpt)
+    packet = _packet(source, excerpt)
+    passage_id = "claim-1:1"
+    refined, mapped, _ = refine_comparison_packet(
+        facets, packet, [source], {facet.id: frozenset({passage_id})},
+        {(facet.id, passage_id): "handles massive concurrent workloads, complex queries, and terabytes of data"},
+    )
+
+    assert len(refined.claims) == 1
+    assert refined.claims[0].text == excerpt[:-1]
+    assert refined.claims[0].passages[0].excerpt == excerpt[:-1]
+    assert mapped == {facet.id: frozenset({"claim-1:1"})}
+
+
+def test_pronoun_comparison_does_not_inherit_owner_across_competing_subject_sentence():
+    facets = material_facets("Compare SQLite and PostgreSQL for concurrent write handling.", [])
+    facet = next(item for item in facets if item.subject == "PostgreSQL")
+    excerpt = ("SQLite uses a local database file. PostgreSQL is a server database. "
+               "It handles concurrent workloads.")
+    source = Source(url="https://example.org/database-comparison", title="Database comparison",
+                    source_id="source-1", extracted_text=excerpt)
+    packet = _packet(source, excerpt)
+    passage_id = "claim-1:1"
+    refined, mapped, _ = refine_comparison_packet(
+        facets, packet, [source], {facet.id: frozenset({passage_id})},
+        {(facet.id, passage_id): "handles concurrent workloads"},
+    )
+
+    assert refined.claims == ()
+    assert mapped == {}
+
+
 def test_refinement_rejects_swapped_subject_table_only_and_heading_only_edges():
     facets = material_facets("Compare Alder and Beech for compression and operational cost.", [])
     for excerpt, subject, predicate in (

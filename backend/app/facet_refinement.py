@@ -15,14 +15,33 @@ _MAX_CLAIMS = 6
 _MAX_CLAIM_CHARS = 360
 
 
-def _exact_span(excerpt: str, predicate: str, subject: str) -> str | None:
+def _exact_span(excerpt: str, predicate: str, subject: str, other: str) -> str | None:
     """Include the owning subject where present, never neighboring rows or sentences."""
     if not predicate or excerpt.count(predicate) != 1:
         return None
     start = excerpt.index(predicate)
-    boundary = max((match.end() for match in _BOUNDARY.finditer(excerpt, 0, start)), default=0)
+    breaks = list(_BOUNDARY.finditer(excerpt, 0, start))
+    boundary_match = breaks[-1] if breaks else None
+    boundary = boundary_match.end() if boundary_match else 0
     subjects = list(_name(subject).finditer(excerpt, boundary, start))
-    span = excerpt[subjects[-1].start():start + len(predicate)] if subjects else predicate
+    if subjects:
+        span = excerpt[subjects[-1].start():start + len(predicate)]
+    else:
+        # A same-paragraph pronoun can be attributed during facet verification,
+        # but a standalone citation to "It ..." loses the named owner. Carry
+        # only the immediately preceding sentence when it names this subject
+        # and does not mention the competing subject.
+        prior_boundary = max((match.end() for match in _BOUNDARY.finditer(
+            excerpt, 0, boundary_match.start() if boundary_match else 0,
+        )), default=0)
+        prior_end = boundary_match.start() if boundary_match else boundary
+        prior_subjects = list(_name(subject).finditer(excerpt, prior_boundary, prior_end))
+        prior_sentence = excerpt[prior_boundary:prior_end]
+        if (len(prior_subjects) == 1 and not _name(other).search(prior_sentence)
+                and not _name(other).search(excerpt[boundary:start])):
+            span = excerpt[prior_subjects[0].start():start + len(predicate)]
+        else:
+            span = predicate
     span = span.strip()
     if (not span or len(span) > _MAX_CLAIM_CHARS or "\n\n" in span
             or _is_instruction_like(span)):
@@ -69,7 +88,7 @@ def refine_comparison_packet(
             if not any(predicate in owned or owned.split(",", 1)[0].strip() in predicate
                        for owned in predicates):
                 continue
-            span = _exact_span(passage.excerpt, predicate, facet.subject)
+            span = _exact_span(passage.excerpt, predicate, facet.subject, facet.other_subject)
             if not span or span not in source.extracted_text:
                 continue
             # Distinct assessments can collapse to the same exact verified
