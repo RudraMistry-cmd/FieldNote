@@ -1,4 +1,5 @@
-from app.coverage import assess_coverage, document_sections, material_facets, passage_relevant, requested_numbered_items
+from app.coverage import (assess_coverage, declared_list_entries, document_sections, material_facets,
+                          passage_relevant, requested_numbered_items)
 from app.models.evidence import EvidenceReport
 from app.models.source import Source, SourcePage
 from app.models.synthesis import EvidencePacket, ResolvedCitation, SynthesisRecord
@@ -72,6 +73,53 @@ def test_numbered_request_requires_item_coverage():
     facets = material_facets("List three isolation levels in the manual.", [])
     assert facets[-1].item_count == 3
     assert facets[-1].status == "unanswered"
+
+
+def test_declared_labeled_pdf_list_requires_all_items_and_physical_pages():
+    question = ("What five essential characteristics of cloud computing does NIST define? "
+                "Give exact definitions and the physical page from https://example.org/cloud.pdf")
+    facets = material_facets(question, [])
+    assert len(facets) == 2
+    assert facets[0].item_count == facets[1].item_count == 5
+    assert facets[1].requires_page
+    assert all("physical page from" not in facet.criterion for facet in facets)
+    page = SourcePage(page_number=6, text=(
+        "This cloud model is composed of five essential characteristics, three service models, and four deployment models.\n"
+        "Essential Characteristics:\n"
+        "On-demand self-service. A consumer can automatically provision computing capabilities without provider interaction.\n"
+        "Broad network access. Capabilities are available over the network using standard client mechanisms.\n"
+        "Resource pooling. Provider resources serve multiple consumers using a multi-tenant model.\n"
+        "Rapid elasticity. Capabilities can be provisioned and released to scale with demand.\n"
+        "Measured service. Cloud systems meter and optimize resource use and report consumption.\n"
+    ))
+    source = Source(url="https://example.org/cloud.pdf", title="Cloud computing definition",
+                    source_id="cloud", content_type="application/pdf", extracted_text=page.text, pages=[page])
+    entries = declared_list_entries(facets[0], source)
+    assert [label for label, _ in entries] == ["On-demand self-service", "Broad network access",
+                                               "Resource pooling", "Rapid elasticity", "Measured service"]
+    assert all(passage_relevant(facet, excerpt, source) for facet in facets for _, excerpt in entries)
+
+    citations = tuple(ResolvedCitation(source_id="cloud", title=source.title, url=source.url,
+                                       excerpt=excerpt, claim_id=f"claim-{index}", number=index,
+                                       locator="page 6")
+                      for index, (_, excerpt) in enumerate(entries, 1))
+    complete = SynthesisRecord(packet=EvidencePacket(), citations=citations, mode="deterministic_evidence")
+    assert [facet.status for facet in assess_coverage(facets, EvidenceReport(), complete, [source])] == [
+        "supported", "supported",
+    ]
+    incomplete = complete.model_copy(update={"citations": citations[:-1]})
+    assert [facet.status for facet in assess_coverage(facets, EvidenceReport(), incomplete, [source])] == [
+        "unanswered", "unanswered",
+    ]
+
+
+def test_list_definition_entries_require_a_matching_declared_count():
+    question = "List three operating modes."
+    facet = material_facets(question, [])[-1]
+    text = "Modes include: First mode. It operates using this documented process. Second mode. It uses another documented process."
+    source = Source(url="https://example.org/modes.pdf", title="Operating modes", source_id="modes",
+                    extracted_text=text, pages=[SourcePage(page_number=2, text=text)])
+    assert not declared_list_entries(facet, source)
 
 
 def test_late_document_section_beats_leading_repetitions_and_site_chrome_is_removed():

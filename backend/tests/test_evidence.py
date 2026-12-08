@@ -1,14 +1,17 @@
 import json
 import pytest
 
-from app.coverage import material_facets
+from app.coverage import declared_list_entries, material_facets
+from app.coverage import assess_coverage, passage_relevant
 from app.evidence import _candidate_passages, assess_findings
 from app.evidence import evaluate_evidence
+from app.evidence_packet import build_evidence_packet
 from app.llm import ModelProviderError, ModelRequest, ModelResponse
 from app.models.evidence import EvidenceStatus
 from app.models.findings import Finding
 from app.models.research import EvidenceStageDebug, EvidenceTraceItem, ResearchRequest
 from app.models.source import Source, SourcePage
+from app.synthesis import synthesize
 
 
 def _source(url: str, text: str, title: str = "Reference") -> Source:
@@ -63,6 +66,176 @@ def test_extraction_receives_separate_facet_hints_and_rejects_unknown_passages()
     report = evaluate_evidence(ResearchRequest(question=question), sources, Selector(""), facets=facets)
     assert [item.claim for item in report.assessments] == [source.extracted_text for source in sources]
     assert all(item.status is EvidenceStatus.VERIFIED for item in report.assessments)
+
+
+def test_empty_model_selection_recovers_complete_source_declared_pdf_list():
+    question = ("What five essential characteristics of cloud computing does NIST define? "
+                "Give exact definitions and the physical page from https://example.org/cloud.pdf")
+    page_text = (
+        "This cloud model is composed of five essential characteristics, three service models, and four deployment models.\n"
+        "Essential Characteristics:\n"
+        "On-demand self-service. A consumer can automatically provision computing capabilities without provider interaction.\n"
+        "Broad network access. Capabilities are available over the network using standard client mechanisms.\n"
+        "Resource pooling. Provider resources serve multiple consumers using a multi-tenant model.\n"
+        "Rapid elasticity. Capabilities can be provisioned and released to scale with demand.\n"
+        "Measured service. Cloud systems meter and optimize resource use and report consumption.\n"
+    )
+    source = Source(url="https://example.org/cloud.pdf", title="Cloud computing definition", source_id="cloud",
+                    content_type="application/pdf", extracted_text=page_text,
+                    pages=[SourcePage(page_number=6, text=page_text)])
+    facets = material_facets(question, [])
+
+    class EmptyListSelector(EvidenceModel):
+        def generate(self, request: ModelRequest) -> ModelResponse:
+            payload = json.loads(request.messages[-1].content)
+            entries = [passage for item in payload["sources"] for passage in item["passages"]
+                       if any(label in passage["text"] for label in ("On-demand self-service", "Broad network access",
+                                                                       "Resource pooling", "Rapid elasticity",
+                                                                       "Measured service"))]
+            assert len(entries) == 5
+            assert all(set(facet.id for facet in facets) <= set(item["facet_ids"]) for item in entries)
+            return super().generate(request)
+
+    trace = []
+    request = ResearchRequest(question=question)
+    result = evaluate_evidence(request, [source],
+                               EmptyListSelector('{"findings":[]}'), facets=facets, trace=trace)
+
+    assert len(result.assessments) == 5
+    assert all(item.status is EvidenceStatus.VERIFIED and item.direct_support for item in result.assessments)
+    assert result.provider_error_code is None
+    assert result.unresolved == []
+    assert trace[0].error_code == "empty_list_selection"
+    assert len(trace[0].selected_ids) == 5
+
+    packet = build_evidence_packet(result, [source], request.question, facets=facets)
+    facet_claims = [(facet.label, frozenset(
+        claim.id for claim in packet.claims if any(
+            (not facet.requires_page or passage.locator)
+            and passage_relevant(facet, passage.excerpt, source) for passage in claim.passages
+        )
+    )) for facet in facets]
+    outcome = synthesize(request, packet, EmptyListSelector('{"findings":[]}'),
+                         can_call_model=lambda: False, facet_claims=facet_claims)
+    assert len(outcome.record.citations) == 5
+    assert all(citation.locator == "page 6" for citation in outcome.record.citations)
+    assert [item.status for item in assess_coverage(
+        facets, result, outcome.record, [source],
+    )] == ["supported", "supported"]
+    assert all(label in outcome.answer for label in (
+        "On-demand self-service", "Broad network access", "Resource pooling",
+        "Rapid elasticity", "Measured service",
+    ))
+
+    class PartialListSelector(EvidenceModel):
+        def generate(self, model_request: ModelRequest) -> ModelResponse:
+            payload = json.loads(model_request.messages[-1].content)
+            items = [passage for source_payload in payload["sources"] for passage in source_payload["passages"]]
+            selected = [item["id"] for item in items if any(label in item["text"] for label in (
+                "On-demand self-service", "Broad network access", "Essential Characteristics",
+            ))]
+            self.text = json.dumps({"findings": [{"passage_ids": [item_id]} for item_id in selected]})
+            return super().generate(model_request)
+
+    partial_trace = []
+    partial = evaluate_evidence(request, [source], PartialListSelector("{}"), facets=facets, trace=partial_trace)
+    assert len(partial.assessments) == 5
+    assert all(item.direct_support and item.status is EvidenceStatus.VERIFIED for item in partial.assessments)
+    assert partial.provider_error_code is None and partial.unresolved == []
+    assert partial_trace[0].error_code == "incomplete_list_selection"
+
+
+def test_packet_keeps_long_exact_definitions_in_a_declared_pdf_list():
+    from app.models.findings import Finding
+
+    question = ("What five essential characteristics of cloud computing does NIST define? "
+                "Give the physical page from https://example.org/cloud.pdf")
+    long_definition = (
+        "Resource pooling. The provider's computing resources are pooled to serve multiple consumers "
+        "using a multi-tenant model, with different physical and virtual resources dynamically assigned "
+        "and reassigned according to consumer demand. There is a sense of location independence in that "
+        "the customer generally has no control or knowledge over the exact location of the provided "
+        "resources but may be able to specify location at a higher level of abstraction, such as country, "
+        "state, or datacenter. Examples include storage, processing, memory, and network bandwidth."
+    )
+    page_text = (
+        "This cloud model is composed of five essential characteristics.\n"
+        "Essential Characteristics:\n"
+        "On-demand self-service. A consumer can provision computing resources automatically without interaction.\n"
+        "Broad network access. Capabilities are available over the network using standard mechanisms.\n"
+        f"{long_definition}\n"
+        "Rapid elasticity. Capabilities can be provisioned and released to scale with demand.\n"
+        "Measured service. Cloud systems meter resource use and report consumption."
+    )
+    source = Source(url="https://example.org/cloud.pdf", title="NIST definition", source_id="cloud",
+                    content_type="application/pdf", extracted_text=page_text,
+                    pages=[SourcePage(page_number=6, text=page_text)])
+    facets = material_facets(question, [])
+    entries = [entry for _, entry in declared_list_entries(facets[0], source)]
+    assert len(entries) == 5 and len(long_definition) > 360
+    findings = [Finding(text=entry, excerpt=entry, sources=[{"url": source.url, "source_id": source.source_id}])
+                for entry in entries]
+    evidence = assess_findings(findings, [source], request=ResearchRequest(question=question), facets=facets)
+
+    packet = build_evidence_packet(evidence, [source], question, facets=facets)
+
+    assert len(packet.claims) == 5
+    assert any(long_definition in claim.text for claim in packet.claims)
+    from app.coverage import passage_relevant
+    facet_claims = [(facet.label, frozenset(claim.id for claim in packet.claims if any(
+        (not facet.requires_page or passage.locator)
+        and passage_relevant(facet, passage.excerpt, source) for passage in claim.passages
+    ))) for facet in facets]
+    outcome = synthesize(ResearchRequest(question=question), packet, EvidenceModel(""),
+                         can_call_model=lambda: False, facet_claims=facet_claims)
+    assert len(outcome.record.citations) == 5
+    assert all(citation.locator == "page 6" for citation in outcome.record.citations)
+    assert [item.status for item in assess_coverage(facets, evidence, outcome.record, [source])] == [
+        "supported", "supported",
+    ]
+
+
+def test_valid_but_incomplete_selection_recovers_exact_omitted_facet_candidate():
+    question = ("How do asyncio.create_task and asyncio.to_thread propagate context variables, "
+                "and what happens when code inside each changes a context variable?")
+    task_passage = (
+        "An optional keyword-only context argument allows specifying a custom contextvars.Context "
+        "for the coro to run in. If no context is provided, the Task copies the current context "
+        "and later runs its coroutine in the copied context."
+    )
+    thread_passage = (
+        "The current status quo is that the context of the current task is copied to the worker "
+        "thread (asyncio.to_thread()) but any changes made to those variables are not propagated back."
+    )
+    sources = [
+        Source(url="https://docs.python.org/3/library/asyncio-task.html", title="Coroutines and tasks",
+               source_id="python-task", extracted_text=task_passage),
+        Source(url="https://discuss.python.org/t/contextvars/1", title="Python Async-SIG discussion",
+               source_id="python-discussion", extracted_text=thread_passage),
+    ]
+    facets = material_facets(question, [])
+
+    class OmittingSelector(EvidenceModel):
+        def generate(self, request: ModelRequest) -> ModelResponse:
+            payload = json.loads(request.messages[-1].content)
+            selected = next(passage for source in payload["sources"] for passage in source["passages"]
+                            if "Task copies the current context" in passage["text"])
+            self.text = json.dumps({"findings": [{"passage_ids": [selected["id"]]}]})
+            return super().generate(request)
+
+    trace = []
+    research_request = ResearchRequest(question=question)
+    evidence = evaluate_evidence(research_request, sources, OmittingSelector(""), facets=facets, trace=trace)
+
+    assert any(item.excerpts == [thread_passage] and item.direct_support
+               and item.status is EvidenceStatus.VERIFIED for item in evidence.assessments)
+    assert trace[0].error_code == "incomplete_facet_selection"
+    assert "p2" in trace[0].selected_ids
+
+    packet = build_evidence_packet(evidence, sources, question, facets=facets)
+    outcome = synthesize(research_request, packet, EvidenceModel(""), can_call_model=lambda: False)
+    coverage = assess_coverage(facets, evidence, outcome.record, sources)
+    assert [item.status for item in coverage] == ["supported", "supported", "unanswered", "supported"]
 
 
 def test_causal_follow_up_offers_official_context_passage_without_promoting_topical_set():

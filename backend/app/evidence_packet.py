@@ -3,7 +3,7 @@
 from collections.abc import Iterator, Sequence
 from itertools import zip_longest
 
-from app.coverage import passage_relevant
+from app.coverage import declared_list_entries, passage_relevant
 from app.evidence import _is_instruction_like, _tokens
 from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus, QuestionFacet
 from app.models.source import Source
@@ -60,12 +60,18 @@ def build_evidence_packet(
     seen_claims: set[str] = set()
     for assessment in ranked:
         text = " ".join(assessment.claim.split())
-        if not text or len(text) > _MAX_CLAIM_CHARS or text.casefold() in seen_claims:
+        if not text or text.casefold() in seen_claims:
             continue
         passages = []
         seen_sources = set()
         for source, excerpt, locator in verified_passages(assessment, sources):
             if len(excerpt) > _MAX_EXCERPT_CHARS or not source.source_id or source.source_id in seen_sources:
+                continue
+            declared_list_entry = any(
+                facet.item_count and any(entry == excerpt for _, entry in declared_list_entries(facet, source))
+                for facet in facets
+            )
+            if len(text) > (_MAX_EXCERPT_CHARS if declared_list_entry else _MAX_CLAIM_CHARS):
                 continue
             passages.append(EvidencePassage(
                 source_id=source.source_id, title=source.title, url=source.url, excerpt=excerpt, locator=locator,

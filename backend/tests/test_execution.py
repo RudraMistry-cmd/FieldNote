@@ -10,7 +10,7 @@ from app.execution import (ConfiguredResearchRunner, DeadlineModel, ResearchBudg
 from app.llm import ModelProviderError, ModelRequest, ModelResponse
 from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus, QuestionFacet
 from app.models.research import ResearchRequest, ResearchStatus
-from app.models.research import ResearchDebug
+from app.models.research import ResearchDebug, WorkflowResearchScope
 from app.models.source import DiscoveredLink, Source
 from app.search.base import SearchProvider, SearchProviderError, SearchRequest
 from app.subjects import ResearchSubject
@@ -80,6 +80,52 @@ def test_malformed_simple_plan_recovers_with_one_guarded_search():
     assert searches.queries == [("What is flash memory", 3)]
     assert result.corpus.documents()
     assert any("Recovered an invalid model plan" in event[1] for event in events)
+
+
+def test_transient_planning_timeout_recovers_and_preserves_diagnostic(monkeypatch):
+    request = ResearchRequest(question="What is flash memory?")
+
+    class TimeoutModel:
+        def generate(self, _request):
+            raise ModelProviderError("timeout", "The model endpoint timed out.")
+
+    searches = Search({"What is flash memory": ["https://example.org/memory"]})
+    settings = Settings(_env_file=None, model_provider="ollama", model_name="test",
+                        research_max_follow_up_searches=0)
+    monkeypatch.setattr("app.execution.load_model_settings", lambda: settings)
+    monkeypatch.setattr("app.execution.get_configured_model_provider", lambda _: TimeoutModel())
+    monkeypatch.setattr("app.execution.get_configured_provider", lambda _: searches)
+    monkeypatch.setattr("app.execution.WebpageFetcher.fetch", lambda _self, url, **kwargs: Source(
+        url=url, title="Memory", extracted_text="Flash memory retains data without power.",
+    ))
+
+    result = ConfiguredResearchRunner().run(request)
+
+    assert searches.queries == [("What is flash memory", 3)]
+    assert result.sources
+    assert result.diagnostic.code == "provider_timeout"
+    assert result.diagnostic.stage == "planning"
+    assert "planner was unavailable" in result.error
+    assert result.status is ResearchStatus.PARTIAL
+
+
+def test_transient_planning_failure_does_not_recover_workflows_or_auth_errors():
+    workflow = WorkflowResearchScope(workflow_id=uuid4(), task_id=uuid4(), role="researcher",
+                                     objective="Research flash memory", scope="Technical background",
+                                     budget_units=1)
+    for code, scoped_request in (("authentication", ResearchRequest(question="What is flash memory?")),
+                                 ("timeout", ResearchRequest(question="What is flash memory?", workflow=workflow))):
+
+        class FailingModel:
+            def generate(self, _request):
+                raise ModelProviderError(code, "Provider failure.")
+
+        try:
+            collect_research(scoped_request, FailingModel(), Search({}), lambda _url: None)
+        except ModelProviderError as error:
+            assert error.code == code
+        else:
+            raise AssertionError("Unsafe planner failures must remain explicit")
 
 
 def test_malformed_comparison_plan_keeps_both_subjects_and_dimensions():

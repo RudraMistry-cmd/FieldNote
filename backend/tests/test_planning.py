@@ -36,7 +36,7 @@ def test_planning_preserves_question_and_deduplicates_query_order():
     (request,) = model.requests
     assert [message.role for message in request.messages] == ["system", "user"]
     assert json.loads(request.messages[1].content) == {"question": source.question}
-    assert request.max_output_tokens == 1600
+    assert request.max_output_tokens == 1000
     assert request.response_format == "json_object"
 
 

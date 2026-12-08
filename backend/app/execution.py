@@ -97,6 +97,7 @@ class ResearchCollection:
     retrieval_failures: int
     search_debug: tuple[SearchDebug, ...]
     fetch_debug: tuple[FetchDebug, ...]
+    planning_error_code: str | None = None
     budget_exhausted: bool = False
     retry_attempts: int = 0
     follow_up_searches: int = 0
@@ -126,6 +127,7 @@ def collect_research(
     deadline = budget.deadline if budget.deadline is not None else started + budget.timeout_seconds
     if progress and request.subject:
         progress("context", f"Resolved subject: {request.subject.label}.", request.question, None)
+    planning_error_code = None
     try:
         plan = plan_research(request, model)
     except ResearchPlanningError as error:
@@ -134,6 +136,15 @@ def collect_research(
             raise
         if progress:
             progress("planning", "Recovered an invalid model plan with one bounded search phrase.", None, None)
+    except ModelProviderError as error:
+        if error.code not in {"timeout", "network", "server", "rate_limited"}:
+            raise
+        plan = recover_simple_plan(request, None)
+        if plan is None:
+            raise
+        planning_error_code = error.code
+        if progress:
+            progress("planning", "The model planner was unavailable; using one bounded search phrase from your question.", None, None)
     facets = material_facets(request.question, [task.question for task in plan.tasks])
     if progress:
         progress("planning", f"Research plan created: {plan.title}.", None, None)
@@ -329,7 +340,7 @@ def collect_research(
 
     return ResearchCollection(
         plan, corpus, tuple(all_queries), search_failures, invalid_results, retrieval_failures,
-        tuple(search_debug), tuple(fetch_debug), budget_exhausted, retry_attempts, len(follow_ups),
+        tuple(search_debug), tuple(fetch_debug), planning_error_code, budget_exhausted, retry_attempts, len(follow_ups),
     )
 
 
@@ -488,7 +499,9 @@ def follow_up_unanswered_facets(
                    follow_up_searches=collection.follow_up_searches + 1)
 
 
-def _debug_response(response) -> ModelResponseDebug:
+def _debug_response(response) -> ModelResponseDebug | None:
+    if response is None:
+        return None
     return ModelResponseDebug(
         provider=response.provider,
         model=response.model,
@@ -626,8 +639,11 @@ class ConfiguredResearchRunner:
                 evidence = _merge_evidence_passes(evidence, later)
         details = []
         diagnostic = None
+        if collection.planning_error_code:
+            details.append("The model planner was unavailable; research continued with a bounded search phrase from your question.")
+            diagnostic = ResearchDiagnostic(code=f"provider_{collection.planning_error_code}", stage="planning")
         if evidence.provider_error_code:
-            diagnostic = ResearchDiagnostic(code=f"provider_{evidence.provider_error_code}", stage="evaluating")
+            diagnostic = diagnostic or ResearchDiagnostic(code=f"provider_{evidence.provider_error_code}", stage="evaluating")
             details.append("The model could not finish evidence evaluation. Retrieved sources are retained.")
         if collection.search_failures:
             details.append(f"Search requests failed: {collection.search_failures}.")

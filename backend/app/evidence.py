@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationError
 
-from app.coverage import _api_identity_match, document_sections, passage_relevant, requested_numbered_items, terms
+from app.coverage import (_api_identity_match, declared_list_entries, document_sections, passage_relevant,
+                          requested_numbered_items, terms)
 from app.comparison import attributed_predicates
 from app.llm import ModelMessage, ModelProvider, ModelProviderError, ModelRequest
 from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus, QuestionFacet, SourceEvidence
@@ -117,6 +118,8 @@ def _source_assessments(request: ResearchRequest, sources: Sequence[Source]) -> 
 
 def _candidate_matches_facet(facet: QuestionFacet, passage: str, source: Source) -> bool:
     """Offer plausible passages to extraction without declaring them evidence."""
+    if facet.item_count:
+        return passage_relevant(facet, passage, source)
     if re.match(r"^\s*(?:\[[^\]]+\]\s*)?(?:refer(?: also)? to|techniques for)\b", passage, re.I):
         return False
     if passage_relevant(facet, passage, source):
@@ -194,13 +197,19 @@ def _candidate_passages(question: str, sources: Sequence[Source],
                     segments.append(statement.group().strip())
         if any(facet.item_count for facet in facets):
             segments.extend(re.findall(r"(?m)^\s*\d+[.)]\s+\S[^\n]+", text))
+            segments.extend(entry for facet in facets if facet.item_count
+                            for _, entry in declared_list_entries(facet, source))
         if quantity and "\n" in text:
             # Spec tables often put a value on its own line.
             segments.extend(line for line in text.splitlines()
                             if sum(1 for _ in _PASSAGE_BREAK.finditer(line)) == 1)
+        declared_entries = {entry for facet in facets if facet.item_count
+                            for _, entry in declared_list_entries(facet, source)}
         passages = dict.fromkeys(
             segment.strip() for segment in segments
-            if (12 if quantity else 30) <= len(segment.strip()) <= 420 and not _is_instruction_like(segment)
+            if ((12 if quantity else 30) <= len(segment.strip()) <= 420
+                or segment.strip() in declared_entries and len(segment.strip()) <= 900)
+            and not _is_instruction_like(segment)
             and (not quantity or quantity.search(segment))
             and (not subject or passage_matches_subject(segment, source_title=source.title,
                     source_url=str(source.url), source_text=source_text, subject=subject))
@@ -245,12 +254,13 @@ def _candidate_passages(question: str, sources: Sequence[Source],
                     len(item.text),
                 ))
                 distinct: list[_CandidateExcerpt] = []
+                passage_limit = min(max(3, facet.item_count or 0), 8)
                 for item in ranked:
                     if not any(item.text in kept.text or kept.text in item.text for kept in distinct):
                         distinct.append(item)
-                    if len(distinct) == 3:
+                    if len(distinct) == passage_limit:
                         break
-                if distinct and all(passage_relevant(facet, item.text, source) for item in distinct):
+                if distinct and not facet.item_count and all(passage_relevant(facet, item.text, source) for item in distinct):
                     novel = next((item for item in ranked if not passage_relevant(facet, item.text, source)
                                   and not any(item.text in kept.text or kept.text in item.text for kept in distinct)), None)
                     if novel is not None:
@@ -464,20 +474,47 @@ def _strict_passage_fallback(
     for facet in facets:
         if len(chosen) >= 6:
             break
-        match = next((item for item in ranked if facet.id in item[3] and item not in chosen), None)
-        if match is not None:
-            chosen.append(match)
+        matches = [item for item in ranked if facet.id in item[3] and item not in chosen]
+        if facet.item_count:
+            labels = {label.casefold() for _, entry, source, _ in chosen
+                      for label, candidate in declared_list_entries(facet, source) if candidate == entry}
+            for item in matches:
+                item_labels = {label.casefold() for label, candidate in declared_list_entries(facet, item[2])
+                               if candidate == item[1].text}
+                if item_labels and labels.isdisjoint(item_labels):
+                    chosen.append(item)
+                    labels.update(item_labels)
+                if len(labels) >= facet.item_count or len(chosen) >= 6:
+                    break
+        elif matches:
+            chosen.append(matches[0])
     if len(chosen) < 6:
         chosen.extend(item for item in ranked if item not in chosen)
     chosen = chosen[:6]
-    findings = [Finding(text=passage.text, excerpt=passage.text,
+    def bounded_claim(text: str) -> str:
+        if error_code not in {"empty_list_selection", "incomplete_list_selection"} or len(text) <= 360:
+            return text
+        segments = [match.group().strip() for match in _PASSAGE_BREAK.finditer(text)]
+        return " ".join(segments[:2]) if len(segments) > 1 else text[:360]
+
+    findings = [Finding(text=bounded_claim(passage.text), excerpt=passage.text,
                         sources=[SourceReference(url=source.url, source_id=source.source_id)])
                 for _, passage, source, _ in chosen]
     selected = [key for key, _, _, _ in chosen]
     report = assess_findings(findings, sources, request=request, facets=facets)
     report.source_assessments = source_assessments
-    report.provider_error_code = error_code
-    report.unresolved.append("Evidence selection provider failed; only exact, strictly matched source passages were retained for a partial answer.")
+    list_recovery = error_code in {"empty_list_selection", "incomplete_list_selection"}
+    report.provider_error_code = None if list_recovery else error_code
+    if list_recovery:
+        if selection is not None:
+            selection.error_code = error_code
+        complete = all(len({label.casefold() for _, passage, source, valid in chosen if facet.id in valid
+                            for label, entry in declared_list_entries(facet, source) if entry == passage.text})
+                       >= facet.item_count for facet in facets if facet.item_count)
+        if not complete:
+            report.unresolved.append("The selector did not cover every requested source-declared item; some entries remain unverified.")
+    else:
+        report.unresolved.append("Evidence selection provider failed; only exact, strictly matched source passages were retained for a partial answer.")
     if selection is not None:
         selection.selected_ids.extend(selected)
         for index, key in enumerate(selected, 1):
@@ -487,6 +524,68 @@ def _strict_passage_fallback(
                 if len(selection.links) < 32:
                     selection.links.append(EvidenceTraceLink(from_id=key, to_id=f"a{selection.pass_index}-{index}"))
     return report
+
+
+def _supplement_omitted_facet_candidates(
+    report: EvidenceReport, passages: dict[str, _CandidateExcerpt], sources: Sequence[Source],
+    request: ResearchRequest, facets: Sequence[QuestionFacet],
+) -> tuple[EvidenceReport, list[tuple[str, EvidenceAssessment]]]:
+    """Add only exact, strictly facet-matched candidates omitted by valid model selection."""
+    if not facets or any(facet.item_count or facet.other_subject for facet in facets):
+        return report, []
+    source_by_id: dict[str, Source] = {}
+    source_counts = Counter(_source_key(source) for source in sources)
+    requested_urls = {url.rstrip(".,;!?)}") for url in _PUBLIC_URL.findall(request.question)}
+    for source in sources:
+        source_by_id.setdefault(_source_key(source), source)
+
+    def covered(facet: QuestionFacet, assessments: Sequence[EvidenceAssessment]) -> bool:
+        return any(
+            item.direct_support and item.status in {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED}
+            and any((source := source_by_id.get(reference.source_id)) is not None
+                    and source.url == reference.url
+                    and passage_relevant(facet, excerpt, source)
+                    for reference in item.sources for excerpt in item.excerpts)
+            for item in assessments
+        )
+
+    additions: list[tuple[str, EvidenceAssessment]] = []
+    existing = list(report.assessments)
+    for key, passage in passages.items():
+        missing = [facet for facet in facets if not covered(facet, [*existing, *(item for _, item in additions)])
+                   and facet.id in passage.facet_ids and passage_relevant(
+                       facet, passage.text, source_by_id.get(passage.source_id)
+                   )] if source_by_id.get(passage.source_id) else []
+        if not missing:
+            continue
+        source = source_by_id.get(passage.source_id)
+        if (source is None or source_counts[passage.source_id] != 1 or not source.extracted_text
+                or requested_urls and str(source.url) not in requested_urls
+                or passage.text not in source.extracted_text or _is_instruction_like(passage.text)
+                or not re.search(r"[.!?]\s*$", passage.text)
+                or request.subject and not passage_matches_subject(
+                    passage.text, source_title=source.title, source_url=str(source.url),
+                    source_text=source.extracted_text, subject=request.subject)):
+            continue
+        if any(facet.subject and facet.other_subject for facet in missing) and not _attributable_comparison_passage(
+            facets, passage.text, source,
+        ):
+            continue
+        finding = Finding(
+            text=passage.text, excerpt=passage.text,
+            sources=[SourceReference(url=source.url, source_id=source.source_id)],
+        )
+        assessment = assess_findings(finding, [source], request=request, facets=facets).assessments[0]
+        if (not assessment.direct_support
+                or assessment.status not in {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED}
+                or not any(covered(facet, [assessment]) for facet in missing)):
+            continue
+        additions.append((key, assessment))
+
+    if not additions:
+        return report, []
+    report.assessments.extend(item for _, item in additions)
+    return report, additions
 
 
 def evaluate_evidence(
@@ -543,6 +642,9 @@ def evaluate_evidence(
             truncated = True
             raise ValueError("The evidence evaluation was truncated.")
         payload = _CandidatePayload.model_validate_json(strip_json_fence(response.text.strip()))
+        if not payload.findings and any(facet.item_count for facet in facets):
+            return _strict_passage_fallback(passages, sources, request, facets, source_assessments,
+                                            "empty_list_selection", selection)
         candidates: list[Finding] = []
         finding_passages: dict[int, str] = {}
         source_map = {_source_key(source): source for source in sources}
@@ -605,6 +707,27 @@ def evaluate_evidence(
             if not any(item.excerpt == requirement.excerpt for item in candidates):
                 candidates.insert(0, requirement)
         report = assess_findings(candidates, sources, request=request, facets=facets)
+        for facet in (item for item in facets if item.item_count):
+            declared = {label.casefold(): (source, entry)
+                        for source in sources for label, entry in declared_list_entries(facet, source)}
+            if len(declared) != facet.item_count:
+                continue
+            verified_items = {label for label, (source, entry) in declared.items()
+                              if any(assessment.direct_support
+                                     and assessment.status in {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED}
+                                     and entry in assessment.excerpts
+                                     and any(reference.source_id == source.source_id
+                                             and reference.url == source.url
+                                             for reference in assessment.sources)
+                                     for assessment in report.assessments)}
+            if len(verified_items) < facet.item_count:
+                if selection is not None:
+                    selection.selected_ids.clear()
+                    selection.links.clear()
+                    selection.link_count = 0
+                return _strict_passage_fallback(passages, sources, request, facets, source_assessments,
+                                                "incomplete_list_selection", selection)
+        report, supplemental = _supplement_omitted_facet_candidates(report, passages, sources, request, facets)
         if selection is not None:
             for index, (finding, assessment) in enumerate(zip(candidates, report.assessments), 1):
                 passage_id = finding_passages.get(id(finding))
@@ -617,6 +740,14 @@ def evaluate_evidence(
                                 for reference in assessment.sources)
                         and passages[passage_id].text in assessment.excerpts):
                     selection.link_count += 1
+                    if len(selection.links) < 32:
+                        selection.links.append(EvidenceTraceLink(
+                            from_id=passage_id, to_id=f"a{selection.pass_index}-{index}"))
+            if supplemental:
+                selection.error_code = "incomplete_facet_selection"
+                selection.selected_ids.extend(key for key, _ in supplemental)
+                selection.link_count += len(supplemental)
+                for index, (passage_id, _) in enumerate(supplemental, start=len(report.assessments) - len(supplemental) + 1):
                     if len(selection.links) < 32:
                         selection.links.append(EvidenceTraceLink(
                             from_id=passage_id, to_id=f"a{selection.pass_index}-{index}"))

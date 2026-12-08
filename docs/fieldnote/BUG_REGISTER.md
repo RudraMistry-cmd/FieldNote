@@ -4,7 +4,7 @@ See the [baseline audit](FINAL_AUDIT_REPORT.md) and [remediation results](REMEDI
 
 | ID | Classification | Severity and impact | Status | Disposition |
 | --- | --- | --- | --- | --- |
-| FN-01 | Research quality | High. A valid citation may support only a small part of the answer. | Open. On `2e3cc47`, fresh technical and PDF jobs both returned partial with one material facet unanswered; the PDF checkpoint text was retained but not selected | Fix before release |
+| FN-01 | Research quality | High. A valid citation may support only a small part of the answer. | Open. Latest live NIST counted-list run supported all five definitions and page 6 with resolving citations; Python context-change facets remain unanswered and research can still be partial after provider/retrieval failures | Fix before release |
 | FN-02 | Search provider limitation | High. Ordinary keyword questions may yield no source under the keyless default. | Open, release-blocking | Fix before release |
 | FN-03 | Link-following quality | High. Low-value navigation can consume the fetch budget and obscure primary evidence. | Structural filtering and ranking added. Some low-value links remain in real traces | Fix before release |
 | FN-04 | Project isolation and analysis lookup | High. Project evidence could be opened without its project scope. | Resolved in `4e1c413` | Fix before release |
@@ -34,6 +34,8 @@ In the remediation, the technical run found a passage about `asyncio.to_thread` 
 The follow-up at `a005cb6` records each earlier loss separately. The latest cloud runs covered the two technical facets, four database facets and both PDF facets, including the physical page. The holdout comparison left both “Python list” facets unanswered despite retrieved passages about both subjects. It exposed asymmetric topic-qualifier matching during passage selection and an unselected supporting candidate during extraction. The actual citations and side-by-side failure traces are in [remediation verification](REMEDIATION_VERIFICATION.md). The saved Gemini model failed before retrieval with HTTP 503. The isolated run used another Gemini model. Local-first verification was deferred at the user's request.
 
 The [comparison attribution audit](COMPARISON_ACCEPTANCE.md) verified all four facets for the list and tuple holdout, including reversed subject order. The broader set still found malformed planning, missing relevant candidates, and selection omissions. The guarded revision excludes the unsupported table and conversion citations identified in those runs. FN-01 remains open.
+
+FN-01 update, 2026-12-08: A fresh isolated frontend NIST run (`e0fca83b-cda2-4c87-8c55-cab86cfd8f9c`) cited all five exact cloud-computing characteristics from the official PDF on physical page 6. This followed a packet fix that permits longer claim text only for exact source-declared entries in a requested counted list. Ollama's malformed synthesis selection triggered the deterministic evidence renderer; one page retrieval failure and the retained synthesis diagnostic correctly kept the job partial. The browser reported no console errors or failed API requests. This closes the NIST five-item coverage miss for this scenario only. FN-01 remains open because the live Python context-change facets remain unanswered and other retrieval/evidence scenarios are not fully accepted.
 
 ## FN-02 — keyless default lacks sufficient discovery
 

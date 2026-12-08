@@ -27,6 +27,10 @@ _SECTION = re.compile(r"\b(?:section|guideline|chapter)\s+(\d+(?:\.\d+)*)(?![\d.
 _VERSION = re.compile(r"\b(?:v(?:ersion)?\.?\s*|release\s+)(\d+(?:\.\d+)*)(?![\d.])", re.I)
 _DOCUMENT_VERSION = re.compile(r"\b[A-Z][A-Z0-9-]{1,20}\s+(\d+\.\d+(?:\.\d+)*)\b")
 _NUMBERED_VERSION = re.compile(r"\b\d+\.\d+(?:\.\d+)*\b")
+_LIST_NOUNS = r"(?:characteristics?|features?|factors?|steps?|elements?|principles?|properties|requirements?|components?|benefits?|stages?|types?|items?)"
+_LIST_ENTRY = re.compile(
+    r"(?m)^[ \t]*(?P<label>[A-Z][\w-]*(?:[ \t]+[A-Za-z][\w-]*){0,4})[ \t]*\.[ \t]+(?=[A-Z])"
+)
 
 
 def terms(value: str) -> set[str]:
@@ -106,6 +110,40 @@ def requested_numbered_items(facet: QuestionFacet) -> tuple[str, ...]:
     return tuple(dict.fromkeys(re.findall(r"\d+\.\d+(?:\.\d+)*", match.group(1))))[:8]
 
 
+def declared_list_entries(facet: QuestionFacet, source: Source) -> tuple[tuple[str, str], ...]:
+    """Extract exact labeled entries only when a nearby source declares the requested list count."""
+    if not facet.item_count or not source.pages:
+        return ()
+    number = next((word for word, value in _NUMBERS.items() if value == facet.item_count), str(facet.item_count))
+    count = rf"(?:{number}|{facet.item_count})"
+    topic_terms = _concepts(facet.criterion)
+    for page in source.pages:
+        for intro in re.finditer(rf"\b{count}\s+(?:[\w-]+\s+){{0,4}}{_LIST_NOUNS}\b", page.text, re.I):
+            if len(topic_terms & _concepts(intro.group())) < 2:
+                continue
+            matches = list(_LIST_ENTRY.finditer(page.text, intro.end()))
+            entries: list[tuple[str, str]] = []
+            seen: set[str] = set()
+            for index, match in enumerate(matches):
+                label = " ".join(match.group("label").split())
+                key = label.casefold()
+                if key in seen:
+                    continue
+                next_heading = matches[index + 1].start() if index + 1 < len(matches) else len(page.text)
+                paragraph_end = re.search(r"\n[ \t]*\n", page.text[match.start():next_heading])
+                end = match.start() + paragraph_end.start() if paragraph_end else next_heading
+                excerpt = page.text[match.start():end].strip()
+                body_start = match.end()
+                body = page.text[body_start:end]
+                if len(terms(body)) < 5 or not re.search(r"[.!?](?:\s|$)", excerpt):
+                    continue
+                entries.append((label, excerpt))
+                seen.add(key)
+                if len(entries) == facet.item_count:
+                    return tuple(entries)
+    return ()
+
+
 def _comparison_dimensions(value: str) -> str:
     """Remove only a separate, explicit instruction about covering the comparison."""
     match = _TRAILING_SCOPE.fullmatch(value.strip())
@@ -125,6 +163,10 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
     original = re.split(r"\s+(?:use|cite|give the (?:section|physical page|page number|page locator))\b",
                         _URL.sub("", question).strip(), maxsplit=1,
                         flags=re.I)[0].strip(" .?")
+    original = re.sub(
+        r"\s+(?:give|provide)\s+(?:exact\s+)?definitions?\s+and\s+(?:the\s+)?(?:physical\s+)?page\s+from\s*$",
+        "", original, flags=re.I,
+    ).strip(" .?")
     comparison = _COMPARISON.fullmatch(original) if re.search(r"\b(compare|difference|versus|vs)\b", original, re.I) else None
     facets = []
     if comparison:
@@ -166,7 +208,13 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
         number = int(raw_count) if raw_count.isdigit() else _NUMBERS[raw_count]
         # Large unspecified lists remain explicitly unanswered without expanding the budget.
         if number > 1:
-            facets.append(QuestionFacet(label=f"All {number} requested items", criterion=original, item_count=number))
+            if facets:
+                facets[0].item_count = number
+                for facet in facets:
+                    if facet.requires_page:
+                        facet.item_count = number
+            else:
+                facets.append(QuestionFacet(label=original, criterion=original, item_count=number))
     for index, facet in enumerate(facets, 1):
         facet.id = f"facet-{index}"
         facet.section = section[1] if section else None
@@ -179,6 +227,16 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
 
 def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context: str = "") -> bool:
     if facet.requires_pdf and not source.pages:
+        return False
+    if facet.item_count:
+        list_entries = declared_list_entries(facet, source)
+        if any(excerpt == entry for _, entry in list_entries):
+            return True
+        if list_entries:
+            return False
+        numbered = re.match(r"^\s*(\d+)[.)]\s+\S", excerpt)
+        if numbered and 1 <= int(numbered.group(1)) <= facet.item_count:
+            return True
         return False
     requested_items = requested_numbered_items(facet)
     if (facet.section and not requested_items and re.search(r"\bguideline\b", facet.criterion, re.I)
@@ -269,8 +327,18 @@ def assess_coverage(facets: list[QuestionFacet], evidence: EvidenceReport, synth
         covered_items = {item for item in requested_items if any(
             re.search(rf"(?m)^[ \t]*{re.escape(item)}[ \t]+\S", citation.excerpt)
             for citation in citations)}
-        covered = bool(citations) and len(covered_items) == len(requested_items) and (not facet.item_count or (facet.item_count <= 100 and
-                          any(set(range(1, facet.item_count + 1)) <= items for items in numbered.values())))
+        if facet.item_count:
+            listed = {label.casefold() for citation in citations for source in by_url.values()
+                      if source.url == citation.url
+                      for label, entry in declared_list_entries(facet, source) if entry == citation.excerpt}
+            listed_count = len(listed) == facet.item_count
+            numbered_count = facet.item_count <= 100 and any(
+                set(range(1, facet.item_count + 1)) <= items for items in numbered.values()
+            )
+            count_covered = listed_count or numbered_count
+        else:
+            count_covered = True
+        covered = bool(citations) and len(covered_items) == len(requested_items) and count_covered
         status = "conflicting" if conflicting else "supported" if covered else "unanswered"
         results.append(facet.model_copy(update={"status": status, "citation_numbers": [item.number for item in citations]}))
     return results

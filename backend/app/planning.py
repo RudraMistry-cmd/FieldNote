@@ -17,10 +17,10 @@ Return one JSON object with exactly two keys: "title" and "tasks".
 The title should name the research topic neutrally, without punctuation at the end or claims about the answer.
 "tasks" is an array.
 Each array item has exactly two keys: "question" is one subquestion, and "queries" is an array of strings.
-Use 1 to 6 distinct subquestions and 1 to 3 search phrases per subquestion.
+Use 1 to 4 distinct subquestions and 1 to 2 search phrases per subquestion.
 Each query must be words about the user's subject for a search box. Never produce a URL or invent a source link.
-Use one task for a narrow question. Preserve scope, dates, named entities, and comparison criteria.
-Every task must help answer the original question. Cover each requested comparison criterion.
+Use one task for a narrow question. For a multi-part question, create one subquestion per material facet, up to four; group related facets when there are more. Preserve scope, dates, named entities, and comparison criteria.
+Every task must help answer the original question. Cover each requested comparison criterion, and do not add generic adjacent questions or duplicate the same subject from another angle.
 Leave out background on people, history, and other topics unless the question asks for it.
 Seek primary sources and evidence that could test competing explanations where relevant.
 Include document titles or file type terms when a document is needed.
@@ -67,7 +67,7 @@ class _PlanTasks(BaseModel):
 
 class ResearchPlan(_PlanTasks):
     question: str
-    model_response: ModelResponse
+    model_response: ModelResponse | None = None
     subject_guard_applied: bool = False
 
     @property
@@ -130,7 +130,7 @@ def plan_research(request: ResearchRequest, provider: ModelProvider) -> Research
                 prompt_data, ensure_ascii=False,
             )),
         ),
-        max_output_tokens=1600,
+        max_output_tokens=1000,
         response_format="json_object",
     ))
     if response.finish_reason == "length":
@@ -179,7 +179,7 @@ def plan_research(request: ResearchRequest, provider: ModelProvider) -> Research
 def recover_simple_plan(request: ResearchRequest, response: ModelResponse | None) -> ResearchPlan | None:
     """Derive bounded queries from the user's question when a model plan is malformed."""
     question = " ".join(_EMBEDDED_URL.sub("", request.question).split()).strip(" .?!")
-    if (response is None or request.workflow or len(question) > 220 or len(question.split()) < 2
+    if (request.workflow or len(question) > 220 or len(question.split()) < 2
             or request.question.count("?") > 1):
         return None
     if request.subject and not valid_subject_query(question, request.subject):

@@ -153,7 +153,7 @@ class EvidenceStageDebug(BaseModel):
     link_count: int = Field(default=0, ge=0)
     links: list["EvidenceTraceLink"] = Field(default_factory=list, max_length=32)
     rejected: list["EvidenceTraceRejection"] = Field(default_factory=list, max_length=32)
-    error_code: Literal["provider_failure", "malformed_response", "truncated_response", "synthesis_diagnostic", "legacy_schema"] | None = None
+    error_code: Literal["provider_failure", "malformed_response", "truncated_response", "synthesis_diagnostic", "legacy_schema", "empty_list_selection", "incomplete_list_selection", "incomplete_facet_selection"] | None = None
 
 
 class EvidenceTraceItem(BaseModel):
