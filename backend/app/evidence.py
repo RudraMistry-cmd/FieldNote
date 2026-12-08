@@ -764,9 +764,10 @@ def evaluate_evidence(
         if selection is not None:
             selection.error_code = ("provider_failure" if isinstance(error, ModelProviderError)
                                     else "truncated_response" if truncated else "malformed_response")
-        if isinstance(error, ModelProviderError) and facets:
+        if facets:
             return _strict_passage_fallback(passages, sources, request, facets, source_assessments,
-                                            error.code, selection)
+                                            (error.code if isinstance(error, ModelProviderError)
+                                             else "truncated_response" if truncated else "malformed_response"), selection)
         return EvidenceReport(
             source_assessments=source_assessments,
             unresolved=["Evidence evaluation could not verify a model-generated claim; source text is retained for review."],
