@@ -6,9 +6,10 @@ from fastapi.testclient import TestClient
 
 from app.api.routes.conversations import conversation_router
 from app.api.routes.monitors import monitor_router
+from app.models.conversations import SendMessage
 from app.models.monitors import MonitorInput
 from app.models.projects import ProjectCreate, ProjectMemoryCreate
-from app.models.research import ResearchStatus
+from app.models.research import ResearchResult, ResearchStatus
 from app.models.source import Source
 from app.services.conversations import ConversationService
 from app.services.monitors import MonitorService
@@ -70,6 +71,30 @@ def test_summary_revisions_budget_scope_and_disable(workspace):
     assert client.post(path + "/summaries/rebuild").json()["mode"] == "generated"
     assert client.delete(path).status_code == 204
     assert client.get(path + "/summaries").status_code == 404
+
+
+def test_next_turn_refreshes_stale_queued_lifecycle_before_assembling_memory(workspace):
+    store, conversations, _ = workspace
+
+    class CompletedRunner:
+        def run(self, request):
+            return ResearchResult(status=ResearchStatus.COMPLETED, task_name="SQLite basics",
+                                 answer="SQLite stores data in a local database file.")
+
+    jobs = ResearchJobService(store, runner=CompletedRunner())
+    conversation = conversations.create("New conversation")
+    first = conversations.send(conversation.id, SendMessage(text="What is SQLite?"))
+    first_job_id = first.messages[-1].research_run_id
+    queued_summary = conversations.summary_history(conversation.id)[0]
+    assert any(item.text == "Linked run is queued." for item in queued_summary.items)
+
+    assert jobs.run_job(first_job_id).status is ResearchStatus.COMPLETED
+    second = conversations.send(conversation.id, SendMessage(text="How does WAL change it?"))
+    second_job = jobs.get_job(second.messages[-1].research_run_id)
+
+    assert second_job.request.context.summary is not None
+    assert "Linked run is queued" not in second_job.request.context.summary.text
+    assert "Linked run is completed" not in second_job.request.context.summary.text
 
 
 def test_source_monitor_restart_baseline_change_pause_and_failure(workspace):

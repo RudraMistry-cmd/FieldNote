@@ -187,6 +187,10 @@ class ConversationService:
                 for row in reversed(prior):
                     subjects = resolve_subject(row["text"], UUID(row["id"]), subjects).active
             resolution = resolve_subject(message.text, UUID(user_id), subjects)
+            if message.use_memory:
+                current_summary = self.context_assembler.summary(connection, key)
+                if current_summary and current_summary.mode == "generated":
+                    self.context_assembler.rebuild(connection, key, automatic=True)
             context = self.context_assembler.assemble(connection, key, project_id, resolution.question, message.use_memory)
             request = ResearchRequest(
                 question=resolution.question,
