@@ -66,6 +66,9 @@ def _ambiguous_pronoun_paragraph(text: str, subject: str, other: str) -> bool:
     for match in re.finditer(rf"{_name(subject).pattern}\s+(?:and|&|or|versus|vs\.?)\s+([A-Z][\w-]+)", text, re.I):
         if not _name(subject).fullmatch(match.group(1)) and not _name(other).fullmatch(match.group(1)):
             return True
+    for match in re.finditer(rf"(?i:{_name(subject).pattern})\s*,\s*(?:and\s+)?([A-Z][\w-]+)", text):
+        if not _name(subject).fullmatch(match.group(1)) and not _name(other).fullmatch(match.group(1)):
+            return True
     return False
 
 

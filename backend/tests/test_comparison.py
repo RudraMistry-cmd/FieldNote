@@ -187,6 +187,7 @@ def test_retained_overhead_paragraphs_receive_distinct_strict_facet_ids():
 
 @pytest.mark.parametrize("ambiguous", [
     "PostgreSQL and MySQL are compared. It requires ongoing administration.",
+    "PostgreSQL, Oracle are compared. It requires ongoing administration.",
     "PostgreSQL and SQLite are compared. It requires ongoing administration.",
     "PostgreSQL uses MVCC. MySQL is also discussed. It requires ongoing administration.",
     "PostgreSQL uses MVCC. SQLite appears later in this paragraph. It requires ongoing administration.",

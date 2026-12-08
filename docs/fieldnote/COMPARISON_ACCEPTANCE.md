@@ -239,7 +239,7 @@ The retained MindStudio page contains an exact factual SQLite sentence stating t
 
 ### Offline pronoun attribution guard — 2026-12-08
 
-A deterministic regression found that “PostgreSQL and MySQL are compared. It requires ongoing administration.” could incorrectly assign the “It” sentence to PostgreSQL. Pronoun carryover now rejects a paragraph that names a rival or a third mixed-case entity, while technical acronyms such as “MVCC” do not count as entities. Tests cover ambiguous coordinated owners and preserve the single-owner “PostgreSQL uses MVCC. It requires...” case; final coverage remains unanswered for ambiguous citations. This is offline verification only. The latest live comparison above still determines live acceptance, and FN-16 remains open.
+A deterministic regression found that “PostgreSQL and MySQL are compared. It requires ongoing administration.” could incorrectly assign the “It” sentence to PostgreSQL. Pronoun carryover now rejects a paragraph that names a rival, a third mixed-case entity, or an explicit comma-separated co-subject such as “PostgreSQL, Oracle are compared,” while technical acronyms such as “MVCC” do not count as entities. Tests cover ambiguous coordinated owners and preserve the single-owner “PostgreSQL uses MVCC. It requires...” case; final coverage remains unanswered for ambiguous citations. This is offline verification only. The latest live comparison above still determines live acceptance, and FN-16 remains open.
 
 ### Latest isolated Google API comparison — 2026-12-08
 
