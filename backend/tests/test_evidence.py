@@ -42,6 +42,39 @@ def test_direct_excerpt_is_verified():
     assert report.source_assessments[0].relevance == "relevant"
 
 
+def test_unqualified_sqlite_concurrency_denial_is_not_promoted_into_answer_packet():
+    question = "Compare SQLite and PostgreSQL for concurrent write handling and operational overhead."
+    facets = material_facets(question, [])
+    excerpt = "SQLite does not support concurrent write transactions."
+    source = _source("https://example.org/sqlite", excerpt, "SQLite guide")
+    finding = Finding(
+        text=excerpt,
+        sources=[{"url": source.url, "source_id": source.source_id}],
+        excerpt=excerpt,
+    )
+
+    evidence = assess_findings(finding, [source], request=ResearchRequest(question=question), facets=facets)
+    packet = build_evidence_packet(evidence, [source], question, facets=facets)
+
+    assert evidence.assessments[0].direct_support is True
+    assert evidence.assessments[0].status is EvidenceStatus.WEAKLY_SUPPORTED
+    assert "single-writer" in evidence.assessments[0].rationale
+    assert not packet.claims
+
+    qualified = ("SQLite does not support concurrent write transactions; it serializes writes and "
+                 "only one active writer can commit at a time.")
+    qualified_source = _source("https://example.org/sqlite-qualified", qualified, "SQLite guide")
+    qualified_finding = Finding(
+        text=qualified,
+        sources=[{"url": qualified_source.url, "source_id": qualified_source.source_id}],
+        excerpt=qualified,
+    )
+    qualified_report = assess_findings(
+        qualified_finding, [qualified_source], request=ResearchRequest(question=question), facets=facets,
+    )
+    assert qualified_report.assessments[0].status is EvidenceStatus.VERIFIED
+
+
 def test_extraction_receives_separate_facet_hints_and_rejects_unknown_passages():
     question = "Compare Cedar and Birch for retry behavior."
     facets = material_facets(question, [])

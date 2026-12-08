@@ -340,6 +340,32 @@ def _conflicts(claim: str, other: str) -> bool:
     )
 
 
+def _ambiguous_sqlite_concurrency_claim(claim: str, excerpt: str, facets: Sequence[QuestionFacet]) -> bool:
+    """Reject a blanket SQLite write-concurrency denial without the single-writer qualifier."""
+    applies = any(
+        facet.subject and facet.subject.casefold() == "sqlite"
+        and {"concurrent", "write"} <= _tokens(facet.criterion)
+        for facet in facets
+    )
+    if not applies:
+        return False
+    denial = re.compile(
+        r"\b(?:does\s+not|doesn't|cannot|can't|never)\s+(?:support|allow|permit)\s+"
+        r"(?:multiple\s+)?concurrent\s+write(?:s|rs|\s+transactions?)\b",
+        re.I,
+    )
+    qualifier = re.compile(
+        r"\b(?:one|single|only\s+one)\s+(?:active\s+)?writers?\b"
+        r"|\bserializ\w*\s+(?:(?:all|the)\s+)?(?:writes?|writers?)\b"
+        r"|\b(?:writes?|writers?|transactions?)\s+(?:are\s+)?queued\s+sequentially\b"
+        r"|\bone\s+write\s+transaction\s+(?:can\s+)?(?:commit|run|write)\s+at\s+a\s+time\b",
+        re.I,
+    )
+    return bool(denial.search(claim) or denial.search(excerpt)) and not (
+        qualifier.search(claim) and qualifier.search(excerpt)
+    )
+
+
 def assess_findings(
     findings: Iterable[Finding] | Finding,
     sources: Sequence[Source],
@@ -363,8 +389,13 @@ def assess_findings(
         direct_sources = [source for source in supporting if excerpts and relevant_excerpt and source.extracted_text and finding.excerpt in source.extracted_text]
         direct = bool(direct_sources)
         independent = _independent_count(direct_sources) if direct else 0
-        status = EvidenceStatus.CORROBORATED if independent >= 2 and direct else (
+        ambiguous_sqlite_claim = direct and _ambiguous_sqlite_concurrency_claim(
+            finding.text, finding.excerpt or "", facets,
+        )
+        status = EvidenceStatus.WEAKLY_SUPPORTED if ambiguous_sqlite_claim else (
+            EvidenceStatus.CORROBORATED if independent >= 2 and direct else (
             EvidenceStatus.VERIFIED if direct else EvidenceStatus.WEAKLY_SUPPORTED if supporting else EvidenceStatus.UNKNOWN
+            )
         )
         assessments.append(EvidenceAssessment(
             claim=finding.text,
@@ -373,7 +404,8 @@ def assess_findings(
             excerpts=excerpts,
             direct_support=direct,
             independent_source_count=independent,
-            rationale=("The excerpt is present verbatim in the retrieved source."
+            rationale=("The unqualified SQLite concurrency denial may confuse serialized single-writer behavior with no concurrent-write handling."
+                       if ambiguous_sqlite_claim else "The excerpt is present verbatim in the retrieved source."
                        if direct else "A source was associated, but no exact supporting excerpt was verified."),
         ))
 

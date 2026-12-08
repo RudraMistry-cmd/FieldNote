@@ -109,7 +109,20 @@ def _matches_criterion(facet: QuestionFacet, text: str) -> bool:
         return ("context" in concepts
                 and bool(re.search(r"\bset\s*\(\s*\)|\b(?:sets?|changes?)\b", text, re.I))
                 and bool(re.search(r"\b(?:parent|caller|unaffected|cop(?:y|ies|ied)|back)\b", text, re.I)))
-    if criterion == {"concurrent", "write"}:
+    if criterion == {"concurrent", "write"} or (
+        facet.subject and facet.subject.casefold() == "sqlite" and {"concurrent", "write"} <= criterion
+    ):
+        if facet.subject and facet.subject.casefold() == "sqlite":
+            # SQLite's experimental BEGIN CONCURRENT mode is an exception,
+            # not a description of its default single-writer behavior. Do not
+            # let that isolated passage alone answer a general comparison.
+            return bool(re.search(
+                r"\b(?:one|only one)\s+(?:active\s+)?writers?\b|\bsingle[- ]writer\b"
+                r"|\bone\s+write\s+transaction\s+(?:can\s+)?(?:commit|run|write)\s+at\s+a\s+time\b"
+                r"|\bserializ\w*\s+(?:(?:all|the)\s+)?(?:concurrent\s+)?(?:writes?|writers?)\b"
+                r"|\b(?:writes?|writers?|transactions?)\s+(?:are\s+)?queued\s+sequentially\b",
+                text, re.I,
+            ))
         return bool(re.search(
             r"\b(?:one|single|only one|multiple|parallel|concurrent|simultaneous)[ -]+writers?\b"
             r"|\b(?:one|single)\s+write\s+(?:transaction|lock)\b"

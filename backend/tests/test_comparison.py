@@ -110,6 +110,17 @@ def test_concurrent_write_facets_match_common_precise_wording(subject, excerpt):
     assert not passage_relevant(other, excerpt, source)
 
 
+def test_experimental_sqlite_write_mode_does_not_describe_default_concurrency():
+    question = "Compare SQLite and PostgreSQL for concurrent write handling."
+    excerpt = ("SQLite has an experimental mode called BEGIN CONCURRENT that permits concurrent write "
+               "transactions when they do not modify the same pages.")
+    source = Source(url="https://example.org/sqlite", title="SQLite concurrency", source_id="sqlite",
+                    extracted_text=excerpt)
+    sqlite_facet = next(facet for facet in material_facets(question, []) if facet.subject == "SQLite")
+
+    assert not passage_relevant(sqlite_facet, excerpt, source)
+
+
 @pytest.mark.parametrize("text", [
     "Zero configuration; the database is a file. No users, ports, or daemons Alder",
     "Alder: compression, mode, and properties",
