@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.comparison import attributed_predicates
-from app.coverage import _concepts, _matches_criterion, document_sections
+from app.coverage import _concepts, _matches_criterion, document_sections, is_title_only_passage
 from app.evidence import _is_instruction_like, _tokens
 from app.llm import ModelMessage, ModelProvider, ModelProviderError, ModelRequest
 from app.models.evidence import EvidenceStatus, QuestionFacet
@@ -48,6 +48,8 @@ def _body_without_trailing_heading(excerpt: str) -> str:
 
 
 def _scope_ok(facet: QuestionFacet, excerpt: str, source: Source, support_text: str) -> bool:
+    if is_title_only_passage(excerpt, source):
+        return False
     if facet.requires_pdf and not source.pages:
         return False
     if facet.requires_page and not any(excerpt in page.text for page in source.pages):

@@ -39,6 +39,15 @@ def terms(value: str) -> set[str]:
             if word not in _STOP}
 
 
+def is_title_only_passage(excerpt: str, source: Source) -> bool:
+    """A page title repeated in extraction is metadata, not substantive evidence."""
+    def normalize(value: str) -> str:
+        return " ".join(re.findall(r"[a-z0-9]+", value.casefold()))
+
+    normalized_excerpt = normalize(excerpt)
+    return bool(normalized_excerpt and normalized_excerpt == normalize(source.title))
+
+
 def _concepts(value: str) -> set[str]:
     value = re.sub(r"\bcontextvars\b", "context variable", value, flags=re.I)
     value = re.sub(r"\bvariables\b", "variable", value, flags=re.I)
@@ -286,6 +295,8 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
 
 
 def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context: str = "") -> bool:
+    if is_title_only_passage(excerpt, source):
+        return False
     if _comparison_identity_conflict(facet, excerpt, source):
         return False
     if facet.requires_pdf and not source.pages:

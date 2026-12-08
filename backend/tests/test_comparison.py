@@ -225,6 +225,14 @@ def test_overhead_requires_explicit_mechanism_or_unambiguous_same_paragraph_owne
     assert not passage_relevant(postgres_facet, "PostgreSQL is client-server. SQLite has a file. It requires ongoing administration.", source)
 
 
+def test_page_title_repeated_as_extracted_text_is_not_direct_comparison_evidence():
+    title = "PostgreSQL MVCC Explained: How Concurrent Reads and Writes Work Without Locks"
+    facets = material_facets("Compare SQLite and PostgreSQL for concurrent writes.", [])
+    source = Source(url="https://example.org/postgres-mvcc", title=title,
+                    source_id="ref", extracted_text=title)
+    assert not passage_relevant(facets[1], title, source)
+
+
 def test_retained_overhead_paragraphs_receive_distinct_strict_facet_ids():
     question = "Compare SQLite and PostgreSQL for concurrent write handling and operational overhead. Address both databases for both criteria."
     facets = material_facets(question, [])

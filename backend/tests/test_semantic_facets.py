@@ -197,6 +197,15 @@ def test_provider_failure_fallback_retains_scope_and_exact_source_guards():
     heading_support = verify_packet_facets(facets, packet(heading_source, heading), [heading_source], Broken())[0]
     assert "facet-3" not in heading_support
 
+    title = "PostgreSQL MVCC Explained: How Concurrent Reads and Writes Work Without Locks"
+    title_source = Source(url="https://example.org/postgres-mvcc", title=title, source_id="title",
+                         extracted_text=title)
+    title_support = verify_packet_facets(
+        material_facets("Compare SQLite and PostgreSQL for concurrent writes.", [])[1:],
+        packet(title_source, title), [title_source], Broken(),
+    )[0]
+    assert title_support == {}
+
     version = material_facets("Compare Widget version 3.0 and Beech for compression.", [])
     old = Source(url="https://example.org/widget", title="Widget version 2.0", source_id="old",
                  extracted_text="Widget version 2.0 supports compression.")
