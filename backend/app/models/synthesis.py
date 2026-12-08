@@ -30,6 +30,7 @@ class PacketClaim(BaseModel):
     text: str
     status: EvidenceStatus
     passages: tuple[EvidencePassage, ...]
+    facet_ids: tuple[str, ...] = ()
 
 
 class EvidencePacket(BaseModel):

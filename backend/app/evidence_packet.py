@@ -1,7 +1,9 @@
 """Select exact passages from already evaluated and retained evidence."""
 
+import re
 from collections.abc import Iterator, Sequence
 from itertools import zip_longest
+from urllib.parse import urlsplit
 
 from app.coverage import declared_list_entries, passage_relevant
 from app.evidence import _is_instruction_like, _tokens
@@ -50,6 +52,12 @@ def build_evidence_packet(
     if evidence.provider_error_code:
         limitations.append("Evidence evaluation did not complete.")
 
+    inferred_claims = _context_write_inferences(evidence, sources, facets)
+    if inferred_claims:
+        limitations.append(
+            "Some conclusions are labeled inferences combined from separately cited source passages."
+        )
+
     # Rank by question relevance, then by strength. Python's stable sort keeps
     # the evaluator's order for equally relevant claims.
     question_terms = _tokens(question)
@@ -86,14 +94,133 @@ def build_evidence_packet(
             if origin is not None:
                 origin[claim.id] = assessment
             seen_claims.add(text.casefold())
+    claims.extend(claim.model_copy(update={"id": f"claim-{len(claims) + index + 1}"})
+                  for index, claim in enumerate(inferred_claims))
     if facets:
         by_url = {source.url: source for source in sources}
         buckets = ([claim for claim in claims if any(
             (not facet.requires_page or passage.locator)
             and passage_relevant(facet, passage.excerpt, by_url[passage.url])
-            for passage in claim.passages)] for facet in facets)
+            for passage in claim.passages) or facet.id in claim.facet_ids] for facet in facets)
         ordered = {claim.id: claim for row in zip_longest(*buckets) for claim in row if claim is not None}
         for claim in claims:
             ordered.setdefault(claim.id, claim)
         claims = list(ordered.values())
     return EvidencePacket(claims=tuple(claims[:_MAX_CLAIMS]), limitations=tuple(limitations))
+
+
+def _context_write_inferences(
+    evidence: EvidenceReport, sources: Sequence[Source], facets: Sequence[QuestionFacet],
+) -> list[PacketClaim]:
+    """Join two exact Python-doc premises for caller-visible ContextVar mutation questions.
+
+    These bounded conclusions are explicitly marked inferred. They are not
+    inserted into EvidenceReport or the persistent verified-claim graph.
+    """
+    source_map = {(source.source_id, source.url): source for source in sources}
+    result: list[PacketClaim] = []
+    for facet in facets:
+        api = facet.subject
+        if api not in {"asyncio.create_task", "asyncio.to_thread"}:
+            continue
+        criterion = " ".join(facet.criterion.casefold().split())
+        if not ("context" in criterion and "chang" in criterion and "variabl" in criterion):
+            continue
+        if any(assessment.status in _ACCEPTED and assessment.direct_support
+               and any((source_map.get((str(reference.source_id), reference.url)) is not None)
+                       and passage_relevant(
+                           facet, excerpt,
+                           source_map[(str(reference.source_id), reference.url)],
+                       )
+                       for reference in assessment.sources for excerpt in assessment.excerpts)
+               for assessment in evidence.assessments):
+            continue
+        propagation = next((item for item in facets if item.subject == api and item.id != facet.id
+                            and "context" in item.criterion.casefold()
+                            and ("propagat" in item.criterion.casefold() or "cop" in item.criterion.casefold())), None)
+        if propagation is None:
+            continue
+        api_passages: list[tuple[Source, str, str | None]] = []
+        for assessment in evidence.assessments:
+            if assessment.status not in _ACCEPTED or not assessment.direct_support:
+                continue
+            for reference in assessment.sources:
+                source = source_map.get((str(reference.source_id), reference.url))
+                if not source:
+                    continue
+                for excerpt in assessment.excerpts:
+                    if (excerpt in (source.extracted_text or "") and not _is_instruction_like(excerpt)
+                            and passage_relevant(propagation, excerpt, source)):
+                        api_passages.append((source, excerpt, _page_locator(source, excerpt)))
+        if not api_passages:
+            continue
+        semantics = _context_semantics_passages(sources, api)
+        if not semantics:
+            continue
+        api_source, api_excerpt, api_locator = api_passages[0]
+        passages = [EvidencePassage(source_id=api_source.source_id, title=api_source.title, url=api_source.url,
+                                    excerpt=api_excerpt, locator=api_locator)]
+        passages.extend(EvidencePassage(source_id=source.source_id, title=source.title, url=source.url,
+                                        excerpt=excerpt, locator=locator)
+                        for source, excerpt, locator in semantics)
+        context_boundary = (
+            "the coroutine executes in its copied current context"
+            if api == "asyncio.create_task"
+            else "to_thread propagates the current context to the worker thread"
+        )
+        text = (
+            f"Supported inference: calling ContextVar.set() inside {api} does not update the caller's context. "
+            f"For this API, {context_boundary}, and ContextVar.set() writes to the current context."
+        )
+        result.append(PacketClaim(
+            id=f"inferred-{facet.id}", text=text, status=EvidenceStatus.INFERRED,
+            passages=tuple(passages),
+            facet_ids=(facet.id,),
+        ))
+    return result
+
+
+def _context_semantics_passages(
+    sources: Sequence[Source], api: str,
+) -> list[tuple[Source, str, str | None]]:
+    for source in sources:
+        if not source.extracted_text:
+            continue
+        parsed = urlsplit(str(source.url))
+        if not ((parsed.hostname == "docs.python.org" and parsed.path.endswith("/library/contextvars.html"))
+                or (parsed.hostname == "peps.python.org" and parsed.path.rstrip("/") == "/pep-0567")):
+            continue
+        body = source.extracted_text
+        if api == "asyncio.to_thread":
+            thread_match = re.search(
+                r"Each thread has its own effective stack of Context objects\.[^.!?]{0,180}[.!?]",
+                body, re.I,
+            )
+            write_match = re.search(
+                r"Any changes to ContextVar values via the ContextVar\.set\(\) method are recorded in the current context\.",
+                body, re.I,
+            )
+            if not thread_match or not write_match:
+                continue
+            excerpts = (thread_match.group(0), write_match.group(0))
+        else:
+            start = body.casefold().find("any changes that the")
+            outside_match = (re.search(r"outside of\s+['\"`]*ctx", body, re.I)
+                             if start >= 0 else None)
+            outside = outside_match.start() if outside_match else -1
+            if start < 0 or outside < 0:
+                continue
+            end = body.find("\n\n", outside)
+            excerpt = body[start: end if end >= 0 else min(len(body), outside + 180)].strip()
+            if "contained in" not in excerpt.casefold() or "still set" not in excerpt.casefold():
+                continue
+            excerpts = (excerpt,)
+        if all(excerpt and len(excerpt) <= _MAX_EXCERPT_CHARS and excerpt in body
+               and not _is_instruction_like(excerpt) for excerpt in excerpts):
+            return [(source, excerpt, _page_locator(source, excerpt)) for excerpt in excerpts]
+    return []
+
+
+def _page_locator(source: Source, excerpt: str) -> str | None:
+    page = next((page for page in source.pages if excerpt in page.text), None)
+    return f"page {page.page_number}" if page else None

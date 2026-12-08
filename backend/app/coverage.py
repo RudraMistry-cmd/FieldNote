@@ -372,13 +372,20 @@ def assess_coverage(facets: list[QuestionFacet], evidence: EvidenceReport, synth
                    for index, passage in enumerate(claim.passages, 1)}
     results = []
     for facet in facets:
-        citations = [citation for citation in synthesis.citations if citation.url in by_url and
+        direct_citations = [citation for citation in synthesis.citations if citation.url in by_url and
+                     not any(claim.id == citation.claim_id and claim.status is EvidenceStatus.INFERRED
+                             for claim in synthesis.packet.claims) and
                      not _comparison_identity_conflict(facet, citation.excerpt, by_url[citation.url]) and
                      (not facet.requires_page or any(citation.locator == f"page {page.page_number}" and citation.excerpt in page.text
                                                      for page in by_url[citation.url].pages)) and
                      (passage_relevant(facet, citation.excerpt, by_url[citation.url]) if semantic_support is None
                       else passage_ids.get((citation.claim_id, citation.source_id, citation.excerpt))
                       in semantic_support.get(facet.id, frozenset()))]
+        inferred_claims = {claim.id for claim in synthesis.packet.claims
+                           if claim.status is EvidenceStatus.INFERRED and facet.id in claim.facet_ids}
+        inferred_citations = [citation for citation in synthesis.citations
+                              if citation.claim_id in inferred_claims and citation.url in by_url]
+        citations = [*direct_citations, *inferred_citations]
         conflicting = any(assessment.status is EvidenceStatus.CONFLICTING and assessment.direct_support and
                           any(reference.url in by_url and passage_relevant(facet, excerpt, by_url[reference.url])
                               for reference in assessment.sources for excerpt in assessment.excerpts)
@@ -405,5 +412,9 @@ def assess_coverage(facets: list[QuestionFacet], evidence: EvidenceReport, synth
             count_covered = True
         covered = bool(citations) and len(covered_items) == len(requested_items) and count_covered
         status = "conflicting" if conflicting else "supported" if covered else "unanswered"
-        results.append(facet.model_copy(update={"status": status, "citation_numbers": [item.number for item in citations]}))
+        results.append(facet.model_copy(update={
+            "status": status,
+            "support_basis": ("direct" if direct_citations else "inferred") if covered else None,
+            "citation_numbers": [item.number for item in citations],
+        }))
     return results

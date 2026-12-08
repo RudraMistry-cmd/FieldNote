@@ -739,7 +739,8 @@ class ConfiguredResearchRunner:
         facet_claims = [(facet.label, frozenset(
             passage_id.rsplit(":", 1)[0] for passage_id in semantic_support.get(facet.id, frozenset())
         ) if compare_facets else frozenset(
-            claim.id for claim in packet.claims if any((not facet.requires_page or passage.locator)
+            claim.id for claim in packet.claims if facet.id in claim.facet_ids or any(
+                (not facet.requires_page or passage.locator)
                 and passage_relevant(facet, passage.excerpt, by_url[passage.url]) for passage in claim.passages)
         )) for facet in facets]
         if progress and packet.claims:

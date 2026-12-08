@@ -11,6 +11,7 @@ class EvidenceStatus(str, Enum):
 
     VERIFIED = "verified"
     CORROBORATED = "corroborated"
+    INFERRED = "inferred"
     WEAKLY_SUPPORTED = "weakly_supported"
     CONFLICTING = "conflicting"
     UNKNOWN = "unknown"
@@ -65,4 +66,5 @@ class QuestionFacet(BaseModel):
     requires_pdf: bool = False
     requires_page: bool = False
     status: Literal["supported", "conflicting", "unanswered"] = "unanswered"
+    support_basis: Literal["direct", "inferred"] | None = None
     citation_numbers: list[int] = Field(default_factory=list)
