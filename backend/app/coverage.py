@@ -27,6 +27,10 @@ _SECTION = re.compile(r"\b(?:section|guideline|chapter)\s+(\d+(?:\.\d+)*)(?![\d.
 _VERSION = re.compile(r"\b(?:v(?:ersion)?\.?\s*|release\s+)(\d+(?:\.\d+)*)(?![\d.])", re.I)
 _DOCUMENT_VERSION = re.compile(r"\b[A-Z][A-Z0-9-]{1,20}\s+(\d+\.\d+(?:\.\d+)*)\b")
 _NUMBERED_VERSION = re.compile(r"\b\d+\.\d+(?:\.\d+)*\b")
+_DOCUMENT_REFERENCE = re.compile(
+    r"\b(?:NIST\s+SP\s+\d+(?:-\d+)*|RFC\s+\d+|"
+    r"ISO(?:/IEC)?\s+\d+(?:-\d+)*(?:\.\d+)*)\b", re.I,
+)
 _LIST_NOUNS = r"(?:characteristics?|features?|factors?|steps?|elements?|principles?|properties|requirements?|components?|benefits?|stages?|types?|items?)"
 _LIST_ENTRY = re.compile(
     r"(?m)^[ \t]*(?P<label>[A-Z][\w-]*(?:[ \t]+[A-Za-z][\w-]*){0,4})[ \t]*\.[ \t]+(?=[A-Z])"
@@ -62,13 +66,18 @@ def _concepts(value: str) -> set[str]:
 
 
 def _simple_definition_target(facet: QuestionFacet) -> str | None:
+    authority_qualified = bool(re.match(r"\s*(?:according to|under|in)\s+", facet.criterion, re.I))
+    criterion = re.sub(
+        r"^\s*(?:according to|under|in)\s+.+?\s+(?=what\s+(?:is|are)\b)",
+        "", facet.criterion, flags=re.I,
+    )
     match = re.fullmatch(
-        r"\s*(?:what\s+(?:is|are)|define)\s+(?:a\s+|an\s+|the\s+)?"
+        r"(?:what\s+(?:is|are)|define)\s+(?:a\s+|an\s+|the\s+)?"
         r"(?P<target>[\w.-]+(?:\s+[\w.-]+){0,4}?)"
-        r"(?:\s+according\s+to\b.+)?\s*", facet.criterion, re.I,
+        r"(?:\s+according\s+to\b.+)?\s*", criterion, re.I,
     )
     target = match.group("target") if match else ""
-    authority_qualified = bool(re.search(r"\s+according\s+to\b", facet.criterion, re.I))
+    authority_qualified = authority_qualified or bool(re.search(r"\s+according\s+to\b", criterion, re.I))
     return (target if match and not facet.subject and not facet.item_count
             and (facet.criterion.lstrip().casefold().startswith("define ")
                  or len(target.split()) == 1 or authority_qualified)
@@ -233,7 +242,9 @@ def _comparison_dimensions(value: str) -> str:
     return match.group("dimensions").rstrip(" ,;.!?")
 
 
-def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet]:
+def material_facets(question: str, planned: Sequence[str], subject: str | None = None) -> list[QuestionFacet]:
+    source_hint_match = _DOCUMENT_REFERENCE.search(f"{question} {subject or ''}")
+    source_hint = source_hint_match.group(0) if source_hint_match else None
     question = re.split(r"\n\s*\n(?:Task objective:|Assume familiarity|Explain for someone)", question, maxsplit=1)[0]
     original = re.split(r"\s+(?:use|cite|give the (?:section|physical page|page number|page locator))\b",
                         _URL.sub("", question).strip(), maxsplit=1,
@@ -320,8 +331,9 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
     ))
     if page_requested:
         facets.append(QuestionFacet(label="Physical page of the requested material", criterion=original,
-                                    requires_page=True))
-    count = re.search(r"\b(?:list|name|identify|what(?: are)?)\s+(?:the\s+)?(\d+|"
+                                    requires_page=True, source_hint=source_hint))
+    count = re.search(r"\b(?:list|name|identify|what(?:\s+are)?)\s+"
+                      r"(?:(?:the|its|their|these|those)\s+)?(\d+|"
                       + "|".join(_NUMBERS) + r")\b", original, re.I)
     explicit_items = re.split(r"(?m)(?:^|\s)(?:\d+[.)])\s+", original)
     if len(explicit_items) > 2:
@@ -332,7 +344,14 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
         # Large unspecified lists remain explicitly unanswered without expanding the budget.
         if number > 1:
             if facets:
-                facets[0].item_count = number
+                count_pattern = re.compile(
+                    rf"\b(?:list|name|identify|what(?:\s+are)?)\s+"
+                    rf"(?:(?:the|its|their|these|those)\s+)?{re.escape(raw_count)}\b",
+                    re.I,
+                )
+                list_facet = next((facet for facet in facets if not facet.requires_page
+                                   and count_pattern.search(facet.criterion)), facets[0])
+                list_facet.item_count = number
                 for facet in facets:
                     if facet.requires_page:
                         facet.item_count = number
@@ -340,6 +359,8 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
                 facets.append(QuestionFacet(label=original, criterion=original, item_count=number))
     for index, facet in enumerate(facets, 1):
         facet.id = f"facet-{index}"
+        if source_hint and not facet.source_hint:
+            facet.source_hint = source_hint
         facet.section = section[1] if section else None
         facet.version = version[1] if version else None
         facet.requires_pdf = pdf_requested
@@ -354,6 +375,8 @@ def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context
     if _comparison_identity_conflict(facet, excerpt, source):
         return False
     if facet.requires_pdf and not source.pages:
+        return False
+    if facet.source_hint and not _source_matches_hint(facet.source_hint, source):
         return False
     if facet.item_count:
         list_entries = declared_list_entries(facet, source)
@@ -409,6 +432,14 @@ def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context
         section_topic and not facet.requires_page and len(terms(excerpt.partition("\n")[2] or excerpt)) >= 6
         and bool(re.search(r"[.!?](?:\s|$)", excerpt))
     )
+
+
+def _source_matches_hint(hint: str, source: Source) -> bool:
+    """Bind authority-qualified evidence to the named document, not a citation to it."""
+    identity = f"{source.title} {urlsplit(str(source.url)).path}"
+    normalized_hint = re.sub(r"[^a-z0-9]", "", hint.casefold())
+    normalized_identity = re.sub(r"[^a-z0-9]", "", identity.casefold())
+    return bool(normalized_hint and normalized_hint in normalized_identity)
 
 
 def _comparison_identity_conflict(facet: QuestionFacet, excerpt: str, source: Source) -> bool:

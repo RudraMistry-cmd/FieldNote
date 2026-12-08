@@ -186,7 +186,7 @@ def recover_simple_plan(request: ResearchRequest, response: ModelResponse | None
         return None
     from app.coverage import material_facets
 
-    facets = material_facets(request.question, ())
+    facets = material_facets(request.question, (), request.subject.label if request.subject else None)
     if facets and len(facets) <= 6 and not any(facet.other_subject for facet in facets):
         # Preserve explicit scope when a longer technical question contains
         # document URLs and multiple criteria. The parser's facet labels are

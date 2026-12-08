@@ -180,7 +180,8 @@ def collect_research(
         planning_error_code = error.code
         if progress:
             progress("planning", "The model planner was unavailable; using one bounded search phrase from your question.", None, None)
-    facets = material_facets(request.question, [task.question for task in plan.tasks])
+    facets = material_facets(request.question, [task.question for task in plan.tasks],
+                              request.subject.label if request.subject else None)
     if progress:
         progress("planning", f"Research plan created: {plan.title}.", None, None)
         if plan.subject_guard_applied:
@@ -734,7 +735,8 @@ class ConfiguredResearchRunner:
         deadline_exhausted = monotonic() - started >= settings.research_timeout_seconds
 
         task_name = collection.plan.title
-        facets = material_facets(request.question, [task.question for task in collection.plan.tasks])
+        facets = material_facets(request.question, [task.question for task in collection.plan.tasks],
+                                 request.subject.label if request.subject else None)
         sources = [source for source in collection.corpus.sources() if source.extracted_text]
         audit_trace: list[EvidenceStageDebug] = []
         if progress and not deadline_exhausted:

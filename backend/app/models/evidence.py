@@ -60,6 +60,7 @@ class QuestionFacet(BaseModel):
     criterion: str
     subject: str | None = None
     other_subject: str | None = None
+    source_hint: str | None = None
     section: str | None = None
     version: str | None = None
     item_count: int | None = None

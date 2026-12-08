@@ -63,6 +63,12 @@ The loaded model showed 3.1 GB, GPU execution, and a 16,384-token context in `ol
 
 ## Release triage
 
+### Latest research acceptance check — 2026-12-08
+
+A clean isolated frontend sweep used Google/Tavily and a newly created temporary SQLite database. The comparison “SQLite vs PostgreSQL for concurrent write handling and operational overhead” completed with six exact citations from current official SQLite and PostgreSQL documentation. The technical `asyncio.to_thread` / `contextvars.Context` question remained partial after a Google planning `provider_server` response and one retrieval failure; its answer used secondary sources, so source authority and technical acceptance remain open. The NIST SP 800-145 question initially exposed false coverage: a list introduction was counted as a five-item answer, and an unrelated NIST publication that cited SP 800-145 was allowed to satisfy the page facet.
+
+The coverage correction now binds recognized publication identifiers to source identity, attaches list counts to the list facet, and requires all declared list entries. A fresh post-fix frontend run cited the actual NIST definition and all five characteristics from physical page 6. The answer remained partial because Google returned a malformed synthesis response and two other page fetches failed; deterministic evidence synthesis safely rendered the verified PDF claims. Full backend suite: 448 passed; frontend production build and diff check passed. This does not establish hosted behavior, general technical-answer quality, or client acceptance. The temporary test database was isolated; the legacy JSON archive and the user's regular SQLite database were not altered.
+
 1. Improve local search discovery and protect explicit sources from provider delays. Run the exact GT 30 Pro browser follow-up against real supporting passages.
 2. Require evidence for the material facets of a question and prioritize relevant primary links. Re-run the technical, comparison, PDF, and inaccessible-source scenarios together.
 3. Pin replay inputs to immutable evidence revisions and define deletion and backup expiry for all copies before public use.

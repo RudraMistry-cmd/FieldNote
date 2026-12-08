@@ -200,6 +200,71 @@ def test_declared_labeled_pdf_list_requires_all_items_and_physical_pages():
     ]
 
 
+def test_authority_qualified_multi_part_pdf_question_requires_exact_definition_and_all_list_items():
+    question = (
+        "According to NIST SP 800-145, what is cloud computing and what are its five essential "
+        "characteristics? Cite the specification and give the page number."
+    )
+    facets = material_facets(question, [])
+    assert len(facets) == 3
+    definition, characteristics, page = facets
+    assert definition.item_count is None
+    assert characteristics.item_count == page.item_count == 5
+    assert all(facet.source_hint == "NIST SP 800-145" for facet in facets)
+    assert all(facet.source_hint == "NIST SP 800-145" for facet in material_facets(
+        "What is cloud computing? Give the physical page number.", [], "NIST SP 800-145",
+    ))
+
+    page_text = (
+        "2. The NIST Definition of Cloud Computing\n"
+        "Cloud computing is a model for enabling ubiquitous, convenient, on-demand network access to a shared "
+        "pool of configurable computing resources that can be rapidly provisioned and released with minimal "
+        "management effort or service provider interaction.\n"
+        "This cloud model is composed of five essential characteristics, three service models, and four deployment models.\n"
+        "Essential Characteristics:\n"
+        "On-demand self-service. A consumer can unilaterally provision computing capabilities without human interaction.\n"
+        "Broad network access. Capabilities are available over the network through standard mechanisms.\n"
+        "Resource pooling. Provider resources serve multiple consumers using a multi-tenant model.\n"
+        "Rapid elasticity. Capabilities can be provisioned and released to scale with demand.\n"
+        "Measured service. Cloud systems meter and optimize resource use and report consumption.\n"
+    )
+    official = Source(
+        url="https://nvlpubs.nist.gov/nistpubs/legacy/sp/nistspecialpublication800-145.pdf",
+        title="NIST SP 800-145, The NIST Definition of Cloud Computing", source_id="nist-800-145",
+        content_type="application/pdf", extracted_text=page_text,
+        pages=[SourcePage(page_number=6, text=page_text)],
+    )
+    definition_excerpt = next(line for line in page_text.splitlines() if line.startswith("Cloud computing is a model"))
+    intro_excerpt = next(line for line in page_text.splitlines() if line.startswith("This cloud model"))
+    assert passage_relevant(definition, definition_excerpt, official)
+    assert not passage_relevant(characteristics, intro_excerpt, official)
+    entries = declared_list_entries(characteristics, official)
+    assert len(entries) == 5
+    assert all(passage_relevant(characteristics, excerpt, official) for _, excerpt in entries)
+
+    cited_wrong_document = "Grance, The NIST Definition of Cloud Computing, NIST SP 800-145."
+    unrelated = Source(
+        url="https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.500-322.pdf",
+        title="Evaluation of Cloud Computing Services Based on NIST 800-145", source_id="nist-500-322",
+        content_type="application/pdf", extracted_text=cited_wrong_document,
+        pages=[SourcePage(page_number=27, text=cited_wrong_document)],
+    )
+    assert not passage_relevant(definition, cited_wrong_document, unrelated)
+    assert not passage_relevant(page, cited_wrong_document, unrelated)
+
+    false_citations = (
+        ResolvedCitation(source_id=unrelated.source_id, title=unrelated.title, url=unrelated.url,
+                         excerpt=cited_wrong_document, claim_id="claim-1", number=1, locator="page 27"),
+        ResolvedCitation(source_id=official.source_id, title=official.title, url=official.url,
+                         excerpt=intro_excerpt, claim_id="claim-2", number=2, locator="page 6"),
+    )
+    false_record = SynthesisRecord(packet=EvidencePacket(), citations=false_citations, mode="deterministic_evidence")
+    assert [facet.status for facet in assess_coverage(facets, EvidenceReport(), false_record,
+                                                     [official, unrelated])] == [
+        "unanswered", "unanswered", "unanswered",
+    ]
+
+
 def test_list_definition_entries_require_a_matching_declared_count():
     question = "List three operating modes."
     facet = material_facets(question, [])[-1]
