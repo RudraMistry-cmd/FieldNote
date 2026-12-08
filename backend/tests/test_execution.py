@@ -82,6 +82,38 @@ def test_malformed_simple_plan_recovers_with_one_guarded_search():
     assert any("Recovered an invalid model plan" in event[1] for event in events)
 
 
+def test_short_unrelated_page_extract_is_reported_as_thin_content():
+    question = "What is RAM?"
+    url = "https://example.org/ram"
+    search = Search({"RAM definition": [url]})
+    text = "Writing\n\nBlog\n\nNotes on building software, client work, and things I figured out the hard way."
+    result = collect_research(
+        ResearchRequest(question=question),
+        PlanModel([{"question": question, "queries": ["RAM definition"]}]),
+        search, lambda target: Source(url=target, title="What is RAM?", extracted_text=text),
+        budget=ResearchBudget(max_searches=1, max_follow_up_searches=0, max_page_fetches=1),
+    )
+    assert result.fetch_debug[0].status == "thin_content"
+    assert result.fetch_debug[0].extracted_characters == len(text)
+    assert "main article" in result.fetch_debug[0].error
+    assert result.retrieval_failures == 1
+
+
+def test_short_but_topic_relevant_definition_is_not_flagged_as_thin():
+    question = "What is RAM?"
+    url = "https://example.org/ram"
+    search = Search({"RAM definition": [url]})
+    result = collect_research(
+        ResearchRequest(question=question),
+        PlanModel([{"question": question, "queries": ["RAM definition"]}]),
+        search, lambda target: Source(url=target, title="What is RAM?",
+                                     extracted_text="RAM stores data and instructions in short-term memory."),
+        budget=ResearchBudget(max_searches=1, max_follow_up_searches=0, max_page_fetches=1),
+    )
+    assert result.fetch_debug[0].status == "fetched"
+    assert result.retrieval_failures == 0
+
+
 def test_transient_planning_timeout_recovers_and_preserves_diagnostic(monkeypatch):
     request = ResearchRequest(question="What is flash memory?")
 
@@ -222,6 +254,26 @@ def test_follow_up_targets_only_the_missing_comparison_subject():
     )
     assert outcome.search_debug[-1].query == "Beech compression official documentation"
     assert len(outcome.corpus.sources()) == 2
+
+
+def test_follow_up_marks_short_unrelated_extraction_as_thin_content():
+    question = "What is RAM?"
+    request = ResearchRequest(question=question)
+    initial_search = Search({})
+    collection = collect_research(
+        request, PlanModel([{"question": question, "queries": ["RAM definition"]}]),
+        initial_search, lambda _url: None,
+        budget=ResearchBudget(max_searches=1, max_follow_up_searches=0, max_page_fetches=0),
+    )
+    follow_up_search = Search({"RAM official documentation": ["https://example.org/ram"]})
+    text = "Writing\n\nBlog\n\nNotes on building software, client work, and things I figured out the hard way."
+    outcome = follow_up_unanswered_facets(
+        request, material_facets(question, []), EvidenceReport(), collection, follow_up_search,
+        lambda url, _remaining: Source(url=url, title="What is RAM?", extracted_text=text),
+        deadline=monotonic() + 60, max_follow_ups=1, max_page_fetches=1,
+    )
+    assert outcome.fetch_debug[-1].status == "thin_content"
+    assert outcome.retrieval_failures == 1
 
 
 def test_follow_up_preserves_named_apis_when_facet_uses_pronouns():

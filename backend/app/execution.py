@@ -49,6 +49,10 @@ _SEARCH_LIMIT = 8
 _RESULTS_PER_QUERY = 3
 _FETCH_LIMIT = 8
 _FOLLOW_UP_SEARCH_LIMIT = 4
+_PAGE_CHROME = re.compile(
+    r"\b(?:blog|notes on|sign in|log in|subscribe|cookie|privacy policy|copyright|contact us|read more|view more)\b",
+    re.I,
+)
 _REQUEST_URL = re.compile(r"https?://[^\s<>\[\]\"']+", re.IGNORECASE)
 ProgressReporter = Callable[[str, str, str | None, str | None], None]
 
@@ -110,6 +114,17 @@ def _queries(plan: ResearchPlan) -> tuple[str, ...]:
             if query is not None:
                 unique.setdefault(" ".join(query.split()).casefold(), query)
     return tuple(unique.values())[:_SEARCH_LIMIT]
+
+
+def _thin_page_reason(source: Source, facets: Sequence[QuestionFacet]) -> str | None:
+    """Flag tiny, clearly navigational extracts while preserving concise content."""
+    text = source.extracted_text or ""
+    if len(text.split()) >= 24 or not _PAGE_CHROME.search(text):
+        return None
+    requested = set().union(*(terms(f"{facet.subject or ''} {facet.criterion}") for facet in facets))
+    if requested & terms(text):
+        return None
+    return "Only short navigation or boilerplate text was extractable; the main article body may be unavailable."
 
 
 def collect_research(
@@ -279,9 +294,13 @@ def collect_research(
                             progress("retrieving", "Excluded a source that did not match the resolved subject.", None, url)
                         continue
                     corpus.add_source(source, requested_url=url)
+                    thin_reason = _thin_page_reason(source, facets)
+                    if thin_reason:
+                        retrieval_failures += 1
                     fetch_debug.append(FetchDebug(
-                        url=url, status="fetched",
+                        url=url, status="thin_content" if thin_reason else "fetched",
                         extracted_characters=len(source.extracted_text or ""),
+                        error=thin_reason,
                         parent_url=parent_context[0] if parent_context else None,
                         reason=parent_context[1] if parent_context else None,
                     ))
@@ -310,7 +329,8 @@ def collect_research(
                             # result slots before the planned queries run.
                             (deferred_direct_links if explicit_only else batches).append(discovered)
                     if progress:
-                        progress("retrieving", f"Retrieved {url}", None, url)
+                        progress("retrieving", "Retrieved only short page navigation or boilerplate text." if thin_reason
+                                 else f"Retrieved {url}", None, url)
                 except WebpageFetchError as error:
                     retrieval_failures += 1
                     fetch_debug.append(FetchDebug(url=url, status="failed", error=str(error),
@@ -495,8 +515,12 @@ def follow_up_unanswered_facets(
                                           reason=f"Source could not be attributed to {request.subject.label}."))
                 continue
             collection.corpus.add_source(source, requested_url=url)
-            fetches.append(FetchDebug(url=url, status="fetched",
+            thin_reason = _thin_page_reason(source, facets)
+            if thin_reason:
+                retrieval_failures += 1
+            fetches.append(FetchDebug(url=url, status="thin_content" if thin_reason else "fetched",
                                       extracted_characters=len(source.extracted_text or ""),
+                                      error=thin_reason,
                                       reason="Evidence-driven follow-up for unanswered facets."))
         except (WebpageFetchError, ValueError) as error:
             retrieval_failures += 1
