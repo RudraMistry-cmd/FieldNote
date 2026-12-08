@@ -4,7 +4,7 @@ import pytest
 
 from app.llm import ModelProviderError, ModelRequest, ModelResponse
 from app.models.research import ResearchRequest
-from app.planning import ResearchPlanningError, plan_research
+from app.planning import ResearchPlanningError, plan_research, recover_simple_plan
 
 
 class StubModel:
@@ -84,3 +84,25 @@ def test_provider_failures_keep_the_original_category():
     with pytest.raises(ModelProviderError) as error:
         plan_research(ResearchRequest(question="What happened?"), FailingModel())
     assert error.value.code == "timeout"
+
+
+def test_planner_outage_recovers_long_explicit_url_api_comparison_as_bounded_facets():
+    question = (
+        "Using the official Python docs at https://docs.python.org/3/library/asyncio-task.html "
+        "and https://docs.python.org/3/library/asyncio-task.html#asyncio.to_thread, compare "
+        "asyncio.create_task and asyncio.to_thread: (1) which Context is copied or propagated "
+        "when scheduled, and (2) does rebinding a ContextVar inside the task or thread change "
+        "the caller's value after it completes? Cite exact source passages for both APIs."
+    )
+
+    plan = recover_simple_plan(ResearchRequest(question=question), None)
+
+    assert plan is not None
+    assert len(plan.tasks) == 4
+    assert {task.question.split(" — ", 1)[0] for task in plan.tasks} == {
+        "asyncio.create_task", "asyncio.to_thread",
+    }
+    assert all(len(task.queries) == 1 and len(task.queries[0]) <= 240 for task in plan.tasks)
+    assert any("copied or propagated" in task.question for task in plan.tasks)
+    assert any("rebinding" in task.question for task in plan.tasks)
+    assert all("https://" not in query for task in plan.tasks for query in task.queries)

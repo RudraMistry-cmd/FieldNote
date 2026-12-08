@@ -177,9 +177,9 @@ def plan_research(request: ResearchRequest, provider: ModelProvider) -> Research
 
 
 def recover_simple_plan(request: ResearchRequest, response: ModelResponse | None) -> ResearchPlan | None:
-    """Derive bounded queries from the user's question when a model plan is malformed."""
+    """Derive bounded queries from the user's question when model planning fails."""
     question = " ".join(_EMBEDDED_URL.sub("", request.question).split()).strip(" .?!")
-    if (request.workflow or len(question) > 220 or len(question.split()) < 2
+    if (request.workflow or len(question) > 600 or len(question.split()) < 2
             or request.question.count("?") > 1):
         return None
     if request.subject and not valid_subject_query(question, request.subject):
@@ -187,6 +187,23 @@ def recover_simple_plan(request: ResearchRequest, response: ModelResponse | None
     from app.coverage import material_facets
 
     facets = material_facets(request.question, ())
+    if facets and len(facets) <= 6 and not any(facet.other_subject for facet in facets):
+        # Preserve explicit scope when a longer technical question contains
+        # document URLs and multiple criteria. The parser's facet labels are
+        # derived from the user's text; no model-generated subtopics are added.
+        tasks: list[ResearchTask] = []
+        for facet in facets:
+            query = " ".join(dict.fromkeys(part.strip() for part in (
+                facet.subject or "", facet.criterion,
+            ) if part.strip()))
+            query = " ".join(_EMBEDDED_URL.sub("", query).split()).strip(" .?!")
+            if len(query) < 2 or len(query) > 240:
+                return None
+            if request.subject and not valid_subject_query(query, request.subject):
+                return None
+            tasks.append(ResearchTask(question=facet.label[:500], queries=(query,)))
+        return ResearchPlan(question=request.question, tasks=tuple(tasks), model_response=response)
+
     subjects = tuple(dict.fromkeys(facet.subject for facet in facets if facet.subject))
     if subjects and len(subjects) != 2:
         return None

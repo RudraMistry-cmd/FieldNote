@@ -164,6 +164,33 @@ def test_planner_failure_decomposes_comparison_search_by_criterion():
     assert collection.planning_error_code == "server"
 
 
+def test_long_explicit_url_api_question_searches_after_transient_planner_failure():
+    question = (
+        "Using the official Python docs at https://docs.python.org/3/library/asyncio-task.html "
+        "and https://docs.python.org/3/library/asyncio-task.html#asyncio.to_thread, compare "
+        "asyncio.create_task and asyncio.to_thread: (1) which Context is copied or propagated "
+        "when scheduled, and (2) does rebinding a ContextVar inside the task or thread change "
+        "the caller's value after it completes? Cite exact source passages for both APIs."
+    )
+
+    class UnavailablePlanner:
+        def generate(self, _request):
+            raise ModelProviderError("server", "The model endpoint is temporarily unavailable.")
+
+    search = Search({})
+    collection = collect_research(
+        ResearchRequest(question=question), UnavailablePlanner(), search, lambda _url: None,
+        budget=ResearchBudget(max_searches=4, max_follow_up_searches=0, max_page_fetches=0),
+    )
+
+    assert len(search.queries) == 4
+    assert sum("asyncio.create_task" in query for query, _ in search.queries) == 2
+    assert sum("asyncio.to_thread" in query for query, _ in search.queries) == 2
+    assert any("copied or propagated" in query for query, _ in search.queries)
+    assert any("rebinding" in query.lower() or "contextvar" in query.lower() for query, _ in search.queries)
+    assert collection.planning_error_code == "server"
+
+
 def test_transient_planning_failure_does_not_recover_workflows_or_auth_errors():
     workflow = WorkflowResearchScope(workflow_id=uuid4(), task_id=uuid4(), role="researcher",
                                      objective="Research flash memory", scope="Technical background",
