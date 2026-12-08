@@ -1,6 +1,14 @@
 # Release remediation handoff
 
-Status on 2026-12-06: **release acceptance remains open**. This note distinguishes browser observations from offline corrections. It does not supersede the [comparison acceptance record](COMPARISON_ACCEPTANCE.md), [remediation verification](REMEDIATION_VERIFICATION.md), or [bug register](BUG_REGISTER.md).
+Status on 2026-12-08: **not ready to hand to a client as a dependable research product**. Local implementation and testing continue, but the live research path still returned a partial report after a Google evidence timeout and a robots-blocked page. Hosted deployment, two-seat isolation in the deployed environment, backup expiry, client acceptance, and complete technical/PDF coverage remain unverified or open. This note distinguishes browser observations from offline corrections and does not supersede the [comparison acceptance record](COMPARISON_ACCEPTANCE.md), [remediation verification](REMEDIATION_VERIFICATION.md), or [bug register](BUG_REGISTER.md).
+
+### Latest verified work — 2026-12-08
+
+- `bceda06` recovers exact, strictly attributed comparison passages omitted by a valid but incomplete evidence selection. Unknown IDs, wholly rejected selections, weak opinion, wrong-subject evidence, title-only text, and ambiguous multi-subject passages remain rejected. Evidence/comparison tests passed (69); the full backend suite passed (430) at that commit.
+- `082e111` deduplicates refined comparison claims by exact source identity and passage span. The full backend suite passed (431), including 62 focused refinement/execution/synthesis tests. Offline replay of the exact retained evidence from Google job `6bf36ccb-ea32-49f8-9101-8fb57afe2c9a` reduced its two duplicate PostgreSQL cost claims to one claim and citation.
+- `e89dd05` reduces conversation status polling from 1.2 to 3 seconds while preserving sequential requests and cancellation. The production frontend build passed. A post-change live request-count measurement has not been performed.
+- The same Google/Tavily frontend run retained four sources and directly supported both SQLite and PostgreSQL operational-overhead facets, but returned **partial** due one robots-blocked retrieval and `provider_timeout` during evidence evaluation. The UI showed its evidence limitation; browser console errors and warnings were zero. This was one live comparison, not general acceptance. No Ollama was used.
+- All three commits are local only. Nothing was pushed or deployed; provider settings and saved user data were left unchanged.
 
 ## Verified capabilities and observations
 
