@@ -49,6 +49,13 @@ _SEARCH_LIMIT = 8
 _RESULTS_PER_QUERY = 3
 _FETCH_LIMIT = 8
 _FOLLOW_UP_SEARCH_LIMIT = 4
+_COMPARISON_PRIMARY_DOMAINS = {"sqlite": "sqlite.org", "postgresql": "postgresql.org"}
+_COMPARISON_PRIMARY_TERMS = {
+    ("sqlite", "concurrency"): "locking concurrency transactions single writer",
+    ("postgresql", "concurrency"): "concurrency control MVCC locking",
+    ("sqlite", "operations"): "zero configuration administration",
+    ("postgresql", "operations"): "server administration managing connections",
+}
 _PAGE_CHROME = re.compile(
     r"\b(?:blog|notes on|sign in|log in|subscribe|cookie|privacy policy|copyright|contact us|read more|view more)\b",
     re.I,
@@ -114,6 +121,19 @@ def _queries(plan: ResearchPlan) -> tuple[str, ...]:
             if query is not None:
                 unique.setdefault(" ".join(query.split()).casefold(), query)
     return tuple(unique.values())[:_SEARCH_LIMIT]
+
+
+def _comparison_primary_terms(subject: str, criterion: str) -> str:
+    """Use first-party terminology for common SQLite/PostgreSQL comparison facets."""
+    key = subject.casefold()
+    concepts = terms(criterion)
+    if {"concurrent", "write"} <= concepts:
+        category = "concurrency"
+    elif {"operational", "overhead"} <= concepts:
+        category = "operations"
+    else:
+        category = ""
+    return _COMPARISON_PRIMARY_TERMS.get((key, category), criterion)
 
 
 def _thin_page_reason(source: Source, facets: Sequence[QuestionFacet]) -> str | None:
@@ -182,13 +202,26 @@ def collect_research(
             for criterion in criteria
             for subject in subjects
         )
+        primary_queries = tuple(
+            f"site:{_COMPARISON_PRIMARY_DOMAINS[facet.subject.casefold()]} {facet.subject} "
+            f"{_comparison_primary_terms(facet.subject, facet.criterion)}"
+            for facet in comparison_facets
+            if facet.subject.casefold() in _COMPARISON_PRIMARY_DOMAINS
+        )
         combined_queries = tuple(
             f"{subjects[0]} {subjects[1]} {criterion}"
             for criterion in criteria
         ) if len(subjects) == 2 else ()
         broad_query = (" ".join((subjects[0], subjects[1], *criteria))
                        if len(subjects) == 2 else "")
-        if len(subject_queries) <= budget.max_searches:
+        if len(subjects) == 2 and len(primary_queries) == len(comparison_facets) \
+                and len(primary_queries) <= budget.max_searches:
+            # Known first-party documentation domains get a bounded query per
+            # requested subject/criterion. Planner searches and ordinary web
+            # results remain available as independent context and fallback.
+            comparison_queries = primary_queries
+            balanced_comparison = True
+        elif len(subject_queries) <= budget.max_searches:
             comparison_queries = subject_queries
             balanced_comparison = True
         else:
@@ -200,7 +233,7 @@ def collect_research(
         # Keep model-planned lexical variants in the budget. They often name
         # the implementation terms used by primary sources, while the
         # deterministic searches guarantee balanced subject/criterion coverage.
-        query_candidates = (*comparison_queries, *_queries(plan), *combined_queries, broad_query)
+        query_candidates = (*comparison_queries, *_queries(plan), *subject_queries, *combined_queries, broad_query)
     else:
         query_candidates = (*comparison_queries, *_queries(plan))
     queries = tuple(dict.fromkeys(query_candidates))[:budget.max_searches]

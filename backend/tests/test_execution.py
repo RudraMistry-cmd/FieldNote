@@ -164,7 +164,7 @@ def test_planner_failure_decomposes_comparison_search_by_criterion():
     assert collection.planning_error_code == "server"
 
 
-def test_comparison_search_targets_both_sides_of_each_criterion_with_full_budget():
+def test_known_database_comparison_searches_primary_docs_then_planned_queries():
     question = "Compare SQLite and PostgreSQL for concurrent write handling and operational overhead."
     search = Search({})
     collection = collect_research(
@@ -179,10 +179,10 @@ def test_comparison_search_targets_both_sides_of_each_criterion_with_full_budget
     )
 
     assert [query for query, _ in search.queries[:4]] == [
-        "SQLite concurrent write handling",
-        "PostgreSQL concurrent write handling",
-        "SQLite operational overhead",
-        "PostgreSQL operational overhead",
+        "site:sqlite.org SQLite locking concurrency transactions single writer",
+        "site:postgresql.org PostgreSQL concurrency control MVCC locking",
+        "site:sqlite.org SQLite zero configuration administration",
+        "site:postgresql.org PostgreSQL server administration managing connections",
     ]
     assert [query for query, _ in search.queries[4:7]] == [
         "SQLite WAL mode concurrent writers performance",
