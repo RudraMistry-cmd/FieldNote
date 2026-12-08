@@ -187,7 +187,7 @@ FN-22 live follow-up, 2026-12-08: Isolated frontend conversation job `6bf36ccb-e
 
 FN-23 — comparison refinement can render the same claim and source passage twice
 
-The live job above produced duplicate identical PostgreSQL cost claims from two distinct evidence assessments that both refined to the same exact passage in the same source. Comparison refinement now reuses one output claim for an identical `(source_id, exact span)` while retaining every matching facet edge. It still rejects duplicate source identity across URLs. A regression verifies that two distinct assessment IDs yield one rendered claim and one citation without dropping the facet mapping. Full backend suite: 431 passed; focused refinement/execution/synthesis suite: 62 passed. The live case predates this correction; a new live run to verify deduplication remains pending.
+The live job above produced duplicate identical PostgreSQL cost claims from two distinct evidence assessments that both refined to the same exact passage in the same source. Comparison refinement now reuses one output claim for an identical `(source_id, exact span)` while retaining every matching facet edge. It still rejects duplicate source identity across URLs. A regression verifies that two distinct assessment IDs yield one rendered claim and one citation without dropping the facet mapping. Full backend suite: 431 passed; focused refinement/execution/synthesis suite: 62 passed. An offline replay of the exact retained Google job evidence now collapses its two identical cost assessments to one claim and citation. No additional provider call was made; an end-to-end live post-fix check remains pending.
 
 FN-24 — active conversation polling creates unnecessary status requests
 
