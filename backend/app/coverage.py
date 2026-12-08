@@ -193,8 +193,10 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
     original = re.split(r"\s+(?:use|cite|give the (?:section|physical page|page number|page locator))\b",
                         _URL.sub("", question).strip(), maxsplit=1,
                         flags=re.I)[0].strip(" .?")
-    separate_api_request = bool(re.search(r"\b(?:address|answer|cover|discuss)\s+each\s+api\s+separately\b",
-                                          original, re.I))
+    separate_api_request = bool(re.search(
+        r"\b(?:address|answer|cover|discuss|explain)\s+(?:each|both|all)\s+apis?\s+(?:separately|individually)\b",
+        original, re.I,
+    ))
     original = re.sub(
         r"\s+(?:give|provide)\s+(?:exact\s+)?definitions?\s+and\s+(?:the\s+)?(?:physical\s+)?page\s+from\s*$",
         "", original, flags=re.I,
@@ -225,7 +227,10 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
             second_dimension = (
                 re.split(r"\binside each\b", labels[1], maxsplit=1, flags=re.I)[-1].strip(" ,;.!?")
                 if re.search(r"\binside each\b", labels[1], re.I)
-                else "changes a context variable"
+                else ("changes a context variable"
+                      if re.search(r"\b(?:chang\w*|mutat\w*)\b", labels[1], re.I)
+                      and re.search(r"\b(?:context\s+)?variables?\b|\bvalue\b", labels[1], re.I)
+                      else labels[1].strip(" ,;.!?"))
             )
             dimensions = (labels[0][last[-1].end():].strip(" ,;.!?"), second_dimension)
             if all(dimensions):

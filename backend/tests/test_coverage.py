@@ -43,20 +43,25 @@ def test_comparison_preserves_both_criteria_as_actual_research_content():
     assert all(facet.criterion == "how they address both criteria in the statute" for facet in facets)
 
 
-def test_trailing_instruction_decomposes_each_api_and_does_not_become_a_facet():
-    question = (
-        "How do Python asyncio.create_task and asyncio.to_thread propagate context variables? "
-        "If code inside either execution context changes a variable, does it change the caller's value? "
-        "Address each API separately."
-    )
+@pytest.mark.parametrize(("instruction", "second_question", "second_dimension"), [
+    ("Address each API separately", "If code inside either execution context changes a variable, does it change the caller's value?",
+     "changes a context variable"),
+    ("Cover both APIs separately", "Which API runs on a separate thread?", "Which API runs on a separate thread"),
+    ("Discuss each API individually", "Does each preserve cancellation behavior?",
+     "Does each preserve cancellation behavior"),
+])
+def test_separate_api_instructions_decompose_each_dimension_without_replacing_it(
+        instruction, second_question, second_dimension):
+    question = ("How do Python asyncio.create_task and asyncio.to_thread propagate context variables? "
+                f"{second_question} {instruction}.")
     facets = material_facets(question, [])
     assert [(facet.subject, facet.criterion) for facet in facets] == [
         ("asyncio.create_task", "propagate context variables"),
         ("asyncio.to_thread", "propagate context variables"),
-        ("asyncio.create_task", "changes a context variable"),
-        ("asyncio.to_thread", "changes a context variable"),
+        ("asyncio.create_task", second_dimension),
+        ("asyncio.to_thread", second_dimension),
     ]
-    assert all("address each api separately" not in facet.label.casefold() for facet in facets)
+    assert all(instruction.casefold() not in facet.label.casefold() for facet in facets)
 
 
 def test_comparison_requires_both_subjects_on_both_dimensions():
