@@ -188,3 +188,7 @@ FN-22 live follow-up, 2026-12-08: Isolated frontend conversation job `6bf36ccb-e
 FN-23 — comparison refinement can render the same claim and source passage twice
 
 The live job above produced duplicate identical PostgreSQL cost claims from two distinct evidence assessments that both refined to the same exact passage in the same source. Comparison refinement now reuses one output claim for an identical `(source_id, exact span)` while retaining every matching facet edge. It still rejects duplicate source identity across URLs. A regression verifies that two distinct assessment IDs yield one rendered claim and one citation without dropping the facet mapping. Full backend suite: 431 passed; focused refinement/execution/synthesis suite: 62 passed. The live case predates this correction; a new live run to verify deduplication remains pending.
+
+FN-24 — active conversation polling creates unnecessary status requests
+
+The frontend repeatedly requested the open conversation while a research job ran. The observed 123-second live run made roughly 90 status requests at a 1.2-second cadence, in addition to periodic health checks. Conversation status polling now waits three seconds after each response while any message is queued or running. It remains sequential (a request must finish before its next timer is scheduled), aborts on navigation/unmount, and stops after terminal status. This reduces repeated traffic while retaining visible progress. Production build passed; no backend behavior changed. Exact post-fix request-count verification is pending.

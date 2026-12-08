@@ -92,7 +92,7 @@ export function ConversationWorkspace({ openSettings, initialConversationId }: {
         const next = await conversationRequest<ConversationDetail>(`/${selected}`, { signal: controller.signal })
         if (controller.signal.aborted) return
         setDetail(next)
-        if (next.messages.some(pending)) timer = setTimeout(() => void load(), 1200)
+        if (next.messages.some(pending)) timer = setTimeout(() => void load(), 3000)
       } catch (failure) {
         if (!controller.signal.aborted && failure instanceof Error) setError(failure.message)
       }
