@@ -173,3 +173,7 @@ The fresh frontend run `acc6b55f-b974-4980-b1d6-517d8ad4e840` on the corrected l
 ## Thin page-chrome retrieval handling — 2026-12-08
 
 The fetched Thomas Hart database page returned only 94 characters of unrelated site chrome while being labeled `fetched`. The research collector now flags extracts under 24 words as `thin_content` only when they also contain known boilerplate/navigation phrases and have no overlap with the requested facet terms. It retains the source for provenance, increments retrieval failures, and permits the existing bounded follow-up search to seek alternate material. Initial and follow-up fetches are covered; a short RAM definition containing the topic remains `fetched`. The full suite passed 426 backend tests and the frontend build passed. This change reports static-render limitations; it does not make client-rendered article text accessible.
+
+## Live thin-page recovery result — 2026-12-08
+
+Job `a54238b8-854c-4251-b848-5db7c11cc896` verified the thin-content status and bounded retry in the actual frontend. The 94-character article stub was flagged; two follow-up results fetched as real text, and two candidate pages were blocked (robots and HTTP 403). Six sources remained. The evaluator accepted zero claims with diagnostic `insufficient_verified_evidence`, so the UI showed a clear limitation and four unanswered facets. No console errors/warnings. This confirms the diagnostic and alternative-search behavior, not a complete research answer; the sources were still poorly matched to SQLite concurrency and overhead.
