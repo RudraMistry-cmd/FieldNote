@@ -47,7 +47,7 @@ def refine_comparison_packet(
     claims: list[PacketClaim] = []
     remapped: dict[str, set[str]] = {}
     origin: dict[str, str] = {}
-    reused: dict[tuple[str, str, str], str] = {}
+    reused: dict[tuple[str, str], str] = {}
     for facet in facets:
         if not facet.subject or not facet.other_subject:
             continue
@@ -72,7 +72,10 @@ def refine_comparison_packet(
             span = _exact_span(passage.excerpt, predicate, facet.subject)
             if not span or span not in source.extracted_text:
                 continue
-            key = (original.id, passage.source_id, span)
+            # Distinct assessments can collapse to the same exact verified
+            # source sentence. Keep one rendered claim/citation for that
+            # source span while preserving every facet edge to it.
+            key = (passage.source_id, span)
             if key not in reused:
                 if len(claims) >= _MAX_CLAIMS:
                     continue

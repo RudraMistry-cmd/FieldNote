@@ -118,3 +118,33 @@ def test_flattened_column_values_cannot_become_subject_specific_write_claims():
     assert len(refined.claims) == 2
     assert len(mapped) == 2
     assert all(claim.text in prose for claim in refined.claims)
+
+
+def test_identical_verified_span_from_distinct_assessments_renders_once():
+    facets = material_facets("Compare SQLite and PostgreSQL for operational overhead.", [])
+    subject_facet = next(item for item in facets if item.subject == "PostgreSQL")
+    excerpt = "PostgreSQL managed instances require baseline server monthly fees."
+    source = Source(url="https://example.org/managed-postgres", title="Managed PostgreSQL",
+                    source_id="source-1", extracted_text=excerpt)
+    passage = EvidencePassage(source_id=source.source_id, title=source.title,
+                              url=source.url, excerpt=excerpt)
+    packet = EvidencePacket(claims=(
+        PacketClaim(id="claim-1", text="Managed instances carry a baseline server fee.",
+                    status="verified", passages=(passage,)),
+        PacketClaim(id="claim-2", text=excerpt, status="verified", passages=(passage,)),
+    ))
+    support = {subject_facet.id: frozenset({"claim-1:1", "claim-2:1"})}
+    spans = {(subject_facet.id, passage_id): "managed instances require baseline server monthly fees"
+             for passage_id in support[subject_facet.id]}
+
+    refined, mapped, origins = refine_comparison_packet(facets, packet, [source], support, spans)
+
+    assert len(refined.claims) == 1
+    assert refined.claims[0].text == excerpt[:-1]
+    assert mapped == {subject_facet.id: frozenset({"claim-1:1"})}
+    assert origins == {"claim-1": "claim-1"}
+    outcome = synthesize(ResearchRequest(question="Compare SQLite and PostgreSQL for operational overhead."),
+                         refined, NoEdges(), can_call_model=lambda: False,
+                         facet_claims=[(subject_facet.label, frozenset({"claim-1"}))])
+    assert outcome.answer.count("baseline server monthly fees") == 2  # claim and exact quote
+    assert len(outcome.record.citations) == 1
