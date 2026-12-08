@@ -183,3 +183,32 @@ def test_retained_overhead_paragraphs_receive_distinct_strict_facet_ids():
     assert any(item.text == postgres and facets[3].id in item.facet_ids for item in passages.values())
     assert any(sqlite in item.text and facets[2].id in item.facet_ids for item in passages.values())
     assert all(not item.facet_ids for item in passages.values() if item.text == mysql)
+
+
+@pytest.mark.parametrize("ambiguous", [
+    "PostgreSQL and MySQL are compared. It requires ongoing administration.",
+    "PostgreSQL and SQLite are compared. It requires ongoing administration.",
+    "PostgreSQL uses MVCC. MySQL is also discussed. It requires ongoing administration.",
+    "PostgreSQL uses MVCC. SQLite appears later in this paragraph. It requires ongoing administration.",
+])
+def test_pronoun_with_multiple_possible_database_owners_cannot_cover_overhead(ambiguous):
+    facets = material_facets("Compare SQLite and PostgreSQL for operational overhead.", [])
+    source = Source(url="https://example.org/postgres", title="PostgreSQL guide", source_id="ref",
+                    extracted_text=ambiguous)
+    assert not passage_relevant(facets[0], ambiguous, source)
+    assert not passage_relevant(facets[1], ambiguous, source)
+    citation = ResolvedCitation(number=1, claim_id="claim-1", source_id="ref",
+                                title=source.title, url=source.url, excerpt=ambiguous)
+    record = SynthesisRecord(packet=EvidencePacket(), citations=(citation,), mode="deterministic_evidence")
+    assert [facet.status for facet in assess_coverage(facets, EvidenceReport(), record, [source])] == [
+        "unanswered", "unanswered",
+    ]
+
+
+def test_pronoun_single_owner_chain_remains_attributable():
+    passage = "PostgreSQL uses MVCC. It requires a server and ongoing administration."
+    facets = material_facets("Compare SQLite and PostgreSQL for operational overhead.", [])
+    source = Source(url="https://example.org/postgres", title="PostgreSQL guide", source_id="ref",
+                    extracted_text=passage)
+    assert passage_relevant(facets[1], passage, source)
+    assert not passage_relevant(facets[0], passage, source)

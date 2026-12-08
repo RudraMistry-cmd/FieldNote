@@ -31,6 +31,7 @@ _NAMED_PREDICATE_OWNER = re.compile(
     r"(?:is|are|has|have|needs|requires|uses|offers|supports|handles|permits|allows|provides)\b",
     re.M,
 )
+_MIXED_CASE_NAME = re.compile(r"\b[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*\b")
 
 
 def _name(label: str, *, bare: bool = False) -> re.Pattern[str]:
@@ -53,6 +54,17 @@ def has_third_party_predicate_owner(text: str, subject: str, other: str) -> bool
     return any(not _name(subject).fullmatch(match.group("owner"))
                and not _name(other).fullmatch(match.group("owner"))
                for match in _NAMED_PREDICATE_OWNER.finditer(text))
+
+
+def _ambiguous_pronoun_paragraph(text: str, subject: str, other: str) -> bool:
+    if _name(other).search(text) or has_third_party_predicate_owner(text, subject, other):
+        return True
+    if any(not _name(subject).fullmatch(match.group()) for match in _MIXED_CASE_NAME.finditer(text)):
+        return True
+    for match in re.finditer(rf"{_name(subject).pattern}\s+(?:and|&|or|versus|vs\.?)\s+([A-Z][\w-]+)", text, re.I):
+        if not _name(subject).fullmatch(match.group(1)) and not _name(other).fullmatch(match.group(1)):
+            return True
+    return False
 
 
 def attributed_predicates(excerpt: str, subject: str, other: str, identity: str) -> Iterator[str]:
@@ -141,6 +153,8 @@ def attributed_predicates(excerpt: str, subject: str, other: str, identity: str)
     # within this paragraph. A blank line, rival, third entity, or ambiguous
     # joint statement breaks the chain; the retained excerpt stays unchanged.
     for paragraph in re.split(r"\n\s*\n", excerpt):
+        if _ambiguous_pronoun_paragraph(paragraph, subject, other):
+            continue
         active = False
         for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z])", paragraph):
             sentence = sentence.strip()
