@@ -215,6 +215,10 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
     original = re.split(r"\s+(?:use|cite|give the (?:section|physical page|page number|page locator))\b",
                         _URL.sub("", question).strip(), maxsplit=1,
                         flags=re.I)[0].strip(" .?")
+    # Source URLs are retrieval instructions, not question subjects. Removing a
+    # URL alone leaves fragments such as "Using the docs at and, compare ..."
+    # which can poison subject extraction and comparison facets.
+    original = re.sub(r"(?is)^using\b.*?\b(compare\s+)", r"\1", original, count=1)
     separate_api_request = bool(re.search(
         r"\b(?:address|answer|cover|discuss|explain)\s+(?:each|both|all)\s+apis?\s+(?:separately|individually)\b",
         original, re.I,
@@ -230,7 +234,24 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
     ).strip(" .?")
     comparison = _COMPARISON.fullmatch(original) if re.search(r"\b(compare|difference|versus|vs)\b", original, re.I) else None
     facets = []
-    if comparison:
+    numbered_criteria = re.findall(
+        r"(?:^|[,;:]\s*|\s+)\(?\d+[.)]\s*(.*?)(?=(?:[,;:]\s*|\s+)\(?\d+[.)]\s*|$)",
+        original, re.I,
+    )
+    api_names = tuple(dict.fromkeys(re.findall(
+        r"\b[a-z_]\w*(?:\.[a-z_]\w*)+\b", original, re.I
+    )))
+    if comparison and len(api_names) == 2 and len(numbered_criteria) >= 2:
+        # API comparisons commonly state criteria as a numbered list. Keep each
+        # criterion intact (especially its conjunctions) and assess it for both
+        # APIs independently.
+        dimensions = [re.sub(r"\s+and\s*$", "", item.strip(" ,;.!?"), flags=re.I).strip(" ,;.!?")
+                      for item in numbered_criteria[:8] if item.strip(" ,;.!?")]
+        for dimension in dimensions:
+            for subject in api_names:
+                facets.append(QuestionFacet(label=f"{subject} — {dimension}", subject=subject,
+                                            criterion=dimension))
+    elif comparison:
         left, right, dimensions = comparison.groups()
         for dimension in re.split(r"\s*,\s*|\s+and\s+", _comparison_dimensions(dimensions)):
             dimension = dimension.strip(" ,;.!?")

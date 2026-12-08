@@ -52,6 +52,26 @@ def test_application_criterion_is_not_removed_as_use_case_scope():
     ]
 
 
+def test_numbered_api_comparison_with_explicit_source_urls_keeps_subjects_and_criteria():
+    question = (
+        "Using the official Python docs at https://docs.python.org/3/library/asyncio-task.html "
+        "and https://docs.python.org/3/library/asyncio-task.html#asyncio.to_thread, "
+        "compare asyncio.create_task and asyncio.to_thread: "
+        "(1) which Context is copied or propagated when scheduled, and "
+        "(2) does rebinding a ContextVar inside the task or thread change the caller's value "
+        "after it completes? Cite exact source passages for both APIs."
+    )
+
+    facets = material_facets(question, [])
+
+    assert [(facet.subject, facet.criterion) for facet in facets] == [
+        ("asyncio.create_task", "which Context is copied or propagated when scheduled"),
+        ("asyncio.to_thread", "which Context is copied or propagated when scheduled"),
+        ("asyncio.create_task", "does rebinding a ContextVar inside the task or thread change the caller's value after it completes"),
+        ("asyncio.to_thread", "does rebinding a ContextVar inside the task or thread change the caller's value after it completes"),
+    ]
+
+
 def test_comparison_citation_keeps_exact_preceding_subject_context():
     question = "Compare SQLite and PostgreSQL for operational overhead."
     facet = material_facets(question, [])
