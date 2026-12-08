@@ -222,3 +222,11 @@ def test_comma_separated_subject_predicates_keep_their_own_comparison_facets():
                     source_id="ref", extracted_text=passage)
     assert not passage_relevant(facets[0], passage, source)
     assert passage_relevant(facets[1], passage, source)
+    citation = ResolvedCitation(number=1, claim_id="claim-1", source_id="ref",
+                                title=source.title, url=source.url, excerpt=passage)
+    record = SynthesisRecord(packet=EvidencePacket(), citations=(citation,), mode="deterministic_evidence")
+    coverage = assess_coverage(facets, EvidenceReport(), record, [source])
+    assert [(facet.subject, facet.status) for facet in coverage] == [
+        ("SQLite", "unanswered"), ("PostgreSQL", "supported"),
+        ("SQLite", "unanswered"), ("PostgreSQL", "unanswered"),
+    ]
