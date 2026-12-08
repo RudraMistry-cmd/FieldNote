@@ -75,6 +75,21 @@ def test_comparison_citation_keeps_exact_preceding_subject_context():
     assert citation_excerpt in source.extracted_text
 
 
+@pytest.mark.parametrize(("subject", "excerpt"), [
+    ("SQLite", "SQLite's single-writer architecture limits concurrent write throughput."),
+    ("SQLite", "Only one write transaction can commit at a time. SQLite serializes writers."),
+    ("PostgreSQL", "PostgreSQL uses MVCC, allowing concurrent reads and writes without blocking."),
+])
+def test_concurrent_write_facets_match_common_precise_wording(subject, excerpt):
+    facets = material_facets("Compare SQLite and PostgreSQL for concurrent writes.", [])
+    source = Source(url="https://example.org/databases", title="Database comparison", source_id="ref",
+                    extracted_text=excerpt)
+    target = next(facet for facet in facets if facet.subject == subject)
+    other = next(facet for facet in facets if facet.subject != subject)
+    assert passage_relevant(target, excerpt, source)
+    assert not passage_relevant(other, excerpt, source)
+
+
 @pytest.mark.parametrize("text", [
     "Zero configuration; the database is a file. No users, ports, or daemons Alder",
     "Alder: compression, mode, and properties",

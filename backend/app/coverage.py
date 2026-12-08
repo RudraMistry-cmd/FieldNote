@@ -94,9 +94,10 @@ def _matches_criterion(facet: QuestionFacet, text: str) -> bool:
                 and bool(re.search(r"\b(?:parent|caller|unaffected|cop(?:y|ies|ied)|back)\b", text, re.I)))
     if criterion == {"concurrent", "write"}:
         return bool(re.search(
-            r"\b(?:one|single|only one|multiple|parallel|concurrent|simultaneous)\s+writers?\b"
-            r"|\bserializ\w*\s+(?:all\s+)?writes\b"
-            r"|\b(?:concurrent|simultaneous|parallel)\s+(?:write|writing|update|insert|delete)\w*\b"
+            r"\b(?:one|single|only one|multiple|parallel|concurrent|simultaneous)[ -]+writers?\b"
+            r"|\b(?:one|single)\s+write\s+(?:transaction|lock)\b"
+            r"|\bserializ\w*\s+(?:(?:all|the)\s+)?(?:writes?|writers?)\b"
+            r"|\b(?:concurrent|simultaneous|parallel)\s+(?:reads?\s+and\s+)?(?:write|writing|update|insert|delete)\w*\b"
             r"|\b(?:transactions|sessions|writers)\s+(?:\w+\s+){0,4}(?:write|update|insert)\w*\s+"
             r"(?:\w+\s+){0,8}(?:concurrently|simultaneously|in parallel)\b"
             r"|\bconcurrent\s+transactions\s+(?:\w+\s+){0,3}(?:write|update|insert)\b", text, re.I,
