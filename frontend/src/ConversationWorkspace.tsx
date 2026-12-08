@@ -87,14 +87,23 @@ export function ConversationWorkspace({ openSettings, initialConversationId }: {
     if (!selected) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
+    let retryAttempt = 0
     async function load() {
       try {
         const next = await conversationRequest<ConversationDetail>(`/${selected}`, { signal: controller.signal })
         if (controller.signal.aborted) return
+        retryAttempt = 0
+        setError("")
         setDetail(next)
         if (next.messages.some(pending)) timer = setTimeout(() => void load(), 3000)
       } catch (failure) {
-        if (!controller.signal.aborted && failure instanceof Error) setError(failure.message)
+        if (controller.signal.aborted) return
+        if (failure instanceof Error) setError(failure.message)
+        retryAttempt += 1
+        if (retryAttempt <= 3) {
+          const delay = Math.min(3000 * 2 ** (retryAttempt - 1), 12_000)
+          timer = setTimeout(() => void load(), delay)
+        }
       }
     }
     void load()
