@@ -4,7 +4,7 @@ See the [baseline audit](FINAL_AUDIT_REPORT.md) and [remediation results](REMEDI
 
 | ID | Classification | Severity and impact | Status | Disposition |
 | --- | --- | --- | --- | --- |
-| FN-01 | Research quality | High. A valid citation may support only a small part of the answer. | Open. Latest live NIST counted-list run supported all five definitions and page 6 with resolving citations. Offline replay recovered both to_thread facets from an omitted exact passage, but create_task mutation remains unanswered; API-specific context behavior still cannot be joined to general ContextVar set/exit semantics | Fix before release |
+| FN-01 | Research quality | High. A valid citation may support only a small part of the answer. | Open. Latest frontend technical job `6fd7c258-3e7d-452c-98e8-f498e89be565` had six resolving citations, two fetch failures, and an extra formatting instruction misread as a facet. Offline facet correction supports three of four API/dimension facets; `to_thread` context changes remain unanswered. Exact cited support for API-specific behavior still needs stronger primary-source validation | Fix before release |
 | FN-02 | Search provider limitation | High. Ordinary keyword questions may yield no source under the keyless default. | Open, release-blocking | Fix before release |
 | FN-03 | Link-following quality | High. Low-value navigation can consume the fetch budget and obscure primary evidence. | Structural filtering and ranking added. Some low-value links remain in real traces | Fix before release |
 | FN-04 | Project isolation and analysis lookup | High. Project evidence could be opened without its project scope. | Resolved in `4e1c413` | Fix before release |

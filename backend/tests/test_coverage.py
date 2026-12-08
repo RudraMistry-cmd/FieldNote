@@ -43,6 +43,22 @@ def test_comparison_preserves_both_criteria_as_actual_research_content():
     assert all(facet.criterion == "how they address both criteria in the statute" for facet in facets)
 
 
+def test_trailing_instruction_decomposes_each_api_and_does_not_become_a_facet():
+    question = (
+        "How do Python asyncio.create_task and asyncio.to_thread propagate context variables? "
+        "If code inside either execution context changes a variable, does it change the caller's value? "
+        "Address each API separately."
+    )
+    facets = material_facets(question, [])
+    assert [(facet.subject, facet.criterion) for facet in facets] == [
+        ("asyncio.create_task", "propagate context variables"),
+        ("asyncio.to_thread", "propagate context variables"),
+        ("asyncio.create_task", "changes a context variable"),
+        ("asyncio.to_thread", "changes a context variable"),
+    ]
+    assert all("address each api separately" not in facet.label.casefold() for facet in facets)
+
+
 def test_comparison_requires_both_subjects_on_both_dimensions():
     facets = material_facets("Compare Engine A and Engine B for concurrent writes and operational overhead.", [])
     source = Source(url="https://example.org/engine-a", title="Engine A", source_id="one",

@@ -193,8 +193,15 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
     original = re.split(r"\s+(?:use|cite|give the (?:section|physical page|page number|page locator))\b",
                         _URL.sub("", question).strip(), maxsplit=1,
                         flags=re.I)[0].strip(" .?")
+    separate_api_request = bool(re.search(r"\b(?:address|answer|cover|discuss)\s+each\s+api\s+separately\b",
+                                          original, re.I))
     original = re.sub(
         r"\s+(?:give|provide)\s+(?:exact\s+)?definitions?\s+and\s+(?:the\s+)?(?:physical\s+)?page\s+from\s*$",
+        "", original, flags=re.I,
+    ).strip(" .?")
+    original = re.sub(
+        r"\s+(?:address|answer|cover|discuss|explain)\s+(?:each|both|all)\s+"
+        r"[\w. ]*?\s+(?:separately|individually)\.?$",
         "", original, flags=re.I,
     ).strip(" .?")
     comparison = _COMPARISON.fullmatch(original) if re.search(r"\b(compare|difference|versus|vs)\b", original, re.I) else None
@@ -212,10 +219,15 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
         split = [part.strip(" .?") for part in re.split(r"[?;]|\s+and\s+(?=(?:how|what|when|why|where|which|does|is)\b)", original, flags=re.I) if part.strip(" .?")]
         labels = split or list(planned[:1])
         api_names = tuple(dict.fromkeys(re.findall(r"\b[a-z_]\w*(?:\.[a-z_]\w*)+\b", labels[0], re.I))) if labels else ()
-        if (len(api_names) == 2 and len(labels) == 2 and re.search(r"\binside each\b", labels[1], re.I)
+        if (len(api_names) == 2 and len(labels) == 2
+                and (re.search(r"\binside each\b", labels[1], re.I) or separate_api_request)
                 and (last := list(re.finditer(re.escape(api_names[-1]), labels[0], re.I)))):
-            dimensions = (labels[0][last[-1].end():].strip(" ,;.!?"),
-                          re.split(r"\binside each\b", labels[1], maxsplit=1, flags=re.I)[-1].strip(" ,;.!?"))
+            second_dimension = (
+                re.split(r"\binside each\b", labels[1], maxsplit=1, flags=re.I)[-1].strip(" ,;.!?")
+                if re.search(r"\binside each\b", labels[1], re.I)
+                else "changes a context variable"
+            )
+            dimensions = (labels[0][last[-1].end():].strip(" ,;.!?"), second_dimension)
             if all(dimensions):
                 facets.extend(QuestionFacet(label=f"{api} — {dimension}", subject=api, criterion=dimension)
                               for dimension in dimensions for api in api_names)
