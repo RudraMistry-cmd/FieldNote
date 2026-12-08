@@ -276,6 +276,41 @@ def test_follow_up_marks_short_unrelated_extraction_as_thin_content():
     assert outcome.retrieval_failures == 1
 
 
+def test_comparison_research_reserves_two_page_slots_for_facet_follow_up():
+    question = "Compare Alder and Beech for compression."
+
+    class ManySearch(SearchProvider):
+        def __init__(self):
+            self.calls = 0
+
+        def search(self, _request):
+            self.calls += 1
+            prefix = "initial" if self.calls == 1 else "follow-up"
+            return [dict(url=f"https://example.org/{prefix}/{index}", title="Alder and Beech",
+                         provider="test", snippet="Comparison") for index in range(3)]
+
+    search = ManySearch()
+    request = ResearchRequest(question=question)
+    collection = collect_research(
+        request, PlanModel([{"question": question, "queries": ["Alder Beech compression"]}]),
+        search, lambda url: Source(url=url, title="Alder and Beech",
+                                   extracted_text="Alder and Beech support compression."),
+        budget=ResearchBudget(max_searches=1, max_follow_up_searches=1, max_page_fetches=4),
+    )
+    assert len(collection.fetch_debug) == 2
+    assert collection.fetch_debug[0].url.startswith("https://example.org/initial/")
+
+    outcome = follow_up_unanswered_facets(
+        request, material_facets(question, []), EvidenceReport(), collection, search,
+        lambda url, _remaining: Source(url=url, title="Alder and Beech",
+                                       extracted_text="Alder and Beech support compression."),
+        deadline=monotonic() + 60, max_follow_ups=1, max_page_fetches=4,
+    )
+    assert len(outcome.fetch_debug) == 4
+    assert all(item.url.startswith("https://example.org/follow-up/")
+               for item in outcome.fetch_debug[2:])
+
+
 def test_follow_up_preserves_named_apis_when_facet_uses_pronouns():
     question = ("How do asyncio.create_task and asyncio.to_thread propagate context variables, "
                 "and what happens when code inside each changes a context variable? "

@@ -183,6 +183,12 @@ def collect_research(
             and next(item.subject for item in facets if item.subject) == facet.subject
         ))
     queries = tuple(dict.fromkeys((*comparison_queries, *_queries(plan))))[:budget.max_searches]
+    comparison_work = any(facet.subject and facet.other_subject for facet in facets)
+    reserved_follow_up_pages = (
+        min(2, max(0, budget.max_page_fetches - 1))
+        if comparison_work and budget.max_follow_up_searches else 0
+    )
+    planned_fetch_limit = budget.max_page_fetches - reserved_follow_up_pages
     batches: list[list[str]] = []
     # Explicit public documents are part of the user's scope. They still go
     # through the ordinary corpus, access checks, fetcher, and retrieval budget.
@@ -259,8 +265,10 @@ def collect_research(
     fetch_debug: list[FetchDebug] = []
     link_context: dict[str, tuple[str, str]] = {}
     deferred_direct_links: list[list[str]] = []
-    def fetch_batches(*, explicit_only: bool = False) -> None:
+    def fetch_batches(*, explicit_only: bool = False, page_limit: int | None = None) -> None:
         nonlocal retrieval_failures, budget_exhausted
+        active_page_limit = (budget.max_page_fetches if explicit_only else
+                             budget.max_page_fetches if page_limit is None else page_limit)
         rank = 0
         while True:
             active = False
@@ -269,7 +277,7 @@ def collect_research(
                     continue
                 active = True
                 url = batch[rank]
-                if len(attempted) >= budget.max_page_fetches:
+                if len(attempted) >= active_page_limit:
                     continue
                 if expired():
                     budget_exhausted = True
@@ -352,7 +360,7 @@ def collect_research(
     fetch_batches(explicit_only=True)
     search_queries(all_queries)
     batches.extend(deferred_direct_links)
-    fetch_batches()
+    fetch_batches(page_limit=planned_fetch_limit)
 
     gaps = tuple(item.query for item in search_debug if item.status != "ok")
     if (retrieval_failures or any(item.status == "subject_mismatch" for item in fetch_debug)) and not gaps:
@@ -365,7 +373,7 @@ def collect_research(
         follow_ups = follow_ups[:budget.max_follow_up_searches]
         all_queries.extend(follow_ups)
         search_queries(follow_ups)
-        fetch_batches()
+        fetch_batches(page_limit=planned_fetch_limit)
 
     return ResearchCollection(
         plan, corpus, tuple(all_queries), search_failures, invalid_results, retrieval_failures,
