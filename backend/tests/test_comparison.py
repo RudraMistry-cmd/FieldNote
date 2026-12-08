@@ -1,8 +1,14 @@
+import json
 import pytest
 
 from app.coverage import material_facets, passage_relevant
-from app.evidence import _candidate_passages
+from app.coverage import assess_coverage
+from app.evidence import _candidate_passages, evaluate_evidence
+from app.llm import ModelResponse
+from app.models.evidence import EvidenceReport
+from app.models.research import ResearchRequest
 from app.models.source import Source
+from app.models.synthesis import EvidencePacket, ResolvedCitation, SynthesisRecord
 
 
 @pytest.mark.parametrize(("question", "title", "text", "criterion", "expected"), [
@@ -88,3 +94,54 @@ def test_conversion_article_does_not_assign_unqualified_claim_to_destination():
     facet = material_facets("Compare Ember and Quartz for compression.", [])[0]
     source = Source(url="https://example.org/reference", title="Convert QZ to Ember", extracted_text=text)
     assert not passage_relevant(facet, text, source)
+
+
+def test_named_third_entity_cannot_inherit_subject_specific_page_title():
+    question = "Compare SQLite and PostgreSQL for operational overhead."
+    facets = material_facets(question, [])
+    wrong = "MySQL is client-server, handles concurrent connections well, and needs a server process."
+    direct = "SQLite requires no separate server process for local access."
+    generic = "Requires no separate server process for local access."
+    generic_article = "The database requires no separate server process for local access."
+    generic_demonstrative = "This engine requires no separate server process for local access."
+    source = Source(url="https://example.org/what-is-sqlite", title="What Is SQLite?",
+                    source_id="sqlite", extracted_text="\n\n".join((wrong, direct, generic)))
+    sqlite_facet, postgres_facet = facets
+    assert not passage_relevant(sqlite_facet, wrong, source)
+    assert not passage_relevant(postgres_facet, wrong, source)
+    assert passage_relevant(sqlite_facet, direct, source)
+    assert not passage_relevant(sqlite_facet, generic, source)
+    assert not passage_relevant(sqlite_facet, generic_article, source)
+    assert not passage_relevant(sqlite_facet, generic_demonstrative, source)
+    sqlite_only = source.model_copy(update={"extracted_text": "\n\n".join((direct, generic, generic_article, generic_demonstrative))})
+    assert passage_relevant(sqlite_facet, generic_article, sqlite_only)
+    assert passage_relevant(sqlite_facet, generic_demonstrative, sqlite_only)
+    passages = _candidate_passages(question, [source], facets=facets)
+    assert all(sqlite_facet.id not in item.facet_ids for item in passages.values() if item.text == wrong)
+
+    class SelectWrong:
+        def generate(self, request):
+            payload = json.loads(request.messages[-1].content)
+            passage = next(item for item in payload["sources"][0]["passages"] if item["text"] == wrong)
+            return ModelResponse(text=json.dumps({"findings": [{"passage_ids": [passage["id"]]}]}),
+                                 provider="test", model="test", finish_reason="stop")
+
+    report = evaluate_evidence(ResearchRequest(question=question), [source], SelectWrong(), facets=facets)
+    assert not report.assessments
+
+    def cited_status(excerpt, *, semantic=False, cited_source=source):
+        citation = ResolvedCitation(number=1, claim_id="claim-1", source_id="sqlite",
+                                    title=cited_source.title, url=cited_source.url, excerpt=excerpt)
+        packet = EvidencePacket() if not semantic else EvidencePacket(claims=[{
+            "id": "claim-1", "text": excerpt, "status": "verified", "passages": [{
+                "source_id": "sqlite", "title": source.title, "url": source.url, "excerpt": excerpt,
+            }],
+        }])
+        record = SynthesisRecord(packet=packet, citations=(citation,), mode="deterministic_evidence")
+        support = {sqlite_facet.id: frozenset({"claim-1:1"})} if semantic else None
+        return assess_coverage(facets, EvidenceReport(), record, [cited_source], semantic_support=support)[0].status
+
+    assert cited_status(wrong) == "unanswered"
+    assert cited_status(wrong, semantic=True) == "unanswered"
+    assert cited_status(direct) == "supported"
+    assert cited_status(generic_article, cited_source=sqlite_only) == "supported"

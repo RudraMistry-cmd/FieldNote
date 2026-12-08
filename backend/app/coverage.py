@@ -4,7 +4,7 @@ import re
 from collections.abc import Sequence
 from urllib.parse import urlsplit
 
-from app.comparison import attributed_predicates
+from app.comparison import attributed_predicates, has_third_party_predicate_owner, unowned_named_predicate
 from app.models.evidence import EvidenceReport, EvidenceStatus, QuestionFacet
 from app.models.source import Source
 from app.models.synthesis import SynthesisRecord
@@ -255,6 +255,8 @@ def material_facets(question: str, planned: Sequence[str]) -> list[QuestionFacet
 
 
 def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context: str = "") -> bool:
+    if _comparison_identity_conflict(facet, excerpt, source):
+        return False
     if facet.requires_pdf and not source.pages:
         return False
     if facet.item_count:
@@ -313,6 +315,19 @@ def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context
     )
 
 
+def _comparison_identity_conflict(facet: QuestionFacet, excerpt: str, source: Source) -> bool:
+    if not facet.subject or not facet.other_subject:
+        return False
+    if unowned_named_predicate(excerpt, facet.subject, facet.other_subject):
+        return True
+    names = re.compile(rf"\b(?:{re.escape(facet.subject)}|{re.escape(facet.other_subject)})\b", re.I)
+    identity = f"{source.title} {urlsplit(str(source.url)).path}"
+    return (not names.search(excerpt)
+            and re.search(rf"\b{re.escape(facet.subject)}\b", identity, re.I) is not None
+            and re.search(rf"\b{re.escape(facet.other_subject)}\b", identity, re.I) is None
+            and has_third_party_predicate_owner(source.extracted_text or "", facet.subject, facet.other_subject))
+
+
 def _api_identity_match(subject: str, excerpt: str, source: Source) -> bool:
     """Allow an unqualified API name only in its named library, with a guarded class alias."""
     namespace, leaf = subject.rsplit(".", 1)
@@ -340,6 +355,7 @@ def assess_coverage(facets: list[QuestionFacet], evidence: EvidenceReport, synth
     results = []
     for facet in facets:
         citations = [citation for citation in synthesis.citations if citation.url in by_url and
+                     not _comparison_identity_conflict(facet, citation.excerpt, by_url[citation.url]) and
                      (not facet.requires_page or any(citation.locator == f"page {page.page_number}" and citation.excerpt in page.text
                                                      for page in by_url[citation.url].pages)) and
                      (passage_relevant(facet, citation.excerpt, by_url[citation.url]) if semantic_support is None

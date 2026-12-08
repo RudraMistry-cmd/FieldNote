@@ -25,6 +25,12 @@ _UNRESOLVED = re.compile(
     r"no (?:evidence|documentation)|(?:is|are|was|were|be) (?:only )?"
     r"(?:mentioned|discussed|cited|referenced|considered))\b", re.I,
 )
+_NAMED_PREDICATE_OWNER = re.compile(
+    r"(?:^|(?<=[.!?])\s+)(?P<owner>(?:[A-Z][a-z0-9]*[A-Z][\w.+-]*|[A-Z]{2,}[\w.+-]*|"
+    r"[A-Z][a-z0-9]+(?:\s+[A-Z][a-z0-9]+)+))\s+"
+    r"(?:is|are|has|have|needs|requires|uses|offers|supports|handles|permits|allows|provides)\b",
+    re.M,
+)
 
 
 def _name(label: str, *, bare: bool = False) -> re.Pattern[str]:
@@ -35,6 +41,18 @@ def _name(label: str, *, bare: bool = False) -> re.Pattern[str]:
                                else "") for i, word in enumerate(words)]
     boundary = r"[\w-]" if bare else r"\w"
     return re.compile(rf"(?<!{boundary})" + r"[ ._/-]+".join(parts) + rf"(?!{boundary})", re.I)
+
+
+def unowned_named_predicate(excerpt: str, subject: str, other: str) -> bool:
+    """A subject-specific page cannot own prose explicitly naming a different entity."""
+    return (not _name(subject).search(excerpt) and not _name(other).search(excerpt)
+            and has_third_party_predicate_owner(excerpt, subject, other))
+
+
+def has_third_party_predicate_owner(text: str, subject: str, other: str) -> bool:
+    return any(not _name(subject).fullmatch(match.group("owner"))
+               and not _name(other).fullmatch(match.group("owner"))
+               for match in _NAMED_PREDICATE_OWNER.finditer(text))
 
 
 def attributed_predicates(excerpt: str, subject: str, other: str, identity: str) -> Iterator[str]:
@@ -64,7 +82,8 @@ def attributed_predicates(excerpt: str, subject: str, other: str, identity: str)
         return
     source_is_target = bool(target.search(identity) and not rival.search(identity) and not _MULTI_SCOPE.search(identity))
     if not target.search(excerpt) and not rival.search(excerpt) and source_is_target:
-        if (len(_WORD.findall(subject)) == 1 and _PREDICATE.search(excerpt)
+        if (not unowned_named_predicate(excerpt, subject, other)
+                and len(_WORD.findall(subject)) == 1 and _PREDICATE.search(excerpt)
                 and not _REFERENCE.match(excerpt.strip()) and not _UNRESOLVED.search(excerpt)):
             yield excerpt
         return
