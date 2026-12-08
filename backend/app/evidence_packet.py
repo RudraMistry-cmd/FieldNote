@@ -20,6 +20,7 @@ _MAX_EXCERPT_CHARS = 900
 
 def verified_passages(
     assessment: EvidenceAssessment, sources: Sequence[Source],
+    facets: Sequence[QuestionFacet] = (),
 ) -> Iterator[tuple[Source, str, str | None]]:
     """Recheck the source ID, URL, exact text, and instruction filter for each edge."""
     if assessment.status not in _ACCEPTED or not assessment.direct_support or _is_instruction_like(assessment.claim):
@@ -34,9 +35,54 @@ def verified_passages(
             key = (source.url, excerpt)
             if key in seen or not excerpt.strip() or excerpt not in source.extracted_text or _is_instruction_like(excerpt):
                 continue
-            page = next((page for page in source.pages if excerpt in page.text), None)
+            citation_excerpt = _add_comparison_subject_context(excerpt, source.extracted_text, facets)
+            if citation_excerpt != excerpt and (
+                len(citation_excerpt) > _MAX_EXCERPT_CHARS or _is_instruction_like(citation_excerpt)
+            ):
+                continue
+            page = next((page for page in source.pages if citation_excerpt in page.text), None)
+            if page is None and citation_excerpt != excerpt:
+                page = next((page for page in source.pages if excerpt in page.text), None)
             seen.add(key)
-            yield source, excerpt, f"page {page.page_number}" if page else None
+            yield source, citation_excerpt, f"page {page.page_number}" if page else None
+
+
+def _add_comparison_subject_context(
+    excerpt: str, body: str, facets: Sequence[QuestionFacet],
+) -> str:
+    """Include the exact source sentence that names a comparison subject for bare predicates."""
+    pairs = {(facet.subject, facet.other_subject) for facet in facets
+             if facet.subject and facet.other_subject}
+    if not pairs or any(re.search(rf"(?<!\w){re.escape(name)}(?!\w)", excerpt, re.I)
+                        for pair in pairs for name in pair if name):
+        return excerpt
+    start = body.find(excerpt)
+    if start < 0:
+        return excerpt
+    paragraph_separator = body.rfind("\n\n", 0, start)
+    paragraph_start = paragraph_separator + 2 if paragraph_separator >= 0 else 0
+    paragraph_end = body.find("\n\n", start)
+    if paragraph_end < 0:
+        paragraph_end = len(body)
+    paragraph = body[paragraph_start:paragraph_end]
+    relative_start = start - paragraph_start
+    owners = []
+    for pair in pairs:
+        for name in pair:
+            if not name:
+                continue
+            pattern = r"(?<!\w)" + (r"postgres(?:ql)?" if name.casefold() == "postgresql" else re.escape(name)) + r"(?!\w)"
+            owners.extend(match.start() for match in re.finditer(pattern, paragraph, re.I)
+                          if match.start() < relative_start)
+    if not owners:
+        return excerpt
+    owner_position = max(owners)
+    sentence_start = 0
+    for boundary in re.finditer(r"(?<=[.!?])\s+", paragraph[:owner_position]):
+        sentence_start = boundary.end()
+    context_start = paragraph_start + sentence_start
+    contextual = body[context_start:start + len(excerpt)].strip()
+    return contextual if contextual else excerpt
 
 
 def build_evidence_packet(
@@ -72,7 +118,7 @@ def build_evidence_packet(
             continue
         passages = []
         seen_sources = set()
-        for source, excerpt, locator in verified_passages(assessment, sources):
+        for source, excerpt, locator in verified_passages(assessment, sources, facets):
             if len(excerpt) > _MAX_EXCERPT_CHARS or not source.source_id or source.source_id in seen_sources:
                 continue
             declared_list_entry = any(

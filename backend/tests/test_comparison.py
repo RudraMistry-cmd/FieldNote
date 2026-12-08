@@ -4,6 +4,7 @@ import pytest
 from app.coverage import material_facets, passage_relevant
 from app.coverage import assess_coverage
 from app.evidence import _candidate_passages, evaluate_evidence
+from app.evidence_packet import build_evidence_packet
 from app.llm import ModelResponse
 from app.models.evidence import EvidenceReport
 from app.models.research import ResearchRequest
@@ -49,6 +50,29 @@ def test_application_criterion_is_not_removed_as_use_case_scope():
     assert [(facet.subject, facet.criterion) for facet in facets] == [
         ("SQLite", "application performance"), ("PostgreSQL", "application performance"),
     ]
+
+
+def test_comparison_citation_keeps_exact_preceding_subject_context():
+    question = "Compare SQLite and PostgreSQL for operational overhead."
+    facet = material_facets(question, [])
+    source = Source(
+        url="https://example.org/what-is-sqlite", title="What Is SQLite?", source_id="ref",
+        extracted_text=("PostgreSQL is a full client-server relational database. "
+                        "It requires a server, connection management, and ongoing administration."),
+    )
+    excerpt = "It requires a server, connection management, and ongoing administration."
+    evidence = EvidenceReport(assessments=[{
+        "claim": "PostgreSQL requires a server, connection management, and ongoing administration.",
+        "status": "verified", "sources": [{"url": source.url, "source_id": "ref"}],
+        "excerpts": [excerpt], "direct_support": True, "independent_source_count": 1,
+        "rationale": "Exact retained passage.",
+    }])
+
+    packet = build_evidence_packet(evidence, [source], question, facets=facet)
+    citation_excerpt = packet.claims[0].passages[0].excerpt
+    assert citation_excerpt == source.extracted_text
+    assert "PostgreSQL" in citation_excerpt
+    assert citation_excerpt in source.extracted_text
 
 
 @pytest.mark.parametrize("text", [
