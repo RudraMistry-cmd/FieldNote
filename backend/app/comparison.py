@@ -137,3 +137,20 @@ def attributed_predicates(excerpt: str, subject: str, other: str, identity: str)
             tail = clause[end:].strip(" :\n")
             if tail and _PREDICATE.search(tail):
                 yield tail
+    # A singular pronoun can inherit only the immediately established subject
+    # within this paragraph. A blank line, rival, third entity, or ambiguous
+    # joint statement breaks the chain; the retained excerpt stays unchanged.
+    for paragraph in re.split(r"\n\s*\n", excerpt):
+        active = False
+        for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z])", paragraph):
+            sentence = sentence.strip()
+            if target.match(sentence) and not rival.search(sentence):
+                active = True
+            elif rival.match(sentence) or has_third_party_predicate_owner(sentence, subject, other):
+                active = False
+            elif re.match(r"It\s+", sentence) and active:
+                tail = re.sub(r"^It\s+", "", sentence)
+                if _PREDICATE.match(tail) and not _UNRESOLVED.search(tail):
+                    yield tail
+            else:
+                active = False

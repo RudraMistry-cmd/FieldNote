@@ -4,7 +4,7 @@ import re
 from collections.abc import Sequence
 from urllib.parse import urlsplit
 
-from app.comparison import attributed_predicates, has_third_party_predicate_owner, unowned_named_predicate
+from app.comparison import attributed_predicates, has_third_party_predicate_owner
 from app.models.evidence import EvidenceReport, EvidenceStatus, QuestionFacet
 from app.models.source import Source
 from app.models.synthesis import SynthesisRecord
@@ -104,6 +104,7 @@ def _matches_criterion(facet: QuestionFacet, text: str) -> bool:
     if criterion == {"operational", "overhead"}:
         return bool(re.search(
             r"\b(?:requires?\s+no\s+administration|zero[- ]configuration|no\s+(?:separate\s+)?server\s+process|"
+            r"(?:runs?\s+)?without\s+a\s+(?:separate\s+)?server|not\s+a\s+separate\s+server|"
             r"(?:requires?|must|need(?:s|ed)?)\s+(?:\w+\s+){0,6}(?:administration|server|configuration)|"
             r"(?:start|run|install|configure|maintain)\s+(?:\w+\s+){0,6}(?:database\s+cluster|server\s+process|database\s+server))\b",
             text, re.I,
@@ -318,7 +319,7 @@ def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context
 def _comparison_identity_conflict(facet: QuestionFacet, excerpt: str, source: Source) -> bool:
     if not facet.subject or not facet.other_subject:
         return False
-    if unowned_named_predicate(excerpt, facet.subject, facet.other_subject):
+    if has_third_party_predicate_owner(excerpt, facet.subject, facet.other_subject):
         return True
     names = re.compile(rf"\b(?:{re.escape(facet.subject)}|{re.escape(facet.other_subject)})\b", re.I)
     identity = f"{source.title} {urlsplit(str(source.url)).path}"

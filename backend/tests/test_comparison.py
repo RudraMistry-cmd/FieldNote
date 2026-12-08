@@ -110,6 +110,7 @@ def test_named_third_entity_cannot_inherit_subject_specific_page_title():
     assert not passage_relevant(sqlite_facet, wrong, source)
     assert not passage_relevant(postgres_facet, wrong, source)
     assert passage_relevant(sqlite_facet, direct, source)
+    assert not passage_relevant(sqlite_facet, f"{direct} {wrong}", source)
     assert not passage_relevant(sqlite_facet, generic, source)
     assert not passage_relevant(sqlite_facet, generic_article, source)
     assert not passage_relevant(sqlite_facet, generic_demonstrative, source)
@@ -145,3 +146,40 @@ def test_named_third_entity_cannot_inherit_subject_specific_page_title():
     assert cited_status(wrong, semantic=True) == "unanswered"
     assert cited_status(direct) == "supported"
     assert cited_status(generic_article, cited_source=sqlite_only) == "supported"
+
+
+def test_overhead_requires_explicit_mechanism_or_unambiguous_same_paragraph_owner():
+    question = "Compare SQLite and PostgreSQL for operational overhead."
+    sqlite_facet, postgres_facet = material_facets(question, [])
+    direct_sqlite = "SQLite is a self-contained database that runs without a server."
+    opinion = "SQLite is better when you want zero operational overhead."
+    postgres_paragraph = ("PostgreSQL is a full client-server relational database. "
+                          "It handles complex workloads. It requires a server, connection management, and ongoing administration.")
+    source = Source(url="https://example.org/compare", title="Database comparison", source_id="ref",
+                    extracted_text="\n\n".join((direct_sqlite, opinion, postgres_paragraph)))
+    assert passage_relevant(sqlite_facet, direct_sqlite, source)
+    assert not passage_relevant(postgres_facet, direct_sqlite, source)
+    assert not passage_relevant(sqlite_facet, opinion, source)
+    assert passage_relevant(postgres_facet, postgres_paragraph, source)
+    assert not passage_relevant(sqlite_facet, postgres_paragraph, source)
+    assert not passage_relevant(postgres_facet, "It requires a server, connection management, and ongoing administration.", source)
+    assert not passage_relevant(postgres_facet, "PostgreSQL is a full client-server relational database.\n\nIt requires ongoing administration.", source)
+    assert not passage_relevant(postgres_facet, "PostgreSQL and SQLite are discussed together. It requires ongoing administration.", source)
+    assert not passage_relevant(postgres_facet, "MySQL is client-server. It requires ongoing administration.", source)
+    assert not passage_relevant(postgres_facet, "PostgreSQL is client-server. SQLite has a file. It requires ongoing administration.", source)
+
+
+def test_retained_overhead_paragraphs_receive_distinct_strict_facet_ids():
+    question = "Compare SQLite and PostgreSQL for concurrent write handling and operational overhead. Address both databases for both criteria."
+    facets = material_facets(question, [])
+    postgres = ("SQLite vs PostgreSQL\n\nPostgreSQL is a full client-server relational database. "
+                "It handles massive concurrent workloads, complex queries, and terabytes of data. "
+                "It requires a server, connection management, and ongoing administration.")
+    sqlite = "SQLite is a self-contained database that runs without a server."
+    mysql = "MySQL is client-server, handles concurrent connections well, and needs a server process."
+    source = Source(url="https://example.org/what-is-sqlite", title="What Is SQLite?", source_id="ref",
+                    extracted_text="\n\n".join((postgres, sqlite, mysql)))
+    passages = _candidate_passages(question, [source], facets=facets)
+    assert any(item.text == postgres and facets[3].id in item.facet_ids for item in passages.values())
+    assert any(sqlite in item.text and facets[2].id in item.facet_ids for item in passages.values())
+    assert all(not item.facet_ids for item in passages.values() if item.text == mysql)
