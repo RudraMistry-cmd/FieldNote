@@ -21,6 +21,7 @@ from app.models.research import (EvidenceStageDebug, EvidenceTraceItem, Evidence
 from app.models.source import Source, SourceReference
 from app.planning import strip_json_fence
 from app.subjects import ResearchSubject, mentions_other_version, mentions_subject, passage_matches_subject
+from app.source_authority import is_primary_documentation_source
 
 _TOKEN = re.compile(r"[a-z0-9]+")
 _NEGATIONS = {"not", "no", "never", "cannot", "can't", "doesn't", "isn't", "without", "fails", "failed"}
@@ -522,7 +523,16 @@ def _strict_passage_fallback(
     for facet in facets:
         if len(chosen) >= 6:
             break
-        matches = [item for item in ranked if facet.id in item[3] and item not in chosen]
+        matches = sorted(
+            (item for item in ranked if facet.id in item[3] and item not in chosen),
+            key=lambda item: (
+                str(item[2].url) not in requested_urls,
+                not bool(facet.subject and is_primary_documentation_source(
+                    facet.subject, str(item[2].url),
+                )),
+                len(item[1].text),
+            ),
+        )
         if facet.item_count:
             labels = {label.casefold() for _, entry, source, _ in chosen
                       for label, candidate in declared_list_entries(facet, source) if candidate == entry}
@@ -536,7 +546,10 @@ def _strict_passage_fallback(
                     break
         elif matches:
             chosen.append(matches[0])
-    if len(chosen) < 6:
+    # For comparisons, one bounded finding per covered facet is enough. Adding
+    # arbitrary leftovers can reintroduce lower-authority duplicate claims
+    # after a first-party passage already covers that subject/facet.
+    if len(chosen) < 6 and not any(facet.other_subject for facet in facets):
         chosen.extend(item for item in ranked if item not in chosen)
     chosen = chosen[:6]
     def bounded_claim(text: str) -> str:

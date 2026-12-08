@@ -136,7 +136,9 @@ def _matches_criterion(facet: QuestionFacet, text: str) -> bool:
         return bool(re.search(
             r"\b(?:requires?\s+no\s+administration|zero[- ]configuration|no\s+(?:separate\s+)?server\s+process|"
             r"(?:runs?\s+)?without\s+a\s+(?:separate\s+)?server|not\s+a\s+separate\s+server|"
-            r"(?:requires?|must|need(?:s|ed)?)\s+(?:\w+\s+){0,6}(?:administration|server|configuration)|"
+            r"(?:requires?|must(?:\s+have)?|needs?)\s+(?:(?:a|an|separate|dedicated|database)\s+){0,3}"
+            r"(?:server(?:\s+process)?|administration|configuration)|"
+            r"(?:requires?|needs?)\s+(?:ongoing|periodic)\s+(?:server\s+)?administration|"
             r"(?:start|run|install|configure|maintain)\s+(?:\w+\s+){0,6}(?:database\s+cluster|server\s+process|database\s+server))\b",
             text, re.I,
         ))

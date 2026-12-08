@@ -12,6 +12,8 @@ from app.models.findings import Finding
 from app.models.research import EvidenceStageDebug, EvidenceTraceItem, ResearchRequest
 from app.models.source import Source, SourcePage
 from app.synthesis import synthesize
+from app.source_authority import (is_primary_documentation_source, primary_documentation_domain,
+                                  primary_documentation_search_scope)
 
 
 def _source(url: str, text: str, title: str = "Reference") -> Source:
@@ -73,6 +75,62 @@ def test_unqualified_sqlite_concurrency_denial_is_not_promoted_into_answer_packe
         qualified_finding, [qualified_source], request=ResearchRequest(question=question), facets=facets,
     )
     assert qualified_report.assessments[0].status is EvidenceStatus.VERIFIED
+
+
+def test_source_authority_registry_matches_only_explicit_first_party_domains():
+    assert primary_documentation_domain("SQLite") == "sqlite.org"
+    assert primary_documentation_search_scope("PostgreSQL") == "postgresql.org/docs/current"
+    assert is_primary_documentation_source("SQLite", "https://www.sqlite.org/lockingv3.html")
+    assert is_primary_documentation_source("PostgreSQL", "https://www.postgresql.org/docs/current/mvcc.html")
+    assert not is_primary_documentation_source("SQLite", "https://sqlite.work/optimizing/")
+    assert not is_primary_documentation_source("PostgreSQL", "https://example.org/postgresql")
+    assert primary_documentation_domain("Infinix GT 30 Pro") is None
+
+
+def test_provider_failure_fallback_prefers_eligible_first_party_comparison_passages():
+    question = "Compare SQLite and PostgreSQL for concurrent write handling."
+    facets = material_facets(question, [])
+    sqlite_official = _source(
+        "https://www.sqlite.org/lockingv3.html",
+        "SQLite serializes concurrent write transactions, allowing only one writer at a time.",
+        "File Locking And Concurrency In SQLite",
+    )
+    sqlite_secondary = _source(
+        "https://oldmoe.blog/sqlite-writes",
+        "SQLite has one active writer and concurrent writes are queued sequentially.",
+        "SQLite concurrent writes",
+    )
+    postgres_official = _source(
+        "https://www.postgresql.org/docs/current/mvcc-intro.html",
+        "PostgreSQL allows transactions to write concurrently under MVCC.",
+        "PostgreSQL MVCC",
+    )
+    postgres_secondary = _source(
+        "https://example.org/postgres-writes",
+        "PostgreSQL supports concurrent writes across transactions.",
+        "PostgreSQL write concurrency explained",
+    )
+
+    class Broken:
+        def generate(self, request):
+            raise ModelProviderError("server", "provider unavailable")
+
+    report = evaluate_evidence(
+        ResearchRequest(question=question),
+        [sqlite_secondary, postgres_secondary, sqlite_official, postgres_official],
+        Broken(), facets=facets,
+    )
+
+    selected = {
+        reference.source_id
+        for assessment in report.assessments
+        for reference in assessment.sources
+    }
+    assert sqlite_official.source_id in selected
+    assert postgres_official.source_id in selected
+    assert sqlite_secondary.source_id not in selected
+    assert postgres_secondary.source_id not in selected
+    assert report.provider_error_code == "server"
 
 
 def test_comparison_throughput_estimates_need_independent_source_corroboration():

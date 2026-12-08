@@ -20,6 +20,7 @@ from app.evidence import evaluate_evidence
 from app.evidence_packet import build_evidence_packet, verified_passages
 from app.facet_refinement import refine_comparison_packet
 from app.semantic_facets import verify_packet_facets
+from app.source_authority import primary_documentation_search_scope
 from app.synthesis import synthesize
 from app.subjects import source_matches_subject, valid_subject_query
 from app.llm import ModelProvider, ModelProviderError, get_configured_model_provider
@@ -49,12 +50,11 @@ _SEARCH_LIMIT = 8
 _RESULTS_PER_QUERY = 3
 _FETCH_LIMIT = 8
 _FOLLOW_UP_SEARCH_LIMIT = 4
-_COMPARISON_PRIMARY_DOMAINS = {"sqlite": "sqlite.org", "postgresql": "postgresql.org"}
 _COMPARISON_PRIMARY_TERMS = {
-    ("sqlite", "concurrency"): "locking concurrency transactions single writer",
+    ("sqlite", "concurrency"): "only one writer at a time transactions write concurrency",
     ("postgresql", "concurrency"): "concurrency control MVCC locking",
-    ("sqlite", "operations"): "zero configuration administration",
-    ("postgresql", "operations"): "server administration managing connections",
+    ("sqlite", "operations"): "serverless zero configuration no separate server",
+    ("postgresql", "operations"): "server must be running start database server",
 }
 _PAGE_CHROME = re.compile(
     r"\b(?:blog|notes on|sign in|log in|subscribe|cookie|privacy policy|copyright|contact us|read more|view more)\b",
@@ -203,10 +203,10 @@ def collect_research(
             for subject in subjects
         )
         primary_queries = tuple(
-            f"site:{_COMPARISON_PRIMARY_DOMAINS[facet.subject.casefold()]} {facet.subject} "
+            f"site:{primary_documentation_search_scope(facet.subject)} {facet.subject} "
             f"{_comparison_primary_terms(facet.subject, facet.criterion)}"
             for facet in comparison_facets
-            if facet.subject.casefold() in _COMPARISON_PRIMARY_DOMAINS
+            if primary_documentation_search_scope(facet.subject)
         )
         combined_queries = tuple(
             f"{subjects[0]} {subjects[1]} {criterion}"

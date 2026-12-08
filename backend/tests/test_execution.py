@@ -179,10 +179,10 @@ def test_known_database_comparison_searches_primary_docs_then_planned_queries():
     )
 
     assert [query for query, _ in search.queries[:4]] == [
-        "site:sqlite.org SQLite locking concurrency transactions single writer",
-        "site:postgresql.org PostgreSQL concurrency control MVCC locking",
-        "site:sqlite.org SQLite zero configuration administration",
-        "site:postgresql.org PostgreSQL server administration managing connections",
+        "site:sqlite.org SQLite only one writer at a time transactions write concurrency",
+        "site:postgresql.org/docs/current PostgreSQL concurrency control MVCC locking",
+        "site:sqlite.org SQLite serverless zero configuration no separate server",
+        "site:postgresql.org/docs/current PostgreSQL server must be running start database server",
     ]
     assert [query for query, _ in search.queries[4:7]] == [
         "SQLite WAL mode concurrent writers performance",

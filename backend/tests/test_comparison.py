@@ -250,6 +250,12 @@ def test_overhead_requires_explicit_mechanism_or_unambiguous_same_paragraph_owne
     assert passage_relevant(postgres_facet, postgres_paragraph, source)
     assert not passage_relevant(sqlite_facet, postgres_paragraph, source)
     assert not passage_relevant(postgres_facet, "It requires a server, connection management, and ongoing administration.", source)
+    official_intro = Source(url="https://www.postgresql.org/docs/7.4/admin.html", title="PostgreSQL Server Administration",
+                            source_id="old-doc", extracted_text="The first chapters help new users set up their own server.")
+    assert not passage_relevant(postgres_facet, official_intro.extracted_text, official_intro)
+    assert passage_relevant(postgres_facet,
+                            "PostgreSQL requires a server, connection management, and ongoing administration.",
+                            official_intro)
     assert not passage_relevant(postgres_facet, "PostgreSQL is a full client-server relational database.\n\nIt requires ongoing administration.", source)
     assert not passage_relevant(postgres_facet, "PostgreSQL and SQLite are discussed together. It requires ongoing administration.", source)
     assert not passage_relevant(postgres_facet, "MySQL is client-server. It requires ongoing administration.", source)
