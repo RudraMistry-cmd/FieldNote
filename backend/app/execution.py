@@ -190,6 +190,7 @@ def collect_research(
     comparison_facets = [facet for facet in facets if facet.subject and facet.other_subject]
     comparison_queries: tuple[str, ...] = ()
     combined_queries: tuple[str, ...] = ()
+    api_primary_queries: tuple[str, ...] = ()
     broad_query = ""
     balanced_comparison = False
     if comparison_facets:
@@ -230,11 +231,25 @@ def collect_research(
             # Preserve the complete request in the first broad query, then
             # spend remaining slots on criterion-specific subject queries.
             comparison_queries = tuple(dict.fromkeys((broad_query, *combined_queries, *subject_queries)))
+    else:
+        primary: list[str] = []
+        for facet in facets:
+            if not facet.subject or "." not in facet.subject:
+                continue
+            scope = primary_documentation_search_scope(facet.subject)
+            if not scope:
+                continue
+            criterion = ("asynchronously run function in a separate thread signature"
+                         if facet.criterion == "operation and purpose" else facet.criterion)
+            primary.append(" ".join((f"site:{scope}", facet.subject, criterion)))
+        api_primary_queries = tuple(dict.fromkeys(primary))
     if balanced_comparison:
         # Keep model-planned lexical variants in the budget. They often name
         # the implementation terms used by primary sources, while the
         # deterministic searches guarantee balanced subject/criterion coverage.
         query_candidates = (*comparison_queries, *_queries(plan), *subject_queries, *combined_queries, broad_query)
+    elif api_primary_queries:
+        query_candidates = (*api_primary_queries, *_queries(plan))
     else:
         query_candidates = (*comparison_queries, *_queries(plan))
     queries = tuple(dict.fromkeys(query_candidates))[:budget.max_searches]

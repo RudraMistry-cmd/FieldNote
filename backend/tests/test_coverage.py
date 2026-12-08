@@ -64,6 +64,29 @@ def test_separate_api_instructions_decompose_each_dimension_without_replacing_it
     assert all(instruction.casefold() not in facet.label.casefold() for facet in facets)
 
 
+def test_single_api_question_separates_operation_and_context_propagation():
+    question = ("What does Python asyncio.to_thread do, and does it propagate the current "
+                "contextvars.Context to the worker thread?")
+    facets = material_facets(question, [])
+    assert [(facet.subject, facet.criterion) for facet in facets] == [
+        ("asyncio.to_thread", "operation and purpose"),
+        ("asyncio.to_thread", "propagate the current contextvars.Context to the worker thread"),
+    ]
+    source = Source(
+        url="https://docs.python.org/3/library/asyncio-task.html#asyncio.to_thread",
+        title="Coroutines and Tasks", source_id="asyncio-task",
+        extracted_text=("asyncio.to_thread(func, /, *args, **kwargs)\n\n"
+                        "Asynchronously run function func in a separate thread.\n\n"
+                        "Also, the current contextvars.Context is propagated, allowing context variables "
+                        "from the event loop thread to be accessed in the separate thread."),
+    )
+    passages = source.extracted_text.split("\n\n")
+    operation, propagation = "\n\n".join(passages[:2]), passages[2]
+    assert passage_relevant(facets[0], operation, source)
+    assert passage_relevant(facets[1], propagation, source)
+    assert not passage_relevant(facets[0], "asyncio.to_thread is an API.", source)
+
+
 def test_comparison_requires_both_subjects_on_both_dimensions():
     facets = material_facets("Compare Engine A and Engine B for concurrent writes and operational overhead.", [])
     source = Source(url="https://example.org/engine-a", title="Engine A", source_id="one",

@@ -10,6 +10,9 @@ _PRIMARY_DOMAINS = {
 _PRIMARY_SEARCH_SCOPES = {
     "sqlite": "sqlite.org",
     "postgresql": "postgresql.org/docs/current",
+    "asyncio.create_task": "docs.python.org/3/library/asyncio-task.html",
+    "asyncio.to_thread": "docs.python.org/3/library/asyncio-task.html",
+    "contextvars.context": "docs.python.org/3/library/contextvars.html",
 }
 
 

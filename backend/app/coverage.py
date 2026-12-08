@@ -114,6 +114,9 @@ def _matches_criterion(facet: QuestionFacet, text: str) -> bool:
     if not criterion:
         return False
     concepts = _concepts(text)
+    if facet.subject and "." in facet.subject and criterion == {"operation", "purpose"}:
+        return (bool(re.search(r"\b(?:run|execute|schedule|create|dispatch|start|thread|worker)\b", text, re.I))
+                and len(terms(text)) >= 5)
     if {"change", "context", "variabil"} <= criterion:
         return ("context" in concepts
                 and bool(re.search(r"\bset\s*\(\s*\)|\b(?:sets?|changes?)\b", text, re.I))
@@ -305,6 +308,13 @@ def material_facets(question: str, planned: Sequence[str], subject: str | None =
         split = [part.strip(" .?") for part in re.split(r"[?;]|\s+and\s+(?=(?:how|what|when|why|where|which|does|is)\b)", original, flags=re.I) if part.strip(" .?")]
         labels = split or list(planned[:1])
         api_names = tuple(dict.fromkeys(re.findall(r"\b[a-z_]\w*(?:\.[a-z_]\w*)+\b", labels[0], re.I))) if labels else ()
+        operation_targets = tuple(dict.fromkeys(
+            api for label in labels
+            if (match := re.search(r"\bwhat\s+does\s+(.+?)\s+do\b", label, re.I))
+            for api in re.findall(r"\b[a-z_]\w*(?:\.[a-z_]\w*)+\b", match.group(1), re.I)
+        ))
+        if len(operation_targets) == 1 and len(api_names) <= 1:
+            api_names = operation_targets
         if (len(api_names) == 2 and len(labels) == 2
                 and (re.search(r"\binside each\b", labels[1], re.I) or separate_api_request)
                 and (last := list(re.finditer(re.escape(api_names[-1]), labels[0], re.I)))):
@@ -320,6 +330,19 @@ def material_facets(question: str, planned: Sequence[str], subject: str | None =
             if all(dimensions):
                 facets.extend(QuestionFacet(label=f"{api} — {dimension}", subject=api, criterion=dimension)
                               for dimension in dimensions for api in api_names)
+        elif len(api_names) == 1 and labels:
+            api = api_names[0]
+            for label in labels:
+                if re.search(r"\bwhat\s+does\b", label, re.I) and re.search(r"\bdo\b", label, re.I):
+                    criterion = "operation and purpose"
+                else:
+                    criterion = re.sub(rf"(?<![\w.]){re.escape(api)}(?!\w)", " ", label, flags=re.I)
+                    criterion = re.sub(
+                        r"^\s*(?:what\s+(?:is|are|does)|how\s+(?:does|do)|does|do|can|will|whether)\s+"
+                        r"(?:(?:python\s+)?(?:it|this|that)\s+)?", "", criterion, flags=re.I,
+                    )
+                    criterion = " ".join(criterion.split()).strip(" ,;.!?") or label
+                facets.append(QuestionFacet(label=f"{api} — {criterion}", subject=api, criterion=criterion))
         if not facets:
             facets.extend(QuestionFacet(label=label, criterion=label) for label in dict.fromkeys(labels) if label)
     section = _SECTION.search(question)

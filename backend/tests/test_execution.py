@@ -85,6 +85,30 @@ def test_malformed_simple_plan_recovers_with_one_guarded_search():
     assert any("Recovered an invalid model plan" in event[1] for event in events)
 
 
+def test_planner_outage_searches_official_python_documentation_for_named_api():
+    question = ("What does Python asyncio.to_thread do, and does it propagate the current "
+                "contextvars.Context to the worker thread?")
+
+    class UnavailablePlanner:
+        def generate(self, _request):
+            raise ModelProviderError("server", "Provider unavailable.")
+
+    search = Search({})
+    collection = collect_research(
+        ResearchRequest(question=question), UnavailablePlanner(), search,
+        lambda _url: None,
+        budget=ResearchBudget(max_searches=4, max_follow_up_searches=0, max_page_fetches=0),
+    )
+    assert [facet.subject for facet in material_facets(question, [])] == [
+        "asyncio.to_thread", "asyncio.to_thread",
+    ]
+    assert search.queries[:2] == [
+        ("site:docs.python.org/3/library/asyncio-task.html asyncio.to_thread asynchronously run function in a separate thread signature", 3),
+        ("site:docs.python.org/3/library/asyncio-task.html asyncio.to_thread propagate the current contextvars.Context to the worker thread", 3),
+    ]
+    assert collection.planning_error_code == "server"
+
+
 def test_short_unrelated_page_extract_is_reported_as_thin_content():
     question = "What is RAM?"
     url = "https://example.org/ram"
