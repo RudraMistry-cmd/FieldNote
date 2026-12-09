@@ -243,8 +243,13 @@ the test suite.
 ### DuckDuckGo (default, no key)
 
 Uses the documented DuckDuckGo Instant Answer JSON endpoint. It requires no
-credentials or paid account and is useful for development, but it is limited to
-instant answers and related topics rather than full web-result ranking.
+credentials or paid account and is useful for adapter development, but it is
+limited to instant answers and related topics rather than full web-result
+ranking. Ordinary keyword questions may return no source even after a bounded
+follow-up search. For general web research, explicitly configure a search
+provider with demonstrated keyword coverage, such as the optional Tavily
+adapter below. A public URL in the question can still be fetched directly
+through the guarded retriever; that does not establish keyword discovery.
 
 ### Tavily (optional, API key required)
 
