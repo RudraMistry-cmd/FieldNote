@@ -435,6 +435,20 @@ def test_late_document_section_beats_leading_repetitions_and_site_chrome_is_remo
     assert [str(link.url) for link in extracted.discovered_links] == ["https://example.org/reports/concurrency"]
 
 
+def test_late_descriptive_article_link_survives_early_generic_link_limit():
+    generic = '<p><a href="/studies/context-propagation">Read more</a></p>'
+    generic += "".join(f'<p><a href="/reference/{index}">Read more</a></p>' for index in range(40))
+    html = (f'<main><h1>Context propagation</h1>{generic}'
+            '<p><a href="/studies/context-propagation">Original study of context propagation</a></p></main>').encode()
+    source = extract_html(html, httpx2.URL("https://example.org/overview"),
+                          "text/html", datetime.now(UTC), None)
+    assert source is not None
+    assert len(source.discovered_links) == 32
+    assert str(source.discovered_links[0].url) == "https://example.org/studies/context-propagation"
+    assert source.discovered_links[0].title == "Original study of context propagation"
+    assert len({str(link.url) for link in source.discovered_links}) == 32
+
+
 def test_function_signature_grounds_the_adjacent_paragraph():
     question = "Compare api.open and api.reopen for retry behavior."
     passage = ("api.reopen(resource)\n\nResume a partially open resource.\n\n"

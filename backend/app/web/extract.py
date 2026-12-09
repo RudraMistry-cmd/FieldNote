@@ -18,6 +18,14 @@ _BLOCKS = {
 }
 _LINK_CHROME = _EXCLUDED | {"header"}
 _SITE_LINK = re.compile(r"(?:^|/)(?:about|account|auth|careers|community|contact|footer|home|login|logout|privacy|register|signup|terms)(?:[/._-]|$)", re.I)
+_GENERIC_LINK_WORDS = {"click", "details", "here", "learn", "more", "next", "previous", "read", "view"}
+
+
+def _link_priority(anchor: Tag, label: str) -> tuple[int, int]:
+    """Prefer descriptive links in article content before the 32-link limit."""
+    words = re.findall(r"[a-z0-9]{3,}", label.lower())
+    informative = sum(word not in _GENERIC_LINK_WORDS for word in words)
+    return (int(anchor.find_parent(("main", "article")) is not None), min(informative, 8))
 
 
 def _reading_text(root: Tag) -> str:
@@ -80,8 +88,8 @@ def extract_html(
                 break
     description = document.find("meta", attrs={"name": "description"})
     snippet = description.get("content") if description is not None else None
-    links: list[DiscoveredLink] = []
-    seen: set[str] = set()
+    candidates: dict[str, tuple[tuple[int, int], int, str]] = {}
+    position = 0
     for anchor in body.find_all("a", href=True):
         if any(parent.name in _LINK_CHROME or parent.get("role") in {"navigation", "banner", "contentinfo"}
                or parent.has_attr("hidden") or parent.get("aria-hidden") == "true"
@@ -95,15 +103,22 @@ def extract_html(
             if target.scheme not in {"http", "https"} or target.userinfo or target.path in {"", "/", "/index.html"} or _SITE_LINK.search(target.path):
                 continue
             normalized = str(target)
-            if normalized in seen or normalized == str(url):
+            if normalized == str(url):
                 continue
-            title_text = " ".join(anchor.get_text(" ", strip=True).split()) or normalized
-            seen.add(normalized)
-            links.append(DiscoveredLink(url=normalized, title=title_text[:200]))
-            if len(links) >= 32:
-                break
+            label = " ".join(anchor.get_text(" ", strip=True).split())
+            title_text = label or normalized
+            priority = _link_priority(anchor, label)
+            previous = candidates.get(normalized)
+            if previous is None or priority > previous[0]:
+                candidates[normalized] = (priority, position, title_text[:200])
+            position += 1
         except (ValueError, httpx2.InvalidURL):
             continue
+    # The fetcher caps HTML bytes, and Source caps links at 32. Selecting after
+    # scanning avoids spending all slots on early, low-information anchors.
+    ranked = sorted(candidates.items(), key=lambda item: (item[1][0], -item[1][1]), reverse=True)
+    links = [DiscoveredLink(url=target, title=details[2])
+             for target, details in ranked[:32]]
     return Source(
         url=str(url),
         title=title or url.host,

@@ -1,6 +1,9 @@
 import json
+from datetime import UTC, datetime
 from time import monotonic
 from uuid import uuid4
+
+import httpx2
 
 from app.coverage import material_facets
 from app.core.config import Settings
@@ -19,6 +22,7 @@ from app.corpus import ResearchCorpus
 from app.search.base import SearchProvider, SearchProviderError, SearchRequest
 from app.subjects import ResearchSubject
 from app.web import WebpageFetchError, WebpageFetcher
+from app.web.extract import extract_html
 
 
 class PlanModel:
@@ -1064,6 +1068,31 @@ def test_follows_a_discovered_link_with_parent_trace():
     followed = collection.fetch_debug[1]
     assert followed.parent_url == "https://example.org/landing"
     assert followed.reason
+
+
+def test_late_article_reference_is_fetched_with_parent_provenance():
+    search = Search({"primary source": ["https://example.org/overview"]})
+    generic = "".join(f'<p><a href="/reference/{index}">Read more</a></p>' for index in range(40))
+    html = (f'<main><h1>Context propagation</h1>{generic}'
+            '<p><a href="/studies/context-propagation">Original study of context propagation</a></p></main>').encode()
+    fetched = []
+
+    def fetch(url):
+        fetched.append(str(url))
+        if str(url).endswith("/overview"):
+            return extract_html(html, httpx2.URL(str(url)), "text/html", datetime.now(UTC), None)
+        return Source(url=url, title="Original study", extracted_text="The study documents context propagation.")
+
+    collection = collect_research(
+        ResearchRequest(question="Find the original study of context propagation."),
+        PlanModel([{"question": "Original source", "queries": ["primary source"]}]),
+        search, fetch,
+        budget=ResearchBudget(max_searches=1, max_follow_up_searches=0, max_page_fetches=2),
+    )
+    target = "https://example.org/studies/context-propagation"
+    assert fetched == ["https://example.org/overview", target]
+    assert collection.fetch_debug[-1].parent_url == "https://example.org/overview"
+    assert collection.corpus.get(target).extracted_text == "The study documents context propagation."
 
 
 def test_explicit_page_navigation_does_not_consume_planned_search_fetch_slot():
