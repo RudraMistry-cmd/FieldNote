@@ -29,6 +29,12 @@ _ALSO_REQUESTS_SOURCES = re.compile(
     r"|\bcompare\s+(?:it|this\s+source)\s+(?:with|against)\s+(?:other|additional)\s+sources\b",
     re.I,
 )
+_NEGATED_SOURCE_REQUEST = re.compile(
+    r"\b(?:do\s+not|don't|never|without)\s+(?:search|find|use|cite)\s+"
+    r"(?:(?:for|from)\s+)?(?:any\s+(?:other\s+)?)?"
+    r"(?:(?:other|additional|independent|external|alternative)\s+)?sources?\b",
+    re.I,
+)
 _COMPARISON = re.compile(r"(?:\bcompare\s+|\bdifference between\s+)?(.+?)\s+(?:versus|vs\.?|and)\s+(.+?)(?:\s*[:;]\s*|\s+(?:on|for|in terms of|across|regarding|with respect to)\s+)(.+)", re.I)
 _TRAILING_SCOPE = re.compile(
     r"(?is)^(?P<dimensions>.+?)(?:[.;!?]\s*|,\s*|\s+and\s+)"
@@ -56,8 +62,9 @@ def terms(value: str) -> set[str]:
 
 def explicit_source_only_request(question: str) -> bool:
     """Whether the user clearly designates supplied URLs as the sole evidence scope."""
+    positive_scope = _NEGATED_SOURCE_REQUEST.sub("", question)
     return bool(_URL.search(question) and _SOURCE_OF_RECORD.search(question)
-                and not _ALSO_REQUESTS_SOURCES.search(question))
+                and not _ALSO_REQUESTS_SOURCES.search(positive_scope))
 
 
 def is_title_only_passage(excerpt: str, source: Source) -> bool:

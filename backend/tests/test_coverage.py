@@ -318,6 +318,22 @@ def test_explicit_source_of_record_instructions_do_not_become_research_facets():
     )
 
 
+def test_negated_search_instruction_keeps_request_source_only_and_out_of_facets():
+    question = (
+        "The specific URL is the source I want checked: https://docs.python.org/3/library/asyncio-task.html. "
+        "According to that page, what does asyncio.to_thread do? Does it propagate the current context to the worker thread? "
+        "If the URL is unavailable, say so and do not search other sources."
+    )
+
+    facets = material_facets(question, [])
+
+    assert explicit_source_only_request(question)
+    assert [facet.label for facet in facets] == [
+        "asyncio.to_thread — operation and purpose",
+        "asyncio.to_thread — propagate the current context to the worker thread",
+    ]
+
+
 def test_list_definition_entries_require_a_matching_declared_count():
     question = "List three operating modes."
     facet = material_facets(question, [])[-1]
