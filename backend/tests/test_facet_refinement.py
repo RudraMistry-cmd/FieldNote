@@ -184,5 +184,6 @@ def test_identical_verified_span_from_distinct_assessments_renders_once():
     outcome = synthesize(ResearchRequest(question="Compare SQLite and PostgreSQL for operational overhead."),
                          refined, NoEdges(), can_call_model=lambda: False,
                          facet_claims=[(subject_facet.label, frozenset({"claim-1"}))])
-    assert outcome.answer.count("baseline server monthly fees") == 2  # claim and exact quote
+    assert outcome.answer.count("baseline server monthly fees") == 1
     assert len(outcome.record.citations) == 1
+    assert outcome.record.citations[0].excerpt == excerpt[:-1]

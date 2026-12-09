@@ -112,11 +112,17 @@ def _escape_text(text: str) -> str:
     return re.sub(r"([\\\`*_{}\[\]()#!|])", r"\\\1", safe)
 
 
+def _display_claim_text(text: str) -> str:
+    # Python's Sphinx documentation includes a pilcrow permalink marker in
+    # extracted paragraphs. It is navigation chrome, not part of the claim.
+    return re.sub(r"(?<=\S)¶(?=\s|$)", "", text)
+
+
 def _render(packet: EvidencePacket, claims: Sequence[PacketClaim], mode: SynthesisMode,
             diagnostics: tuple[str, ...] = (), *, facet_claims: Sequence[tuple[str, frozenset[str]]] = ()) -> SynthesisOutcome:
     if not claims:
         return SynthesisOutcome(_LIMITATION, SynthesisRecord(mode=SynthesisMode.LIMITATION, packet=packet), diagnostics)
-    lines = ["## Deterministic evidence synthesis", ""] if mode is SynthesisMode.DETERMINISTIC else []
+    lines: list[str] = []
     citations = []
     remaining = {claim.id: claim for claim in claims}
     headings: dict[str, str] = {}
@@ -132,7 +138,6 @@ def _render(packet: EvidencePacket, claims: Sequence[PacketClaim], mode: Synthes
         if claim.id in headings:
             lines.extend(("", f"### {_escape_text(headings[claim.id])}", ""))
         links = []
-        passages = []
         for passage in claim.passages:
             citation = ResolvedCitation(**passage.model_dump(), claim_id=claim.id, number=len(citations) + 1)
             citations.append(citation)
@@ -141,11 +146,10 @@ def _render(packet: EvidencePacket, claims: Sequence[PacketClaim], mode: Synthes
             destination = f"<{url}>" if "(" in url or ")" in url else url
             note = f" ({citation.locator})" if citation.locator else ""
             links.append(f"[Source {citation.number}]({destination}){note}")
-            if mode is SynthesisMode.DETERMINISTIC:
-                quote = "\n  > ".join(_escape_text(line) for line in citation.excerpt.splitlines())
-                passages.extend(("", f"  > {quote}", ""))
-        lines.append(f"- {_escape_text(claim.text)} {' '.join(links)}")
-        lines.extend(passages)
+        # Exact excerpts remain available in the citation/evidence record and
+        # source details; repeating whole passages here made fallback answers
+        # noisy and obscured the claim itself.
+        lines.append(f"- {_escape_text(_display_claim_text(claim.text))} {' '.join(links)}")
     if packet.limitations:
         lines.extend(("", "**Evidence limitations:** " + " ".join(packet.limitations)))
     return SynthesisOutcome("\n".join(lines).strip(), SynthesisRecord(

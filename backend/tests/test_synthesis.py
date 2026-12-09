@@ -119,8 +119,10 @@ def test_untrustworthy_or_unavailable_model_falls_back_without_repair(response, 
     assert result.record.mode is SynthesisMode.DETERMINISTIC
     assert result.diagnostics == (diagnostic,)
     assert len(model.calls) == 1
-    assert "Deterministic evidence synthesis" in result.answer
-    assert CLAIM in result.answer and EXCERPT in result.answer
+    assert "Deterministic evidence synthesis" not in result.answer
+    assert CLAIM in result.answer and EXCERPT not in result.answer
+    assert f"[Source 1]({source().url})" in result.answer
+    assert result.record.citations[0].excerpt == EXCERPT
     assert "backdoor" not in result.answer
     assert "untrusted.example" not in result.answer
     assert "private provider message" not in result.answer
@@ -187,6 +189,20 @@ def test_packet_excludes_instruction_like_excerpts_and_disables_markdown_in_data
     assert result.diagnostics == ("research_deadline",)
     assert not any(injection in item.text for item in built.claims)
     assert "(https://fake.example)" not in result.answer
+    assert result.record.citations[0].excerpt == excerpt
+
+
+def test_deterministic_answer_removes_python_docs_permalink_glyph_but_keeps_exact_excerpt():
+    excerpt = "asyncio.to_thread(func)¶ Asynchronously run function in a separate thread."
+    item = source()
+    item.extracted_text = excerpt
+    packet_with_anchor = build_evidence_packet(
+        EvidenceReport(assessments=[assessment(item, claim=excerpt, excerpts=[excerpt])]), [item], QUESTION.question,
+    )
+    result = synthesize(QUESTION, packet_with_anchor, Model(), can_call_model=lambda: False)
+
+    assert "¶" not in result.answer
+    assert "Asynchronously run function in a separate thread." in result.answer
     assert result.record.citations[0].excerpt == excerpt
 
 
