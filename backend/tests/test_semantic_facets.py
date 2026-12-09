@@ -213,3 +213,49 @@ def test_provider_failure_fallback_retains_scope_and_exact_source_guards():
 
     pdf_facet = facets[0].model_copy(update={"requires_pdf": True, "requires_page": True})
     assert verify_packet_facets([pdf_facet], base, [source], Broken())[0] == {}
+
+
+def test_small_team_qualifier_does_not_hide_direct_operational_overhead_evidence():
+    question = "Compare SQLite and PostgreSQL for concurrent write handling and operational overhead for a small team."
+    facets = material_facets(question, [])
+    postgres_overhead = next(f for f in facets if f.subject == "PostgreSQL" and "overhead" in f.criterion)
+    excerpt = (
+        "SQLite vs PostgreSQL\n\nPostgreSQL is a full client-server relational database. "
+        "It requires a server, connection management, and ongoing administration."
+    )
+    source = Source(url="https://example.org/sqlite-overview", title="What Is SQLite?", source_id="s1",
+                    extracted_text=excerpt)
+
+    mapping, error = verify_packet_facets(
+        [postgres_overhead], packet(source, excerpt), [source], DecisionModel([]),
+    )
+
+    assert error is None
+    assert mapping == {postgres_overhead.id: frozenset({"claim-1:1"})}
+
+    sqlite_overhead = next(f for f in facets if f.subject == "SQLite" and "overhead" in f.criterion)
+    excerpt = ("SQLite is suitable for small production sites with modest write volume, "
+               "a single application host, and simple operational needs.")
+    source = Source(url="https://example.org/sqlite-overview", title="SQLite overview", source_id="s2",
+                    extracted_text=excerpt)
+    mapping, error = verify_packet_facets(
+        [sqlite_overhead], packet(source, excerpt), [source], DecisionModel([]),
+    )
+    assert error is None
+    assert mapping == {sqlite_overhead.id: frozenset({"claim-1:1"})}
+
+
+def test_small_team_qualifier_does_not_make_generic_database_facts_overhead_evidence():
+    question = "Compare SQLite and PostgreSQL for operational overhead for a small team."
+    facets = material_facets(question, [])
+    postgres_overhead = next(f for f in facets if f.subject == "PostgreSQL" and "overhead" in f.criterion)
+    excerpt = "PostgreSQL is a full client-server relational database that supports complex queries."
+    source = Source(url="https://example.org/postgresql", title="PostgreSQL overview", source_id="s1",
+                    extracted_text=excerpt)
+
+    mapping, error = verify_packet_facets(
+        [postgres_overhead], packet(source, excerpt), [source], DecisionModel([]),
+    )
+
+    assert error is None
+    assert mapping == {}

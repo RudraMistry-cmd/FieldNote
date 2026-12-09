@@ -144,9 +144,11 @@ def _matches_criterion(facet: QuestionFacet, text: str) -> bool:
             r"(?:\w+\s+){0,8}(?:concurrently|simultaneously|in parallel)\b"
             r"|\bconcurrent\s+transactions\s+(?:\w+\s+){0,3}(?:write|update|insert)\b", text, re.I,
         ))
-    if criterion == {"operational", "overhead"}:
+    if {"operational", "overhead"} <= criterion:
         return bool(re.search(
-            r"\b(?:requires?\s+no\s+administration|zero[- ]configuration|no\s+(?:separate\s+)?server\s+process|"
+            r"\b(?:requires?\s+no\s+administration|zero[- ]configuration|"
+            r"simple\s+operational\s+(?:needs?|requirements?|setup)|"
+            r"no\s+(?:separate\s+)?server\s+process|"
             r"(?:runs?\s+)?without\s+a\s+(?:separate\s+)?server|not\s+a\s+separate\s+server|"
             r"(?:requires?|must(?:\s+have)?|needs?)\s+(?:(?:a|an|separate|dedicated|database)\s+){0,3}"
             r"(?:server(?:\s+process)?|administration|configuration)|"
@@ -249,8 +251,17 @@ def material_facets(question: str, planned: Sequence[str], subject: str | None =
     source_hint_match = _DOCUMENT_REFERENCE.search(f"{question} {subject or ''}")
     source_hint = source_hint_match.group(0) if source_hint_match else None
     question = re.split(r"\n\s*\n(?:Task objective:|Assume familiarity|Explain for someone)", question, maxsplit=1)[0]
+    question_without_urls = _URL.sub("", question)
+    if _URL.search(question):
+        # URL patterns consume trailing punctuation such as `),`; when a URL
+        # was parenthesized, remove the unmatched opener before the next clause.
+        question_without_urls = re.sub(
+            r"\(\s+(?=(?:what|how|which|whether|does|do|can|is|are|list|name|identify)\b)",
+            ", ", question_without_urls, flags=re.I,
+        )
+        question_without_urls = re.sub(r"\s+,", ",", question_without_urls)
     original = re.split(r"\s+(?:use|cite|give the (?:section|physical page|page number|page locator))\b",
-                        _URL.sub("", question).strip(), maxsplit=1,
+                        question_without_urls.strip(), maxsplit=1,
                         flags=re.I)[0].strip(" .?")
     # Source URLs are retrieval instructions, not question subjects. Removing a
     # URL alone leaves fragments such as "Using the docs at and, compare ..."

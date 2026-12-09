@@ -237,6 +237,16 @@ def test_authority_qualified_multi_part_pdf_question_requires_exact_definition_a
     assert all(facet.source_hint == "NIST SP 800-145" for facet in material_facets(
         "What is cloud computing? Give the physical page number.", [], "NIST SP 800-145",
     ))
+    with_url = material_facets(
+        "According to NIST SP 800-145 "
+        "(https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-145.pdf), "
+        "what is cloud computing and what are its five essential characteristics? "
+        "Cite the specification and give the physical PDF page number.", [],
+    )
+    assert len(with_url) == len(facets)
+    assert with_url[0].criterion == definition.criterion
+    assert "(" not in with_url[0].label
+    assert all(facet.source_hint == "NIST SP 800-145" for facet in with_url)
 
     page_text = (
         "2. The NIST Definition of Cloud Computing\n"
