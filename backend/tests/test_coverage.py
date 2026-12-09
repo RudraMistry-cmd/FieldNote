@@ -374,6 +374,23 @@ def test_comma_joined_source_only_definition_list_and_page_requests_split_cleanl
     assert facets[2].requires_page
 
 
+def test_natural_contextvar_question_splits_apis_and_worker_thread_changes():
+    question = (
+        "How do asyncio.create_task and asyncio.to_thread propagate contextvars.Context, "
+        "and if code in the worker thread changes a ContextVar value, does that change "
+        "propagate back to the caller?"
+    )
+
+    facets = material_facets(question, [])
+
+    assert [(facet.subject, facet.criterion) for facet in facets] == [
+        ("asyncio.create_task", "copy the current context when the task is created"),
+        ("asyncio.to_thread", "propagate the current context to the worker thread"),
+        ("asyncio.to_thread",
+         "whether changes to a ContextVar value in the worker thread propagate back to the caller"),
+    ]
+
+
 def test_list_definition_entries_require_a_matching_declared_count():
     question = "List three operating modes."
     facet = material_facets(question, [])[-1]

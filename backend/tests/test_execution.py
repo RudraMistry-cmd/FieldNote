@@ -6,6 +6,7 @@ from app.coverage import material_facets
 from app.core.config import Settings
 from app.execution import (ConfiguredResearchRunner, DeadlineModel, ResearchBudget,
                            ResearchCollection, _facet_verification_deadline, _merge_evidence_passes,
+                           _needs_contextvar_semantics,
                            _unanswered_facets, collect_research,
                            follow_up_unanswered_facets)
 from app.llm import ModelProviderError, ModelRequest, ModelResponse
@@ -479,6 +480,18 @@ def test_unanswered_contextvar_mutation_targets_official_context_semantics():
     assert search.queries[0][0].startswith("site:docs.python.org/3/library/contextvars.html")
     assert outcome.fetch_debug[-1].status == "fetched"
     assert len(outcome.corpus.sources()) == 3
+
+
+def test_natural_contextvar_facet_uses_official_semantics_after_api_support():
+    question = (
+        "How do asyncio.create_task and asyncio.to_thread propagate contextvars.Context, "
+        "and if code in the worker thread changes a ContextVar value, does that change "
+        "propagate back to the caller?"
+    )
+    facets = material_facets(question, [])
+    mutation = facets[2]
+
+    assert _needs_contextvar_semantics(mutation, facets, [mutation])
 
 
 def test_follow_up_keeps_resolved_subject_and_excludes_facet_url():

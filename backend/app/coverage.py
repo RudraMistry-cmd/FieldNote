@@ -386,7 +386,7 @@ def material_facets(question: str, planned: Sequence[str], subject: str | None =
         else:
             split = [part.strip(" ,;.?") for part in re.split(
                 r"[?;]|,\s*(?=(?:how|what|when|why|where|which)\b)"
-                r"|\s+and\s+(?=(?:how|what|when|why|where|which|does|do|can|is|are|on\s+which)\b)",
+                r"|\s+and\s+(?=(?:how|what|when|why|where|which|does|do|can|is|are|if|on\s+which)\b)",
                 original, flags=re.I,
             ) if part.strip(" ,;.?") and not re.match(
                 r"\s*(?:on\s+which|give\s+(?:the\s+)?(?:physical\s+)?(?:PDF\s+)?page)", part, re.I,
@@ -400,7 +400,28 @@ def material_facets(question: str, planned: Sequence[str], subject: str | None =
         ))
         if len(operation_targets) == 1 and len(api_names) <= 1:
             api_names = operation_targets
-        if (len(api_names) == 2 and len(labels) == 2
+        context_apis = tuple(api for api in api_names
+                             if api in {"asyncio.create_task", "asyncio.to_thread"})
+        api_pair = set(context_apis) == {"asyncio.create_task", "asyncio.to_thread"}
+        if (api_pair and len(labels) == 2
+                and re.search(r"\bcontext(?:vars?)?\b", labels[0], re.I)
+                and re.search(r"\b(?:worker\s+thread|thread)\b", labels[1], re.I)
+                and re.search(r"\bcontextvar\b", labels[1], re.I)
+                and re.search(r"\b(?:chang|rebind|mutat)\w*\b", labels[1], re.I)):
+            facets.extend((
+                QuestionFacet(label="asyncio.create_task — copy current context when the task is created",
+                              subject="asyncio.create_task",
+                              criterion="copy the current context when the task is created"),
+                QuestionFacet(label="asyncio.to_thread — propagate current context to the worker thread",
+                              subject="asyncio.to_thread",
+                              criterion="propagate the current context to the worker thread"),
+                QuestionFacet(
+                    label="asyncio.to_thread — whether worker-thread ContextVar changes propagate back",
+                    subject="asyncio.to_thread",
+                    criterion="whether changes to a ContextVar value in the worker thread propagate back to the caller",
+                ),
+            ))
+        elif (len(api_names) == 2 and len(labels) == 2
                 and (re.search(r"\binside each\b", labels[1], re.I) or separate_api_request)
                 and (last := list(re.finditer(re.escape(api_names[-1]), labels[0], re.I)))):
             second_dimension = (
