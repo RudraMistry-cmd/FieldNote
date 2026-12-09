@@ -840,7 +840,7 @@ class ConfiguredResearchRunner:
                     id=claim.id,
                     source_digest=sha256(claim.passages[0].source_id.encode("utf-8")).hexdigest()[:16],
                     source_digests=[sha256(passage.source_id.encode("utf-8")).hexdigest()[:16]
-                                    for passage in claim.passages],
+                                    for passage in claim.passages[:2]],
                 ) for claim in packet.claims],
                 selected_ids=[claim.id for claim in packet.claims],
                 link_count=len(packet_links), links=packet_links[:32],
@@ -883,7 +883,7 @@ class ConfiguredResearchRunner:
                         id=claim.id,
                         source_digest=sha256(claim.passages[0].source_id.encode("utf-8")).hexdigest()[:16],
                         source_digests=[sha256(passage.source_id.encode("utf-8")).hexdigest()[:16]
-                                        for passage in claim.passages],
+                                        for passage in claim.passages[:2]],
                         facet_ids=[facet.id for facet in facets if any(
                             passage_id.startswith(f"{claim.id}:") for passage_id in
                             semantic_support.get(facet.id, frozenset()))],

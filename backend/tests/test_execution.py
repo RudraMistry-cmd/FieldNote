@@ -771,10 +771,10 @@ def test_exhausted_comparison_deadline_keeps_opt_in_packet_trace(monkeypatch):
     assert "budget exhausted" in (result.error or "").lower()
 
 
-def _run_two_source_trace(monkeypatch, *, legacy: bool):
+def _run_two_source_trace(monkeypatch, *, legacy: bool, source_count: int = 2):
     question = "What does the service support?"
     excerpt = "The service supports signed requests."
-    urls = ["https://one.example/spec", "https://two.example/spec"]
+    urls = [f"https://{name}.example/spec" for name in ("one", "two", "three")[:source_count]]
 
     class Model:
         def generate(self, request):
@@ -794,7 +794,7 @@ def _run_two_source_trace(monkeypatch, *, legacy: bool):
 
     settings = Settings(_env_file=None, model_provider="ollama", model_name="test",
                         research_max_searches=1, research_max_follow_up_searches=0,
-                        research_max_page_fetches=2, research_audit_trace=True)
+                        research_max_page_fetches=source_count, research_audit_trace=True)
     monkeypatch.setattr("app.execution.get_configured_model_provider", lambda _: Model())
     monkeypatch.setattr("app.execution.get_configured_provider", lambda _: Search({"service support": urls}))
     monkeypatch.setattr("app.execution.WebpageFetcher.fetch", lambda _self, url, **kwargs: Source(
@@ -825,6 +825,15 @@ def test_trace_maps_legacy_multisource_assessment_without_inventing_passage_link
     assert len(set(packet.items[0].source_digests)) == 2
     assert synthesis.selected_ids == ["claim-1"]
     assert "one.example" not in "".join(stage.model_dump_json() for stage in result.research_debug.evidence_trace)
+
+
+def test_trace_bounds_source_digests_when_a_claim_has_more_than_two_sources(monkeypatch):
+    result = _run_two_source_trace(monkeypatch, legacy=True, source_count=3)
+
+    assert result.status is ResearchStatus.COMPLETED
+    packet = next(stage for stage in result.research_debug.evidence_trace if stage.stage == "packet")
+    assert len(packet.items[0].source_digests) == 2
+    assert packet.link_count == 1
 
 
 def test_trace_preserves_both_pass_origins_after_follow_up_merge(monkeypatch):

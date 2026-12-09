@@ -4,7 +4,7 @@ Use a private test workspace. Keep the recorded questions and source links with 
 
 ## Start locally
 
-1. Start Ollama and verify that the selected model appears in FieldNote Settings. The documented audit configuration used `llama3.2:3b` and keyless search.
+1. Configure the approved model provider and verify that the selected model appears in FieldNote Settings. For the current FieldNote acceptance runs, use the configured Google/Gemini provider; do not change the user's saved provider or credentials as part of testing. Configure search separately and note whether it is keyless or uses Tavily.
 2. Start the backend and frontend in separate terminals using the README. In the backend terminal, the app target is `app.main:app`. Open the local frontend and check that the sidebar indicates API connectivity.
 3. If you are using an invited workspace instead, enter the workspace name and the access key from the operator. Sign out at the end. Keep the access key out of screenshots and this record.
 
