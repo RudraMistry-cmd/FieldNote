@@ -12,7 +12,7 @@ Global conversations do not read project context unless a project association is
 
 ## Persistence and deletion
 
-Project tables use foreign keys and schema migration 4 in the existing SQLite database. Archive is reversible. Delete is a soft deletion of the project row followed by cascading removal of project artifacts and searchable memory; linked research jobs remain in global history.
+Project tables use foreign keys and schema migration 4 in the existing SQLite database. Archive is reversible. Delete soft-deletes the project row and removes project sources, findings, notes, memory, conversions, conversation links, and research-run links. Existing project-scoped graph, analysis, workflow, and monitor cleanup also runs. A conversation explicitly attached or converted from global history is detached and remains globally available. A conversation first associated by a project message follows conversation deletion: its messages, summary, and subject state are removed and direct reads are denied. Ordinary historical research jobs remain in global history, including their input snapshots; workflow child jobs follow the workflow cleanup policy. Earlier workspace exports remain independently restorable. This operation is not a complete historical-data purge.
 
 ## API
 

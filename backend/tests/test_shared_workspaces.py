@@ -134,6 +134,27 @@ def test_conversation_delete_does_not_purge_job_snapshot_or_prior_export(tmp_pat
     ).status_code == 200
 
 
+def test_project_delete_revokes_scoped_conversation_detail_but_preserves_attached_global(tmp_path):
+    settings, headers = make_profile(tmp_path, "project-delete")
+    client = TestClient(create_app(settings), headers=headers)
+    project = client.post("/v1/projects", json={"title": "Private project"}).json()["id"]
+    global_id = client.post("/v1/conversations", json={"title": "Existing global"}).json()["id"]
+    assert client.post(f"/v1/projects/{project}/conversations", json={"conversation_id": global_id}).status_code == 200
+    owned_id = client.post("/v1/conversations", json={"title": "Project thread"}).json()["id"]
+    sent = client.post(f"/v1/conversations/{owned_id}/messages", json={
+        "text": "Private project question", "project_id": project,
+    })
+    assert sent.status_code == 201
+    job_id = sent.json()["messages"][-1]["research_run_id"]
+
+    assert client.delete(f"/v1/projects/{project}").status_code == 204
+    assert client.get(f"/v1/projects/{project}").status_code == 404
+    assert client.get(f"/v1/conversations/{owned_id}").status_code == 404
+    assert client.get(f"/v1/conversations/{global_id}").status_code == 200
+    assert [item["id"] for item in client.get("/v1/conversations").json()] == [global_id]
+    assert client.get(f"/research/{job_id}").json()["request"]["question"] == "Private project question"
+
+
 def test_shared_request_body_cors_rate_and_queue_bounds(tmp_path):
     profile, headers = make_profile(tmp_path, "alice")
     app = create_app(profile)

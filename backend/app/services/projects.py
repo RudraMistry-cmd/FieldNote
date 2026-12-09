@@ -132,14 +132,37 @@ class ProjectService:
     def delete(self, project_id: UUID) -> None:
         monitor_jobs = []
         with self.store.connection(write=True) as connection:
-            self._find(connection, project_id)
-            connection.execute("UPDATE projects SET deleted=1, archived=1, revision=revision+1, updated_at=? WHERE id=?", (datetime.now(UTC).isoformat(), str(project_id)))
-            connection.execute("DELETE FROM project_memory WHERE project_id=?", (str(project_id),))
+            project = self._find(connection, project_id, include_deleted=True)
+            key = str(project_id)
+            now = datetime.now(UTC).isoformat()
+            if not project["deleted"]:
+                connection.execute("UPDATE projects SET deleted=1, archived=1, revision=revision+1, updated_at=? WHERE id=?", (now, key))
+            # Explicit imports predate the project and return to global history.
+            # A conversation first associated by a project message is scoped to
+            # that project and follows the existing conversation-delete policy.
+            linked = {row["conversation_id"]: row["provenance"] for row in connection.execute(
+                "SELECT conversation_id, provenance FROM project_conversations WHERE project_id=?", (key,)
+            )}
+            owned = {conversation_id for conversation_id, provenance in linked.items()
+                     if provenance == "conversation-message"}
+            owned.update(row["id"] for row in connection.execute(
+                "SELECT id FROM conversations WHERE project_id=?", (key,)
+            ) if row["id"] not in linked)
+            for conversation_id in owned:
+                connection.execute("DELETE FROM conversation_subjects WHERE conversation_id=?", (conversation_id,))
+                connection.execute("DELETE FROM conversation_summaries WHERE conversation_id=?", (conversation_id,))
+                connection.execute("DELETE FROM conversation_messages WHERE conversation_id=?", (conversation_id,))
+                connection.execute("UPDATE conversations SET deleted=1, archived=1, project_id=NULL, revision=revision+1, updated_at=? WHERE id=? AND deleted=0", (now, conversation_id))
+            connection.execute("UPDATE conversations SET project_id=NULL, revision=revision+1, updated_at=? WHERE project_id=?", (now, key))
             if connection.execute("SELECT 1 FROM sqlite_master WHERE name='monitors'").fetchone():
                 checks = connection.execute("""SELECT c.payload FROM monitor_checks c JOIN monitors m ON m.id=c.monitor_id
-                    WHERE m.project_id=? AND c.status IN ('queued','running')""", (str(project_id),))
-                monitor_jobs = [key for row in checks if (key := MonitorCheck.model_validate_json(row[0]).job_id)]
-                connection.execute("DELETE FROM monitors WHERE project_id=?", (str(project_id),))
+                    WHERE m.project_id=? AND c.status IN ('queued','running')""", (key,))
+                monitor_jobs = [job_id for row in checks
+                                if (job_id := MonitorCheck.model_validate_json(row[0]).job_id)]
+                connection.execute("DELETE FROM monitors WHERE project_id=?", (key,))
+            for table in ("project_conversions", "project_conversations", "project_research_runs",
+                          "project_sources", "project_findings", "project_notes", "project_memory"):
+                connection.execute(f"DELETE FROM {table} WHERE project_id=?", (key,))
         if monitor_jobs:
             from app.services.research_jobs import ResearchJobNotFoundError, ResearchJobService
 
@@ -156,14 +179,21 @@ class ProjectService:
     def attach_conversation(self, project_id: UUID, body: ProjectAttachConversation) -> ProjectConversationLink:
         with self.store.connection(write=True) as connection:
             self._find(connection, project_id)
+            if body.provenance == "conversation-message":
+                raise ProjectInvalidLink("This provenance is reserved for project conversations.")
             if connection.execute("SELECT 1 FROM conversations WHERE id=? AND deleted=0", (str(body.conversation_id),)).fetchone() is None:
                 raise ProjectInvalidLink("Conversation not found.")
             existing = connection.execute("SELECT project_id FROM conversations WHERE id=?", (str(body.conversation_id),)).fetchone()
             if existing and existing["project_id"] not in (None, str(project_id)):
                 raise ProjectInvalidLink("Conversation already belongs to another project.")
             now = datetime.now(UTC).isoformat()
+            prior_link = connection.execute(
+                "SELECT provenance FROM project_conversations WHERE project_id=? AND conversation_id=?",
+                (str(project_id), str(body.conversation_id)),
+            ).fetchone()
+            provenance = "conversation-message" if prior_link and prior_link["provenance"] == "conversation-message" else body.provenance
             connection.execute("UPDATE conversations SET project_id=?, updated_at=?, revision=revision+1 WHERE id=?", (str(project_id), now, str(body.conversation_id)))
-            connection.execute("INSERT OR REPLACE INTO project_conversations(project_id,conversation_id,provenance,attached_at) VALUES(?,?,?,?)", (str(project_id), str(body.conversation_id), body.provenance, now))
+            connection.execute("INSERT OR REPLACE INTO project_conversations(project_id,conversation_id,provenance,attached_at) VALUES(?,?,?,?)", (str(project_id), str(body.conversation_id), provenance, now))
             row = connection.execute("SELECT * FROM project_conversations WHERE project_id=? AND conversation_id=?", (str(project_id), str(body.conversation_id))).fetchone()
             return ProjectConversationLink.model_validate(dict(row))
 
