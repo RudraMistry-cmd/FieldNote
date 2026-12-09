@@ -45,6 +45,25 @@ def test_project_lifecycle_artifacts_and_restart_persistence(project_services):
     assert detail.memory[0].id == memory.id
 
 
+def test_project_delete_hides_workspace_but_retains_nonmemory_rows(project_services):
+    jobs, conversations, projects = project_services
+    project = projects.create(ProjectCreate(title="Retention boundary"))
+    note = projects.create_note(project.id, ProjectNoteCreate(title="Private note", text="Private body"))
+    memory = projects.save_memory(project.id, ProjectMemoryCreate(text="Private preference"))
+    conversation = conversations.create("Project conversation")
+    projects.attach_conversation(project.id, ProjectAttachConversation(conversation_id=conversation.id))
+
+    projects.delete(project.id)
+    with pytest.raises(ProjectNotFound):
+        projects.get(project.id)
+    with projects.store.connection() as connection:
+        assert connection.execute("SELECT deleted FROM projects WHERE id=?", (str(project.id),)).fetchone()[0] == 1
+        assert connection.execute("SELECT text FROM project_notes WHERE id=?", (str(note.id),)).fetchone()[0] == "Private body"
+        assert connection.execute("SELECT 1 FROM project_memory WHERE id=?", (str(memory.id),)).fetchone() is None
+        assert connection.execute("SELECT 1 FROM project_conversations WHERE project_id=?", (str(project.id),)).fetchone() is not None
+    assert conversations.get(conversation.id).id == conversation.id
+
+
 def test_project_conversation_scope_and_conversion_provenance(project_services):
     jobs, conversations, projects = project_services
     project = projects.create(ProjectCreate(title="Scoped notebook"))

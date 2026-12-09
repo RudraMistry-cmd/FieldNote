@@ -1,3 +1,4 @@
+import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 from secrets import token_urlsafe
@@ -93,6 +94,44 @@ def test_private_workspaces_segregate_ids_and_exports(tmp_path):
     wrong, _ = make_profile(tmp_path / "recovery", "carol")
     with pytest.raises(ValueError, match="does not match"):
         restore_workspace(destination, wrong.shared_data_dir)
+
+
+def test_conversation_delete_does_not_purge_job_snapshot_or_prior_export(tmp_path):
+    """Document the current delete/backup boundary without touching user data."""
+    settings, headers = make_profile(tmp_path, "retention")
+    client = TestClient(create_app(settings), headers=headers)
+    conversation = client.post("/v1/conversations", json={"title": "Retention check"}).json()["id"]
+    question = "What does a private research question retain?"
+    sent = client.post(f"/v1/conversations/{conversation}/messages", json={"text": question})
+    assert sent.status_code == 201
+    job_id = sent.json()["messages"][-1]["research_run_id"]
+    followup = client.post(f"/v1/conversations/{conversation}/messages", json={"text": "Why?"})
+    assert followup.status_code == 201
+    followup_job = followup.json()["messages"][-1]["research_run_id"]
+    assert question in client.get(f"/research/{followup_job}").json()["request"]["prior_user_questions"]
+    before_delete = tmp_path / "before-delete.sqlite3"
+    export_workspace(settings.shared_data_dir, before_delete)
+
+    assert client.delete(f"/v1/conversations/{conversation}").status_code == 204
+    assert client.get(f"/v1/conversations/{conversation}").status_code == 404
+    assert client.get(f"/research/{job_id}").json()["request"]["question"] == question
+    assert question in client.get(f"/research/{followup_job}").json()["request"]["prior_user_questions"]
+    with sqlite3.connect(settings.shared_data_dir / "workspace.sqlite3") as connection:
+        assert connection.execute("SELECT COUNT(*) FROM conversation_messages WHERE conversation_id=?", (conversation,)).fetchone()[0] == 0
+
+    after_delete = tmp_path / "after-delete.sqlite3"
+    export_workspace(settings.shared_data_dir, after_delete)
+    for backup in (before_delete, after_delete):
+        recovered, recovered_headers = make_profile(tmp_path / backup.stem, "retention")
+        restore_workspace(backup, recovered.shared_data_dir)
+        restored_client = TestClient(create_app(recovered), headers=recovered_headers)
+        assert restored_client.get(f"/research/{job_id}").json()["request"]["question"] == question
+        assert question in restored_client.get(f"/research/{followup_job}").json()["request"]["prior_user_questions"]
+    restored_before, restored_headers = make_profile(tmp_path / "restore-before", "retention")
+    restore_workspace(before_delete, restored_before.shared_data_dir)
+    assert TestClient(create_app(restored_before), headers=restored_headers).get(
+        f"/v1/conversations/{conversation}"
+    ).status_code == 200
 
 
 def test_shared_request_body_cors_rate_and_queue_bounds(tmp_path):
