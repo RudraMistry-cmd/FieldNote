@@ -199,6 +199,26 @@ def test_authority_qualified_pdf_definition_matches_its_exact_page_passage():
         pages=[SourcePage(page_number=3, text=mirror_intro)],
     )
     assert not passage_relevant(facets[0], mirror_intro, mirror)
+    exact_definition_mirror = mirror.model_copy(update={
+        "extracted_text": excerpt,
+        "pages": [SourcePage(page_number=6, text=excerpt)],
+    })
+    assert not passage_relevant(facets[0], excerpt, exact_definition_mirror)
+    exact_mirror_citation = ResolvedCitation(
+        source_id=exact_definition_mirror.source_id,
+        title=exact_definition_mirror.title,
+        url=exact_definition_mirror.url,
+        excerpt=excerpt,
+        claim_id="claim-mirror-definition",
+        number=2,
+        locator="page 6",
+    )
+    exact_mirror_record = SynthesisRecord(
+        packet=EvidencePacket(), citations=(exact_mirror_citation,), mode="deterministic_evidence"
+    )
+    assert assess_coverage(
+        facets[:1], EvidenceReport(), exact_mirror_record, [exact_definition_mirror]
+    )[0].status == "unanswered"
 
     weak_citation = ResolvedCitation(source_id=mirror.source_id, title=mirror.title, url=mirror.url,
                                     excerpt=mirror_intro, claim_id="claim-weak", number=1, locator="page 3")

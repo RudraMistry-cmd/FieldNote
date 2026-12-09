@@ -568,6 +568,10 @@ def _source_matches_hint(hint: str, source: Source) -> bool:
     identity = f"{source.title} {urlsplit(str(source.url)).path}"
     normalized_hint = re.sub(r"[^a-z0-9]", "", hint.casefold())
     normalized_identity = re.sub(r"[^a-z0-9]", "", identity.casefold())
+    if re.fullmatch(r"NIST\s+SP\s+\d+(?:-\d+)*", hint, re.I):
+        host = (urlsplit(str(source.url)).hostname or "").casefold()
+        if host != "nist.gov" and not host.endswith(".nist.gov"):
+            return False
     return bool(normalized_hint and normalized_hint in normalized_identity)
 
 

@@ -267,6 +267,15 @@ def collect_research(
         query_candidates = api_primary_queries
     else:
         query_candidates = (*comparison_queries, *_queries(plan))
+    standard_source_queries = tuple(dict.fromkeys(
+        f'site:nvlpubs.nist.gov/nistpubs/ "{facet.source_hint}" '
+        f'"The NIST Definition of Cloud Computing" PDF'
+        for facet in facets
+        if facet.source_hint and (facet.requires_page or facet.item_count)
+        and re.fullmatch(r"NIST\s+SP\s+\d+(?:-\d+)*", facet.source_hint, re.I)
+    ))
+    if standard_source_queries:
+        query_candidates = (*standard_source_queries, *query_candidates)
     queries = () if source_only else tuple(dict.fromkeys(query_candidates))[:budget.max_searches]
     comparison_work = any(facet.subject and facet.other_subject for facet in facets)
     reserved_follow_up_pages = (

@@ -219,6 +219,26 @@ def test_known_database_comparison_searches_primary_docs_then_planned_queries():
     assert collection.queries_attempted == tuple(query for query, _ in search.queries)
 
 
+def test_nist_standard_page_and_counted_list_prioritizes_official_pdf_search():
+    question = (
+        "According to NIST SP 800-145, what is cloud computing and what are its five "
+        "essential characteristics? Cite the specification and give the physical page number."
+    )
+    search = Search({})
+    collection = collect_research(
+        ResearchRequest(question=question),
+        PlanModel([{"question": question, "queries": ["cloud computing NIST standard"]}]),
+        search, lambda _url: None,
+        budget=ResearchBudget(max_searches=4, max_follow_up_searches=0, max_page_fetches=0),
+    )
+
+    assert search.queries[0][0] == (
+        'site:nvlpubs.nist.gov/nistpubs/ "NIST SP 800-145" '
+        '"The NIST Definition of Cloud Computing" PDF'
+    )
+    assert collection.queries_attempted[0] == search.queries[0][0]
+
+
 def test_long_explicit_url_api_question_searches_after_transient_planner_failure():
     question = (
         "Using the official Python docs at https://docs.python.org/3/library/asyncio-task.html "
