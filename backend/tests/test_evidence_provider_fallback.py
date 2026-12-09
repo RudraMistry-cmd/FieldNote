@@ -119,4 +119,6 @@ def test_normal_runner_keeps_provider_diagnostic_and_partial_status(monkeypatch)
     assert result.diagnostic.stage == "evaluating"
     assert result.synthesis.citations
     assert all(citation.excerpt in {TASK, THREAD} for citation in result.synthesis.citations)
+    assert "Evidence evaluation did not complete. Strict fallback kept only exact, source-backed passages" in result.error
+    assert "Some questions or claims remain unverified" not in result.error
     assert "private provider detail" not in result.model_dump_json()

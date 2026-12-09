@@ -92,11 +92,14 @@ def build_evidence_packet(
     limitations = []
     if any(a.status is EvidenceStatus.CONFLICTING for a in evidence.assessments):
         limitations.append("The retained evidence contains unresolved contradictions.")
-    if evidence.unresolved or any(a.status in {EvidenceStatus.WEAKLY_SUPPORTED, EvidenceStatus.UNKNOWN}
-                                  for a in evidence.assessments):
-        limitations.append("Some questions or claims remain unverified. See the evidence report for details.")
     if evidence.provider_error_code:
-        limitations.append("Evidence evaluation did not complete.")
+        limitations.append(
+            "Evidence evaluation did not complete. Strict fallback kept only exact, source-backed passages; "
+            "other claims or contradictions may remain unreviewed."
+        )
+    elif evidence.unresolved or any(a.status in {EvidenceStatus.WEAKLY_SUPPORTED, EvidenceStatus.UNKNOWN}
+                                    for a in evidence.assessments):
+        limitations.append("Some questions or claims remain unverified. See the evidence report for details.")
 
     inferred_claims = _context_write_inferences(evidence, sources, facets)
     if inferred_claims:

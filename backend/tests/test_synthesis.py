@@ -153,6 +153,22 @@ def test_no_evidence_means_no_model_call_and_explicit_limitation():
     assert "Evidence limitation" in result.answer
 
 
+def test_provider_degraded_packet_uses_precise_partial_evaluation_limitation():
+    item = source()
+    report = EvidenceReport(
+        assessments=[assessment(item)],
+        unresolved=["Evidence selection provider failed; exact source passages were retained."],
+        provider_error_code="server",
+    )
+
+    built = build_evidence_packet(report, [item], QUESTION.question)
+
+    assert len(built.claims) == 1
+    assert any("Strict fallback kept only exact, source-backed passages" in note for note in built.limitations)
+    assert any("may remain unreviewed" in note for note in built.limitations)
+    assert not any("Some questions or claims remain unverified" in note for note in built.limitations)
+
+
 def test_packet_accepts_verified_and_corroborated_claims_only_with_exact_source_support():
     first = source()
     second = source("src2", "https://another.example/spec")
