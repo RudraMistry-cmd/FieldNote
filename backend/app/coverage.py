@@ -18,6 +18,17 @@ _NUMBERS = {name: i for i, name in enumerate(
     ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 )}
 _URL = re.compile(r"https?://[^\s<>]+", re.I)
+_SOURCE_OF_RECORD = re.compile(
+    r"\b(?:the\s+)?(?:specific\s+)?(?:url|link)\s+is\s+(?:the\s+)?source\s+i\s+want\s+checked\b"
+    r"|\buse\s+only\s+(?:the\s+)?(?:provided\s+)?(?:url|link|source)\b",
+    re.I,
+)
+_ALSO_REQUESTS_SOURCES = re.compile(
+    r"\b(?:also\s+)?(?:search|find|use|cite)\s+(?:for|from|other|additional|independent)\s+sources\b"
+    r"|\b(?:cross[- ]check|corroborate)\b[^.!?]{0,120}\b(?:with|against)\s+(?:other|additional|independent)\s+sources\b"
+    r"|\bcompare\s+(?:it|this\s+source)\s+(?:with|against)\s+(?:other|additional)\s+sources\b",
+    re.I,
+)
 _COMPARISON = re.compile(r"(?:\bcompare\s+|\bdifference between\s+)?(.+?)\s+(?:versus|vs\.?|and)\s+(.+?)(?:\s*[:;]\s*|\s+(?:on|for|in terms of|across|regarding|with respect to)\s+)(.+)", re.I)
 _TRAILING_SCOPE = re.compile(
     r"(?is)^(?P<dimensions>.+?)(?:[.;!?]\s*|,\s*|\s+and\s+)"
@@ -41,6 +52,12 @@ def terms(value: str) -> set[str]:
     return {word.removesuffix("s") if len(word) > 4 else word
             for word in re.findall(r"[a-z0-9_]+", _URL.sub("", value).lower())
             if word not in _STOP}
+
+
+def explicit_source_only_request(question: str) -> bool:
+    """Whether the user clearly designates supplied URLs as the sole evidence scope."""
+    return bool(_URL.search(question) and _SOURCE_OF_RECORD.search(question)
+                and not _ALSO_REQUESTS_SOURCES.search(question))
 
 
 def is_title_only_passage(excerpt: str, source: Source) -> bool:
@@ -248,6 +265,7 @@ def _comparison_dimensions(value: str) -> str:
 
 
 def material_facets(question: str, planned: Sequence[str], subject: str | None = None) -> list[QuestionFacet]:
+    source_only = explicit_source_only_request(question)
     source_hint_match = _DOCUMENT_REFERENCE.search(f"{question} {subject or ''}")
     source_hint = source_hint_match.group(0) if source_hint_match else None
     question = re.split(r"\n\s*\n(?:Task objective:|Assume familiarity|Explain for someone)", question, maxsplit=1)[0]
@@ -263,6 +281,22 @@ def material_facets(question: str, planned: Sequence[str], subject: str | None =
     original = re.split(r"\s+(?:use|cite|give the (?:section|physical page|page number|page locator))\b",
                         question_without_urls.strip(), maxsplit=1,
                         flags=re.I)[0].strip(" .?")
+    if source_only:
+        original = re.sub(
+            r"^\s*(?:the\s+)?(?:specific\s+)?(?:url|link)\s+is\s+(?:the\s+)?source\s+i\s+want\s+checked\s*[:,]?\s*",
+            "", original, flags=re.I,
+        )
+        original = re.sub(
+            r"^\s*use\s+only\s+(?:the\s+)?(?:provided\s+)?(?:url|link|source)\s*[:,]?\s*",
+            "", original, flags=re.I,
+        )
+        original = re.split(
+            r"\s+if\s+(?:the\s+)?(?:url|link|source)\s+(?:returns?|is|cannot|could)\b",
+            original, maxsplit=1, flags=re.I,
+        )[0]
+        original = re.sub(r"^\s*(?:please\s+)?(?:tell\s+me|give\s+me|report|state)\s+(?:its\s+)?",
+                          "", original, flags=re.I)
+        original = original.strip(" .?")
     # Source URLs are retrieval instructions, not question subjects. Removing a
     # URL alone leaves fragments such as "Using the docs at and, compare ..."
     # which can poison subject extraction and comparison facets.
@@ -316,7 +350,14 @@ def material_facets(question: str, planned: Sequence[str], subject: str | None =
                 facets.append(QuestionFacet(label=f"{subject} — {dimension}", subject=subject,
                                             other_subject=other, criterion=dimension))
     else:
-        split = [part.strip(" .?") for part in re.split(r"[?;]|\s+and\s+(?=(?:how|what|when|why|where|which|does|is)\b)", original, flags=re.I) if part.strip(" .?")]
+        if source_only and re.fullmatch(
+            r"(?:the\s+)?document\s+title\s+and\s+(?:the\s+)?publication\s+date", original, re.I,
+        ):
+            split = ["document title", "publication date"]
+        else:
+            split = [part.strip(" .?") for part in re.split(
+                r"[?;]|\s+and\s+(?=(?:how|what|when|why|where|which|does|is)\b)", original, flags=re.I,
+            ) if part.strip(" .?")]
         labels = split or list(planned[:1])
         api_names = tuple(dict.fromkeys(re.findall(r"\b[a-z_]\w*(?:\.[a-z_]\w*)+\b", labels[0], re.I))) if labels else ()
         operation_targets = tuple(dict.fromkeys(

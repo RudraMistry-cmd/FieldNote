@@ -1,4 +1,5 @@
-from app.coverage import (assess_coverage, declared_list_entries, document_sections, material_facets,
+from app.coverage import (assess_coverage, declared_list_entries, document_sections,
+                          explicit_source_only_request, material_facets,
                           passage_relevant, requested_numbered_items)
 from app.models.evidence import EvidenceReport
 from app.models.source import Source, SourcePage
@@ -296,6 +297,25 @@ def test_authority_qualified_multi_part_pdf_question_requires_exact_definition_a
                                                      [official, unrelated])] == [
         "unanswered", "unanswered", "unanswered",
     ]
+
+
+def test_explicit_source_of_record_instructions_do_not_become_research_facets():
+    question = (
+        "The specific URL is the source I want checked: https://www.rfc-editor.org/rfc/rfc999999.txt. "
+        "Tell me its document title and publication date. If the URL returns an error or the document "
+        "cannot be verified, say that clearly and do not guess."
+    )
+
+    facets = material_facets(question, [])
+
+    assert explicit_source_only_request(question)
+    assert [(facet.label, facet.criterion) for facet in facets] == [
+        ("document title", "document title"),
+        ("publication date", "publication date"),
+    ]
+    assert not explicit_source_only_request(
+        question + " Also cross-check the metadata with other sources."
+    )
 
 
 def test_list_definition_entries_require_a_matching_declared_count():

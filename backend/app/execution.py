@@ -15,7 +15,8 @@ from app.core.config import Settings
 from app.core.model_preferences import load_model_settings
 from app.adaptive import generate_follow_up_queries
 from app.corpus import ResearchCorpus
-from app.coverage import assess_coverage, material_facets, passage_relevant, terms
+from app.coverage import (assess_coverage, explicit_source_only_request, material_facets,
+                          passage_relevant, terms)
 from app.evidence import evaluate_evidence
 from app.evidence_packet import build_evidence_packet, verified_passages
 from app.facet_refinement import refine_comparison_packet
@@ -41,7 +42,7 @@ from app.models.research import (
 )
 from app.models.evidence import EvidenceAssessment, EvidenceReport, EvidenceStatus, QuestionFacet
 from app.models.source import Source
-from app.planning import ResearchPlan, ResearchPlanningError, plan_research, recover_simple_plan
+from app.planning import ResearchPlan, ResearchPlanningError, ResearchTask, plan_research, recover_simple_plan
 from app.search.base import SearchProvider, SearchProviderError, SearchRequest
 from app.search.registry import get_configured_provider
 from app.web import WebpageFetchError, WebpageFetcher
@@ -162,26 +163,37 @@ def collect_research(
     deadline = budget.deadline if budget.deadline is not None else started + budget.timeout_seconds
     if progress and request.subject:
         progress("context", f"Resolved subject: {request.subject.label}.", request.question, None)
+    explicit_urls = tuple(dict.fromkeys(
+        match.rstrip(".,;!?)}") for match in _REQUEST_URL.findall(request.question)
+    ))[:2]
+    source_only = explicit_source_only_request(request.question)
     planning_error_code = None
-    try:
-        plan = plan_research(request, model)
-    except ResearchPlanningError as error:
-        plan = recover_simple_plan(request, error.response)
-        if plan is None:
-            raise
-        if progress:
-            progress("planning", "Recovered an invalid model plan with one bounded search phrase.", None, None)
-    except ModelProviderError as error:
-        if error.code not in {"timeout", "network", "server", "rate_limited"}:
-            raise
-        plan = recover_simple_plan(request, None)
-        if plan is None:
-            raise
-        planning_error_code = error.code
-        if progress:
-            progress("planning", "The model planner was unavailable; using one bounded search phrase from your question.", None, None)
-    facets = material_facets(request.question, [task.question for task in plan.tasks],
-                              request.subject.label if request.subject else None)
+    if source_only:
+        facets = material_facets(request.question, (), request.subject.label if request.subject else None)
+        tasks = [ResearchTask(question=facet.label[:500], queries=("provided source",)) for facet in facets[:6]]
+        if not tasks:
+            tasks = [ResearchTask(question="Inspect the provided source", queries=("provided source",))]
+        plan = ResearchPlan(question=request.question, title="Provided source check", tasks=tuple(tasks))
+    else:
+        try:
+            plan = plan_research(request, model)
+        except ResearchPlanningError as error:
+            plan = recover_simple_plan(request, error.response)
+            if plan is None:
+                raise
+            if progress:
+                progress("planning", "Recovered an invalid model plan with one bounded search phrase.", None, None)
+        except ModelProviderError as error:
+            if error.code not in {"timeout", "network", "server", "rate_limited"}:
+                raise
+            plan = recover_simple_plan(request, None)
+            if plan is None:
+                raise
+            planning_error_code = error.code
+            if progress:
+                progress("planning", "The model planner was unavailable; using a bounded search phrase from your question.", None, None)
+        facets = material_facets(request.question, [task.question for task in plan.tasks],
+                                  request.subject.label if request.subject else None)
     if progress:
         progress("planning", f"Research plan created: {plan.title}.", None, None)
         if plan.subject_guard_applied:
@@ -255,7 +267,7 @@ def collect_research(
         query_candidates = api_primary_queries
     else:
         query_candidates = (*comparison_queries, *_queries(plan))
-    queries = tuple(dict.fromkeys(query_candidates))[:budget.max_searches]
+    queries = () if source_only else tuple(dict.fromkeys(query_candidates))[:budget.max_searches]
     comparison_work = any(facet.subject and facet.other_subject for facet in facets)
     reserved_follow_up_pages = (
         min(2, max(0, budget.max_page_fetches - 1))
@@ -265,8 +277,7 @@ def collect_research(
     batches: list[list[str]] = []
     # Explicit public documents are part of the user's scope. They still go
     # through the ordinary corpus, access checks, fetcher, and retrieval budget.
-    for match in list(dict.fromkeys(_REQUEST_URL.findall(request.question)))[:2]:
-        url = match.rstrip(".,;!?)}")
+    for url in explicit_urls:
         try:
             corpus.add_search_result({"url": url, "title": url, "provider": "user-provided"}, query="User-provided source")
         except ValueError:
@@ -385,7 +396,7 @@ def collect_research(
                         parent_url=parent_context[0] if parent_context else None,
                         reason=parent_context[1] if parent_context else None,
                     ))
-                    if source.discovered_links:
+                    if source.discovered_links and not source_only:
                         discovered = []
                         ranked = sorted(
                             source.discovered_links,
@@ -430,6 +441,9 @@ def collect_research(
                 break
             rank += 1
 
+    if source_only and progress:
+        progress("planning", "Only the URL you identified as the source of record will be used; substitutes will not be searched.",
+                 None, None)
     fetch_batches(explicit_only=True)
     search_queries(all_queries)
     batches.extend(deferred_direct_links)
@@ -439,7 +453,7 @@ def collect_research(
     if (retrieval_failures or any(item.status == "subject_mismatch" for item in fetch_debug)) and not gaps:
         gaps = tuple(all_queries)
     follow_ups = (generate_follow_up_queries(request, model, all_queries, gaps)
-                  if budget.max_follow_up_searches and not expired() else ())
+                  if budget.max_follow_up_searches and not expired() and not source_only else ())
     if follow_ups:
         if progress:
             progress("follow_up", "Planning follow-up searches.", None, None)
@@ -496,7 +510,8 @@ def follow_up_unanswered_facets(
     remaining_slots = max_follow_ups - collection.follow_up_searches
     page_slots = max_page_fetches - len(collection.fetch_debug)
     missing = _unanswered_facets(facets, evidence, list(collection.corpus.sources()))
-    if not missing or remaining_slots <= 0 or page_slots <= 0 or deadline - monotonic() <= 15:
+    if (explicit_source_only_request(request.question) or not missing or remaining_slots <= 0
+            or page_slots <= 0 or deadline - monotonic() <= 15):
         return collection
     first = missing[0]
     def search_text(value: str) -> str:
@@ -782,6 +797,17 @@ class ConfiguredResearchRunner:
                 evidence = _merge_evidence_passes(evidence, later)
         details = []
         diagnostic = None
+        source_only = explicit_source_only_request(request.question)
+        explicit_urls = {match.rstrip(".,;!?)}") for match in _REQUEST_URL.findall(request.question)}
+        explicit_source_failures = [item for item in collection.fetch_debug
+                                    if item.url in explicit_urls and item.status == "failed"]
+        if source_only:
+            for failed_source in explicit_source_failures:
+                details.append(
+                    "The provided source could not be retrieved: "
+                    f"{failed_source.error or 'the retrieval request failed.'} "
+                    "No substitute sources were searched."
+                )
         if collection.planning_error_code:
             details.append("The model planner was unavailable; research continued with a bounded search phrase from your question.")
             diagnostic = ResearchDiagnostic(code=f"provider_{collection.planning_error_code}", stage="planning")
@@ -792,7 +818,7 @@ class ConfiguredResearchRunner:
             details.append(f"Search requests failed: {collection.search_failures}.")
         if collection.invalid_results:
             details.append(f"Invalid search results skipped: {collection.invalid_results}.")
-        if collection.retrieval_failures:
+        if collection.retrieval_failures and not (source_only and explicit_source_failures):
             details.append(f"Page retrievals failed: {collection.retrieval_failures}.")
         if collection.budget_exhausted or deadline_exhausted:
             details.append("Research budget exhausted before all planned work completed.")
@@ -898,6 +924,31 @@ class ConfiguredResearchRunner:
         coverage = assess_coverage(facets, evidence, outcome.record, sources,
                                    semantic_support if compare_facets else None)
         if not sources:
+            if source_only and explicit_source_failures:
+                message = " ".join(details)
+                return ResearchResult(
+                    status=ResearchStatus.PARTIAL,
+                    task_name=task_name,
+                    answer=("## Source unavailable\n\n"
+                            "The URL you designated as the source of record could not be retrieved: "
+                            f"{explicit_source_failures[0].error or 'the retrieval request failed.'} "
+                            "I cannot verify the requested information. No substitute sources were searched."),
+                    error=message,
+                    model_response=_debug_response(collection.plan.model_response),
+                    research_debug=ResearchDebug(
+                        searches=list(collection.search_debug), fetches=list(collection.fetch_debug),
+                        budget_exhausted=collection.budget_exhausted,
+                        retry_attempts=collection.retry_attempts,
+                        evidence_trace=audit_trace,
+                    ),
+                    evidence=evidence,
+                    coverage=coverage,
+                    synthesis=outcome.record,
+                    diagnostic=diagnostic or ResearchDiagnostic(
+                        code="explicit_source_unavailable", stage="retrieving",
+                    ),
+                    completed_at=datetime.now(UTC),
+                )
             return _failed(
                 " ".join(["No accessible webpage text was collected.", *details]),
                 task_name=task_name,

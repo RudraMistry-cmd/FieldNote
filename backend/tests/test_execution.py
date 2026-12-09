@@ -1178,6 +1178,76 @@ def test_runner_returns_sources_only_when_real_page_text_is_available(monkeypatc
     assert "No accessible webpage text" in failed.error
 
 
+def test_source_of_record_404_is_reported_without_searching_for_substitutes(monkeypatch):
+    url = "https://www.rfc-editor.org/rfc/rfc999999.txt"
+    question = (
+        f"The specific URL is the source I want checked: {url}. Tell me its document title and publication date. "
+        "If the URL returns an error or the document cannot be verified, say that clearly and do not guess."
+    )
+    class UnusedModel:
+        def generate(self, _request):
+            raise AssertionError("A source-of-record check must not need model planning.")
+
+    model = UnusedModel()
+    search = Search({"RFC 999999 title": ["https://example.org/unrelated-rfc"]})
+    settings = Settings(_env_file=None, model_provider="google", model_name="test")
+    monkeypatch.setattr("app.execution.load_model_settings", lambda: settings)
+    monkeypatch.setattr("app.execution.get_configured_model_provider", lambda _: model)
+    monkeypatch.setattr("app.execution.get_configured_provider", lambda _: search)
+
+    def fail_fetch(_self, requested_url, **kwargs):
+        assert requested_url == url
+        raise WebpageFetchError("http_status", "Webpage returned HTTP 404.", 404)
+
+    monkeypatch.setattr("app.execution.WebpageFetcher.fetch", fail_fetch)
+
+    result = ConfiguredResearchRunner(settings).run(ResearchRequest(question=question))
+
+    assert result.status is ResearchStatus.PARTIAL
+    assert result.sources == []
+    assert "could not be retrieved: Webpage returned HTTP 404" in result.answer
+    assert "cannot verify the requested information" in result.answer
+    assert "No substitute sources were searched" in result.answer
+    assert "Webpage returned HTTP 404" in result.error
+    assert result.diagnostic.code == "explicit_source_unavailable"
+    assert result.research_debug.fetches[0].url == url
+    assert result.research_debug.fetches[0].error == "Webpage returned HTTP 404."
+    assert search.queries == []
+    assert [facet.label for facet in result.coverage] == ["document title", "publication date"]
+    assert all(facet.status == "unanswered" for facet in result.coverage)
+
+
+def test_source_of_record_does_not_search_or_follow_page_links():
+    url = "https://example.org/primary"
+    question = (
+        f"The specific URL is the source I want checked: {url}. Tell me its document title and publication date."
+    )
+    search = Search({"document title publication date": ["https://example.org/substitute"]})
+    fetched = []
+
+    def fetch(requested_url):
+        fetched.append(str(requested_url))
+        return Source(
+            url=requested_url,
+            title="Primary document",
+            extracted_text="The primary document contains its title and publication date.",
+            discovered_links=[DiscoveredLink(url="https://example.org/related", title="Related document")],
+        )
+
+    class UnusedModel:
+        def generate(self, _request):
+            raise AssertionError("A source-of-record check must not need model planning.")
+
+    collection = collect_research(
+        ResearchRequest(question=question), UnusedModel(), search, fetch,
+        budget=ResearchBudget(max_follow_up_searches=3),
+    )
+
+    assert fetched == [url]
+    assert search.queries == []
+    assert [str(source.url) for source in collection.corpus.sources()] == [url]
+
+
 def test_runner_fallback_excludes_prompt_injection_and_keeps_verified_evidence(monkeypatch):
     request = ResearchRequest(question="Does the service support signed requests?")
 
