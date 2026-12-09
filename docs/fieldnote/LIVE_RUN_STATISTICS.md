@@ -8,6 +8,7 @@ Updated 2026-12-09. This is a hand-collected acceptance sample, not a representa
 |---|---|---|---|---|---|
 | `e15057b2-c3c7-4fb8-90b1-2b7ea334041f` | 2026-12-09 13:19:35 | Direct-source NIST SP 800-145 PDF: definition, five characteristics, physical page | **completed**, 9.08 s | 3/3 coverage facets supported; 6 citations; all cite `nvlpubs.nist.gov` PDF page 6; 0 searches; 1 fetch, fetched successfully | User supplied the official PDF URL. Model synthesis mode. |
 | `ea06dfdc-f399-4d7a-9922-f4f6d3d3944c` | 2026-12-09 13:30:58 | SQLite vs PostgreSQL concurrent writes and small-team operational overhead | **completed**, 37.81 s | 4/4 coverage facets supported; 6 citations across `sqlite.org` and `postgresql.org`; 8 searches; 5/5 fetches succeeded | Synthesis omitted verified facet evidence, so deterministic verified-evidence output was used. The app still completed because coverage and citations passed. One retained secondary source was not cited. |
+| `f7ae30ed-885a-46d9-b3bf-1936228f4cf3` | 2026-12-09 14:38:14 | “What is a laptop?” | **completed**, 31.19 s | 1/1 definition facet supported; 2 citations resolve to exact retained defining excerpts from one `crownexcel.ae` page; 4/4 searches and 7/7 fetches succeeded | Configured Google `gemini-3.5-flash-lite` with Tavily; model synthesis. Seven sources were retained, but both cited claims use the same commercial blog, so independent corroboration was not shown. The answer was visible in the frontend; no API, page, console, or failed-request errors and no horizontal overflow at 1440×900 or 390×844. |
 
 ## Substantive answers that remained partial
 
@@ -18,9 +19,9 @@ Updated 2026-12-09. This is a hand-collected acceptance sample, not a representa
 
 ## Cohort metadata and interpretation
 
-- All four jobs were submitted through the isolated local FieldNote frontend (`127.0.0.1:5195`) to the current-code backend (`127.0.0.1:8025`) using an isolated SQLite audit database. User-owned services on ports 5173 and 8000 were not used or changed.
-- Runs used the configured Google provider; no Ollama inference was used. Exact model IDs and provider latency are not part of this small ledger.
-- Backend test suite at this revision: 464 passed. Frontend production build passed. These checks are separate from the four live-run outcomes.
-- The two completed rows and two substantive partial rows are intentionally separated. Do not describe all four as successful, calculate a product-wide completion rate from them, or treat these selected acceptance cases as statistically representative.
+- The first four jobs used the isolated frontend/backend on `127.0.0.1:5195`/`127.0.0.1:8025`; the laptop run used `127.0.0.1:5196`/`127.0.0.1:8026`. Each used an isolated SQLite audit database. User-owned services on ports 5173 and 8000 were not used or changed.
+- Runs used the configured Google provider; no Ollama inference was used. The laptop run used `gemini-3.5-flash-lite`; exact model IDs for the first four are not recorded here. Provider latency was not measured separately.
+- The earlier four-job revision passed 464 backend tests and the frontend production build. These checks are separate from live-run outcomes.
+- The three completed rows and two substantive partial rows are intentionally separated. Do not describe all five as successful, calculate a product-wide completion rate from them, or treat these selected acceptance cases as statistically representative.
 - Evidence quality was checked by facet state, citation URL, and page locator as recorded. The ledger does not claim independent corroboration where sources are one publication or primary documents.
 - Credentials, access keys, private model settings, and raw prompts/model payloads are not stored here. Job IDs refer to the isolated local audit database; that ignored database is not a deployment artifact.
