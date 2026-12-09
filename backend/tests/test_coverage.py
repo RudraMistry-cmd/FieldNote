@@ -334,6 +334,26 @@ def test_negated_search_instruction_keeps_request_source_only_and_out_of_facets(
     ]
 
 
+def test_comma_joined_source_only_definition_list_and_page_requests_split_cleanly():
+    question = (
+        "The specific URL is the source I want checked: "
+        "https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-145.pdf. "
+        "According to NIST SP 800-145, what is cloud computing, what are its five essential characteristics, "
+        "and on which physical PDF pages are the definition and list stated? "
+        "If the URL is unavailable, say so and do not search other sources."
+    )
+
+    facets = material_facets(question, [])
+
+    assert [facet.label for facet in facets] == [
+        "According to NIST SP 800-145 what is cloud computing",
+        "what are its five essential characteristics",
+        "Physical page of the requested material",
+    ]
+    assert facets[1].item_count == 5
+    assert facets[2].requires_page
+
+
 def test_list_definition_entries_require_a_matching_declared_count():
     question = "List three operating modes."
     facet = material_facets(question, [])[-1]

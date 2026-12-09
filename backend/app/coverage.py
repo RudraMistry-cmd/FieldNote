@@ -297,6 +297,7 @@ def material_facets(question: str, planned: Sequence[str], subject: str | None =
             r"^\s*use\s+only\s+(?:the\s+)?(?:provided\s+)?(?:url|link|source)\s*[:,]?\s*",
             "", original, flags=re.I,
         )
+        original = re.sub(r"^\s*according to that page\s*,?\s*", "", original, flags=re.I)
         original = re.split(
             r"\s+if\s+(?:the\s+)?(?:url|link|source)\s+(?:returns?|is|cannot|could)\b",
             original, maxsplit=1, flags=re.I,
@@ -304,6 +305,11 @@ def material_facets(question: str, planned: Sequence[str], subject: str | None =
         original = re.sub(r"^\s*(?:please\s+)?(?:tell\s+me|give\s+me|report|state)\s+(?:its\s+)?",
                           "", original, flags=re.I)
         original = original.strip(" .?")
+    original = re.sub(
+        r"^((?:according to|in|within|under|for)\s+[^,]{1,120}),\s*"
+        r"(?=(?:what|how|when|why|where|which|does|do|can|is|are)\b)",
+        r"\1 ", original, flags=re.I,
+    )
     # Source URLs are retrieval instructions, not question subjects. Removing a
     # URL alone leaves fragments such as "Using the docs at and, compare ..."
     # which can poison subject extraction and comparison facets.
@@ -362,9 +368,13 @@ def material_facets(question: str, planned: Sequence[str], subject: str | None =
         ):
             split = ["document title", "publication date"]
         else:
-            split = [part.strip(" .?") for part in re.split(
-                r"[?;]|\s+and\s+(?=(?:how|what|when|why|where|which|does|is)\b)", original, flags=re.I,
-            ) if part.strip(" .?")]
+            split = [part.strip(" ,;.?") for part in re.split(
+                r"[?;]|,\s*(?=(?:how|what|when|why|where|which)\b)"
+                r"|\s+and\s+(?=(?:how|what|when|why|where|which|does|do|can|is|are|on\s+which)\b)",
+                original, flags=re.I,
+            ) if part.strip(" ,;.?") and not re.match(
+                r"\s*(?:on\s+which|give\s+(?:the\s+)?(?:physical\s+)?(?:PDF\s+)?page)", part, re.I,
+            )]
         labels = split or list(planned[:1])
         api_names = tuple(dict.fromkeys(re.findall(r"\b[a-z_]\w*(?:\.[a-z_]\w*)+\b", labels[0], re.I))) if labels else ()
         operation_targets = tuple(dict.fromkeys(

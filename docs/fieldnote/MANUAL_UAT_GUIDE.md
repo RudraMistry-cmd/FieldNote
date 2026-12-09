@@ -12,7 +12,7 @@ Use a private test workspace. Keep the recorded questions and source links with 
 
 | Test | Steps and expected behavior | Your result |
 | --- | --- | --- |
-| Technical and deeper source | Ask how Python context variables move between asyncio tasks and threads. In Activity, find a source the run followed from another retrieved page. Open the parent and child links, then verify the cited passage changes or qualifies the answer. | |
+| Technical and deeper source | Ask: “How do Python `asyncio.create_task` and `asyncio.to_thread` propagate context variables? Do changes made to a context variable in a worker thread copy back to the calling async task? Discuss each API separately.” In Activity, find a source the run followed from another retrieved page. Open the parent and child links, then verify the cited passage changes or qualifies the answer. | |
 | Comparison | Ask when a small team should use SQLite or PostgreSQL. Request the same criteria for both, including concurrent writes and operational overhead. Compare the sources, inspect disagreements, and confirm each conclusion has appropriate evidence. | |
 | PDF | Ask what Guideline 9 says about device independence in the [original WCAG 1.0 PDF](https://www.w3.org/TR/WAI-WEBCONTENT/wai-pageauth.pdf). Check the cited text and physical page locator in the document. | |
 | Partial and offline | Include a public source you are authorized to test that the app cannot retrieve. The app should explain the limitation and keep useful evidence from other sources. Stop a test model service and confirm that the app reports the failure clearly. | |
