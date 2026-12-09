@@ -184,6 +184,26 @@ def test_authority_qualified_pdf_definition_matches_its_exact_page_passage():
     assert len(facets) == 2
     assert passage_relevant(facets[0], excerpt, source)
     assert passage_relevant(facets[1], excerpt, source)
+    pdf_wrapped_definition = (
+        "Cloud computing is a model for enabling ubiquitous, convenient, on- demand network access to a shared "
+        "pool of configurable computing resources (e.g., networks, servers, storage, applications, and services) "
+        "that can be rapidly provisioned and released with minimal management effort or service provider interaction."
+    )
+    assert passage_relevant(facets[0], pdf_wrapped_definition, source)
+    mirror_intro = "Cloud computing is a relatively new business model in the computing world."
+    mirror = Source(
+        url="https://profsandhu.com/cs6393_s13/nist-SP800-145.pdf",
+        title="NIST SP 800-145, The NIST Definition of Cloud Computing",
+        source_id="nist-mirror", content_type="application/pdf",
+        extracted_text=mirror_intro,
+        pages=[SourcePage(page_number=3, text=mirror_intro)],
+    )
+    assert not passage_relevant(facets[0], mirror_intro, mirror)
+
+    weak_citation = ResolvedCitation(source_id=mirror.source_id, title=mirror.title, url=mirror.url,
+                                    excerpt=mirror_intro, claim_id="claim-weak", number=1, locator="page 3")
+    weak_record = SynthesisRecord(packet=EvidencePacket(), citations=(weak_citation,), mode="deterministic_evidence")
+    assert assess_coverage(facets[:1], EvidenceReport(), weak_record, [mirror])[0].status == "unanswered"
 
 
 def test_declared_labeled_pdf_list_requires_all_items_and_physical_pages():

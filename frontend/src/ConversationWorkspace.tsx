@@ -98,7 +98,15 @@ export function ConversationWorkspace({ openSettings, initialConversationId }: {
         if (next.messages.some(pending)) timer = setTimeout(() => void load(), 3000)
       } catch (failure) {
         if (controller.signal.aborted) return
-        if (failure instanceof Error) setError(failure.message)
+        const message = failure instanceof Error ? failure.message : "Conversation request failed."
+        if (message === "This conversation is no longer available.") {
+          setDetail(null)
+          setError(message)
+          if (!isRemoteWorkspace) localStorage.removeItem(selectionKey)
+          setSelected((current) => current === selected ? null : current)
+          return
+        }
+        setError(message)
         retryAttempt += 1
         if (retryAttempt <= 3) {
           const delay = Math.min(3000 * 2 ** (retryAttempt - 1), 12_000)
@@ -201,7 +209,9 @@ export function ConversationWorkspace({ openSettings, initialConversationId }: {
       </header>
       {active && memoryOpen ? <ConversationMemory key={active.id} id={active.id} question={draft}
         enabled={useMemory} close={() => setMemoryOpen(false)} /> : null}
-      <div aria-live="polite">{error ? <p className="model-error">{error} <Button onClick={() => { setError(""); setRefresh((value) => value + 1) }}>Retry connection</Button></p> : null}</div>
+      <div aria-live="polite">{error ? <p className="model-error">{error}
+        {error !== "This conversation is no longer available." ? <Button onClick={() => { setError(""); setRefresh((value) => value + 1) }}>Retry connection</Button> : null}
+      </p> : null}</div>
       {selected && !active && !error ? <p role="status">Loading conversation…</p> : null}
       {active?.messages.length ? <ol className="conversation-messages">
         {active.messages.map((message, index) => {

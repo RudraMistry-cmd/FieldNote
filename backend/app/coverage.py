@@ -125,7 +125,23 @@ def _defines_target(target: str, excerpt: str) -> bool:
                                if word.casefold() not in {"a", "an", "of", "the"})
             if initials.casefold() != target.casefold():
                 continue
-        if len(terms(body)) >= 4:
+        # A long descriptive sentence is not necessarily a definition. Require
+        # an explanatory relation (function, composition, or relative clause)
+        # so introductory claims such as "X is a relatively new business model
+        # in the computing world" cannot satisfy a definition facet.
+        explanatory_relation = bool(re.search(
+            r"\b(?:for|to)\s+(?:enabl\w*|provid\w*|allow\w*|support\w*|describ\w*|represent\w*|refer\w*|"
+            r"manage|store|process|connect|deliver|measure|control|define|include|contain|"
+            r"consist|comprise|classify|identify|specify|coordinate|communicate|access|"
+            r"execute|run|hold|transfer|make|help|let|give|offer|serve|use)\b"
+            r"|\b(?:that|which|who|whereby)\s+\w+"
+            r"|\b(?:enables?|provides?|allows?|supports?|consists?|comprises?|contains?|"
+            r"includes?|represents?|refers?|means?|stores?|processes?|connects?|delivers?|"
+            r"measures?|controls?|defines?|classifies?|identifies?|specifies?|coordinates?|"
+            r"communicates?|accesses?|executes?|runs?|holds?|transfers?|serves?)\b",
+            body, re.I,
+        ))
+        if len(terms(body)) >= 4 and (explanatory_relation or match.group("verb").casefold() in {"means", "refers to", "stands for"}):
             return True
     return False
 
