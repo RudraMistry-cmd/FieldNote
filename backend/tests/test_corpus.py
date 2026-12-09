@@ -54,6 +54,26 @@ def test_distinct_query_strings_and_paths_remain_separate():
     assert len({source.source_id for source in corpus.sources()}) == len(urls)
 
 
+def test_python_documentation_highlight_parameter_does_not_duplicate_a_source():
+    corpus = ResearchCorpus()
+    highlighted = _result("https://docs.python.org/3/library/asyncio-task.html?highlight=asyncio+sleep")
+    first = corpus.add_search_result(highlighted, query="to_thread operation")
+    second = corpus.add_search_result(
+        _result("https://docs.python.org/3/library/asyncio-task.html"), query="context propagation",
+    )
+
+    assert first.source_id == second.source_id
+    assert len(corpus.sources()) == 1
+    assert [item.query for item in corpus.discoveries(second.url)] == [
+        "to_thread operation", "context propagation",
+    ]
+    # Other query strings may select real content and are still significant.
+    versioned = corpus.add_search_result(
+        _result("https://docs.python.org/3/library/asyncio-task.html?version=3.12"), query="old docs",
+    )
+    assert versioned.source_id != first.source_id
+
+
 def test_retrieval_upgrades_candidate_and_preserves_page_and_search_metadata():
     corpus = ResearchCorpus()
     url = "https://example.org/article"

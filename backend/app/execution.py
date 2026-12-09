@@ -249,7 +249,10 @@ def collect_research(
         # deterministic searches guarantee balanced subject/criterion coverage.
         query_candidates = (*comparison_queries, *_queries(plan), *subject_queries, *combined_queries, broad_query)
     elif api_primary_queries:
-        query_candidates = (*api_primary_queries, *_queries(plan))
+        # For named APIs with known first-party documentation, begin with the
+        # authoritative facet queries. Gap-driven follow-up can broaden later
+        # if those pages do not provide enough evidence.
+        query_candidates = api_primary_queries
     else:
         query_candidates = (*comparison_queries, *_queries(plan))
     queries = tuple(dict.fromkeys(query_candidates))[:budget.max_searches]

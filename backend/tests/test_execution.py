@@ -106,6 +106,7 @@ def test_planner_outage_searches_official_python_documentation_for_named_api():
         ("site:docs.python.org/3/library/asyncio-task.html asyncio.to_thread asynchronously run function in a separate thread signature", 3),
         ("site:docs.python.org/3/library/asyncio-task.html asyncio.to_thread propagate the current contextvars.Context to the worker thread", 3),
     ]
+    assert len(search.queries) == 2
     assert collection.planning_error_code == "server"
 
 

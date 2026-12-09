@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from hashlib import sha256
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import HttpUrl
 
@@ -42,7 +43,13 @@ def _web_url(value: str | HttpUrl) -> HttpUrl:
 def _url_key(url: HttpUrl) -> str:
     # HttpUrl normalizes the host and default port. Fragments do not affect
     # HTTP retrieval. Preserve paths and query strings that may select content.
-    return str(url).partition("#")[0]
+    value = str(url).partition("#")[0]
+    parts = urlsplit(value)
+    if parts.hostname == "docs.python.org" and parts.path.startswith("/3/"):
+        query = [(key, item) for key, item in parse_qsl(parts.query, keep_blank_values=True)
+                 if key.casefold() != "highlight"]
+        value = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query, doseq=True), ""))
+    return value
 
 
 def _source_id(key: str) -> str:
