@@ -43,9 +43,9 @@ export function ProjectWorkspace({ onBack, onOpenConversation }: { onBack: () =>
   useEffect(() => { void loadList().catch((failure: Error) => setError(failure.message)) }, [])
   useEffect(() => { if (selected) void loadDetail(selected).catch((failure: Error) => setError(failure.message)) }, [selected])
 
-  async function action(operation: () => Promise<void>, success?: string) {
+  async function action(operation: () => Promise<void>, success?: string, reloadSelected = true) {
     setBusy(true); setError(""); setNotice("")
-    try { await operation(); if (success) setNotice(success); await loadList(); if (selected) await loadDetail(selected) }
+    try { await operation(); if (success) setNotice(success); await loadList(); if (reloadSelected && selected) await loadDetail(selected) }
     catch (failure) { setError(failure instanceof Error ? failure.message : "Project action failed.") }
     finally { setBusy(false) }
   }
@@ -88,7 +88,11 @@ export function ProjectWorkspace({ onBack, onOpenConversation }: { onBack: () =>
   }
   async function deleteProject() {
     if (!detail) return
-    await action(async () => { await projectRequest(`/${detail.id}`, { method: "DELETE" }); setSelected(null); setDetail(null); setConfirmDelete(false) }, "Project deleted; its memory and artifacts were removed.")
+    await action(async () => {
+      await projectRequest(`/${detail.id}`, { method: "DELETE" })
+      setSelected(null); setDetail(null); setConfirmDelete(false)
+      setTitle(""); setDescription(""); setInstructions("")
+    }, "Project deleted; its memory and artifacts were removed.", false)
   }
 
   return <div className="project-workspace">
