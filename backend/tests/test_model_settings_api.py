@@ -12,6 +12,12 @@ PREFERENCES = {
     "model_provider": "ollama",
     "model_name": "local:test",
     "model_timeout_seconds": 12,
+    "search_provider": "auto",
+    "research_timeout_seconds": 120,
+    "research_max_searches": 6,
+    "research_max_follow_up_searches": 2,
+    "research_max_page_fetches": 5,
+    "research_retry_attempts": 1,
 }
 
 
@@ -50,6 +56,8 @@ def test_saved_preferences_override_environment_and_do_not_disclose_cloud_secret
     settings = model_preferences.load_model_settings()
     assert settings.model_provider == "ollama"
     assert settings.model_timeout_seconds == 12
+    assert settings.search_provider == "auto"
+    assert settings.research_max_searches == 6
     assert get_configured_model_provider() is not None
     for response in (before, updated, after):
         assert "test-hidden-key" not in response.text
@@ -73,3 +81,24 @@ def test_unknown_fields_are_rejected_with_no_secret_echo(local):
     assert response.status_code == 422
     assert "test-hidden-key" not in response.text
     assert not path.exists()
+
+
+def test_search_preferences_can_be_saved_without_enabling_a_model(local):
+    client, path = local
+    preferences = {
+        "model_provider": None,
+        "model_name": None,
+        "model_timeout_seconds": 60,
+        "search_provider": "searxng",
+        "searxng_url": "http://127.0.0.1:8080",
+        "research_timeout_seconds": 180,
+        "research_max_searches": 8,
+        "research_max_follow_up_searches": 4,
+        "research_max_page_fetches": 8,
+        "research_retry_attempts": 1,
+    }
+    response = client.post(PATH, json=preferences, headers=_headers(client))
+    assert response.status_code == 200
+    assert response.json()["model_provider"] is None
+    assert response.json()["search_provider"] == "searxng"
+    assert json.loads(path.read_text(encoding="utf-8"))["searxng_url"] == "http://127.0.0.1:8080/"

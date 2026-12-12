@@ -1,8 +1,8 @@
 # Web Research Agent
 
-Fieldnote is the React workspace for the Web Research Agent. This repository currently contains the
-foundation: a FastAPI backend with validated domain models and settings, a
-provider-independent search layer with DuckDuckGo and Tavily adapters, public
+Fieldnote is a local-first research workspace. This repository contains a
+FastAPI backend with validated domain models and settings, a provider-independent
+search layer with DuckDuckGo, Tavily, optional SearXNG and automatic fallback, public
 HTML retrieval and text extraction, an in-memory research corpus, local and
 cloud model adapters, research planning, bounded adaptive follow-up searches,
 and a frontend connected to the research execution API. Evidence evaluation,
@@ -17,9 +17,19 @@ foundation.
 
 No Docker, external database, or paid infrastructure is required. DuckDuckGo
 search requires no key; Tavily is optional and requires a Tavily API key.
+SearXNG is an optional self-hosted metasearch service and requires Docker.
+Automatic fallback tries configured Tavily, configured SearXNG, then DuckDuckGo;
+queries are sent to each provider in that order until one returns results.
 Research jobs are stored in a local SQLite database using WAL mode. The
 default file is `.research-jobs.sqlite3` (ignored by Git); override it with
 `WRA_RESEARCH_DATABASE_PATH` when needed.
+
+The research composer accepts public links, text files, text PDFs and supported
+images within strict size limits. Image text is model-derived and labeled as
+OCR; it is not treated as directly verified evidence. Attached files are kept
+in the local job record to support queued-job recovery. Use local model routing
+for sensitive documents, and review [retention and disclosure boundaries](docs/fieldnote/SECURITY_AND_PRIVACY.md)
+before using cloud models or hosted deployment.
 
 ## Project Structure
 
@@ -138,6 +148,21 @@ Expected response:
 ```
 
 Interactive API documentation is available at <http://127.0.0.1:8000/docs>.
+
+## Optional SearXNG search
+
+Copy `.env.example` to `.env`, replace `SEARXNG_SECRET` with a unique random
+value, and start the optional service from the repository root:
+
+```powershell
+docker compose up -d searxng
+```
+
+It listens only on `127.0.0.1:8080`. In local Model Settings, choose
+**Self-hosted SearXNG** and keep that base URL, or choose **Automatic fallback**
+to try configured providers in sequence. Do not expose the service publicly.
+The app continues to work without Docker by using DuckDuckGo or configured
+Tavily search.
 
 ## Run Backend Tests
 

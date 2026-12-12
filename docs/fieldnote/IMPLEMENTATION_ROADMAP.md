@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-Phase 5 is implemented as the first durable project workspace slice. Phase 6 remains reserved for the evidence graph and is not included here.
+Phases 1–10 have been implemented in the current delivery history. Later notes and acceptance gaps remain in the sections below; phase completion is not equivalent to a release-ready product.
 
 This roadmap maps existing work to the original authorization order and proposes later phases. Completion is assessed using owning code, tests and end-user behavior. “Present” indicates an implementation exists, with additional verification or repairs listed. User phase authorization and review remain required. Preserve working interfaces and implement one coherent, runnable increment per authorized phase. See [audit](REPOSITORY_AUDIT.md), [catalogue](FEATURE_CATALOG.md) and [acceptance](ACCEPTANCE_CRITERIA.md).
 
@@ -12,6 +12,12 @@ The numbers in the original capability table are preserved for cross-references.
 
 Delivery Phase 9 added bounded memory, scoped context, and [durable monitoring](CONTINUOUS_RESEARCH_SPEC.md). Delivery Phase 10 prepared [authenticated private deployment](../DEPLOYMENT_VERCEL_ORACLE.md). The [final audit](FINAL_AUDIT_REPORT.md) records the observed behavior and remaining release gates.
 
+## Current incremental capabilities
+
+The current checkout also includes configurable search routing (DuckDuckGo, Tavily, optional self-hosted SearXNG, or automatic fallback), a persistent search-language preference, bounded user-provided PDFs/text/images/public links, citation-aware Markdown and print exports, and clearer empty states. These are enhancements to the existing research platform; they do not introduce a general-purpose worker or code execution agent. See [document and media handling](DOCUMENT_AND_MEDIA_SPEC.md), [architecture](SYSTEM_ARCHITECTURE.md), and [security and privacy](SECURITY_AND_PRIVACY.md) for limits and trust boundaries.
+
+SearXNG is optional and is not required for local use. The included Compose service binds only to loopback. Replace `SEARXNG_SECRET` before starting it. A public deployment needs a separately secured internal service endpoint and must not expose unauthenticated SearXNG.
+
 ## Original phases
 
 | Phase and objective | Scope and likely owner | Prerequisites | Test and exit criteria | Risk or status |
@@ -19,7 +25,7 @@ Delivery Phase 9 added bounded memory, scoped context, and [durable monitoring](
 | 1 Scaffold and dev workflow | F01. Backend pyproject, frontend package/Vite, ignore rules and setup. | Existing Git checkout. | Start and health check from clean Windows setup and build frontend. | Present. Lock and clean installation still need proof. |
 | 2 Durable platform and recovery | F19. storage/, services/research_jobs.py, models/research.py and local configuration. | 1. | SQLite migration, durable job/progress/result state, recovery, pause/resume/cancel, revision protection and isolated persistence tests. | Implemented in the authorized Phase 2 increment. Multi-process leases and durable budgets remain later hardening. |
 | 3 Job lifecycle and autonomous engine | F03/F09/F10/F11. services/research_jobs.py, execution.py and engine tests. | 2. | Durable queued work is automatically drained after startup; bounded planning, search, retrieval, link-following, adaptive follow-up, evidence evaluation and citation-validated synthesis produce complete or honest partial results with trace. | Implemented in the authorized Phase 3 increment; live provider scenarios remain environment-dependent. |
-| 4 Search contract and adapters | F04. search/, settings and provider fixtures. | 2. | Mock success, malformed result, timeout, 429 and credential handling; smoke configured adapter. | Present. Tavily smoke succeeded; ranked keyless candidates need a decision. |
+| 4 Search contract and adapters | F04/F46. search/, settings, optional SearXNG and fallback chain. | 2. | Mock success, malformed result, timeout, 429 and credential handling; smoke configured adapter. | Tavily and SearXNG adapters and automatic fallback are implemented; Docker/live SearXNG is not verified here. DuckDuckGo has limited coverage. |
 | 5 Public retrieval | F05. web/fetch.py, extract.py and tests. | 4. | Test validated hops, robots, errors, limits and HTML extraction. Verify real permitted HTML. | Present; shared origin limits and DNS deadlines need tightening. |
 | 6 Corpus | F06. corpus.py and source models. | 5. | Deduplicate while retaining query, redirect, canonical and content lineage. | Present; versions ephemeral. |
 | 7 Model abstraction | F07. llm/ and model config/settings. | 2. | Test malformed output, timeout and credential absence. Run local model smoke. | Present; loopback completion passed. Full local research and reference hardware sizing remain unverified. |
@@ -34,10 +40,12 @@ Delivery Phase 9 added bounded memory, scoped context, and [durable monitoring](
 | 16 Trace | F16. service progress and frontend trace. | 13–15. | Real events, safe details and action states. | Polling present; durable replay later. |
 | 17 Result and sources | F17. Report.tsx, source and finding UI. | 11, 12, 15 and 16. | Report, citation opening, uncertainty and partial view with keyboard. | Present in code; visual and end-user proof needed. |
 | 18 Python toolkit | F18. toolkit.py and API docs. | 14. | Same deterministic evidence via CLI test harness, API and Python. Document Python integration. | Python entry point present; packaged versioned SDK later. |
-| 19 Additional formats | F20. web/pdf.py, source models and report. | 5, 6 and 11. | PDF text and page references, limits, malformed/encrypted fixtures and live accessible PDF. | PDF present. Rich formats and OCR at 27. |
+| 19 Additional formats | F20/F46. web/pdf.py and bounded user attachment ingestion. | 5, 6 and 11. | PDF text and page references, limits, malformed/encrypted fixtures and live accessible PDF. | User PDF/text/image/public-link inputs are implemented. Image OCR is model-derived, labeled and not treated as direct verification; rich Office ingestion remains later work. |
 | 20 Integrated trust | F36. Network, parser, prompt, API and logging controls. | Controls incremental from initial phases. | Positive and denial primitive tests plus full data-path redaction and API checks. | Partial controls present. Current loopback and parser boundaries require proof before release. |
 | 21 Reproducible local release | F37. Setup, configuration docs and supported runtimes. | 14–20. | Clean Windows install, local inference, usable search route, startup and restore checks where applicable. | Setup docs present. No independent reproducibility proof. |
 | 22 Live acceptance | F38. End-user scenarios and evidence bundle. | 21. | Run three distinct live questions through local UI, preserve citations and honest failures; record provider/model/date/limits. | Product acceptance unverified. |
+
+The search-language control and attachment UX are available in new research and conversations. Markdown download and print/PDF actions are available from reports. Settings can save search routing and research budgets without requiring an enabled model provider.
 
 Phase 7 is implemented in `backend/app/models/analysis.py`, `backend/app/storage/analysis.py`, `backend/app/services/analysis.py`, the `/v1/analysis` routes, and the Analysis workspace. It provides deterministic, citation-linked comparisons and bounded risk, hypothesis, scenario, trend, and artifact outputs; specialized workflows and continuous intelligence remain later phases.
 

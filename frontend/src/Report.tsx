@@ -2,7 +2,7 @@ import { createContext, lazy, Suspense, useContext, useState } from "react"
 import type { ComponentProps } from "react"
 import {
   ArrowUpRight, BookOpen, CheckCircle2, ChevronDown, ChevronRight, CircleAlert, Clock3,
-  ExternalLink, FileText, RotateCw, Settings2, SquarePen,
+  Download, ExternalLink, FileText, Printer, RotateCw, Settings2, SquarePen,
 } from "lucide-react"
 import { motion } from "motion/react"
 import type { Components } from "react-markdown"
@@ -12,7 +12,7 @@ import { formatDate, questionDetails, readingLevels } from "./presentation"
 import { ResearchActivity, ResearchPlan, stageLabel } from "./ResearchActivity"
 import { Button, Dialog } from "./ui"
 
-const Markdown = lazy(() => import("react-markdown"))
+const Markdown = lazy(() => import("./ReportMarkdown"))
 
 interface SourceCitation {
   source: Source
@@ -118,10 +118,12 @@ function SourceDialog({ selection, evidence, close }: {
   return (
     <Dialog title="Source details" placement="right" close={close}>
       <div className="source-detail">
-        <div className="source-identity"><FileText aria-hidden="true" size={17} /> {source.content_type === "application/pdf" ? "PDF document" : "Web source"}</div>
+        <div className="source-identity"><FileText aria-hidden="true" size={17} /> {source.source_kind === "user_attachment"
+          ? `User attachment${source.content_type === "application/pdf" ? " · PDF" : ""}`
+          : source.content_type === "application/pdf" ? "PDF document" : "Web source"}</div>
         <h3>{source.title}</h3>
         <dl className="source-meta">
-          <div><dt>Website</dt><dd>{domain(source.url)}</dd></div>
+          <div><dt>Origin</dt><dd>{source.source_kind === "user_attachment" ? "Provided in this research request" : domain(source.url)}</dd></div>
           {source.retrieved_at ? <div><dt>Retrieved</dt><dd>{formatDate(source.retrieved_at)}</dd></div> : null}
           {source.pages.length ? <div><dt>Pages retained</dt><dd>{source.pages.length}</dd></div> : null}
           {assessment ? <div><dt>Relevance</dt><dd>{assessment.relevance}</dd></div> : null}
@@ -129,11 +131,12 @@ function SourceDialog({ selection, evidence, close }: {
             <div><dt>Canonical URL</dt><dd><a href={canonical} target="_blank" rel="noreferrer">{canonical}</a></dd></div>
           ) : null}
         </dl>
-        {url ? (
+        {url && source.source_kind !== "user_attachment" ? (
           <a className="button button--secondary source-original" href={url} target="_blank" rel="noreferrer">
             Open original source {page ? `· Page ${page}` : ""}<ExternalLink aria-hidden="true" size={14} />
           </a>
         ) : null}
+        {source.extraction_method === "vision_ocr" ? <p className="source-snippet">This passage was transcribed from your image by the selected model. Check it against the original image before relying on the transcription.</p> : null}
         {source.snippet ? <p className="source-snippet">{source.snippet}</p> : null}
         {citedPage ? (
           <section className="source-text"><h4>Cited page {citedPage.page_number}</h4><p>{citedPage.text}</p></section>
@@ -192,6 +195,22 @@ export function Report({ session, job, error, refresh, revise, openSettings }: {
           <span className="report-date"><Clock3 aria-hidden="true" size={15} /> <time dateTime={session.createdAt}>{formatDate(session.createdAt)}</time></span>
           {level !== "as-written" ? <span className="report-level">{readingLevels[level].label} explanation</span> : null}
           {job?.status === "completed" ? <span className="status-tag status-tag--success" role="status">Completed</span> : null}
+          {result?.answer ? <div className="report-export-actions">
+            <Button variant="quiet" onClick={() => {
+              const lines = [`# ${title}`, "", `Question: ${originalQuestion}`, `Date: ${formatDate(session.createdAt)}`, "", result.answer || "",
+                ...(sources.length ? ["", "## Sources", "", ...sources.map((item, index) => item.source_kind === "user_attachment"
+                  ? `${index + 1}. ${item.title} (user-provided attachment; retained with the research run)`
+                  : `${index + 1}. [${item.title || item.url}](${item.url})`)] : [])]
+              const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" })
+              const href = URL.createObjectURL(blob)
+              const anchor = document.createElement("a")
+              anchor.href = href
+              anchor.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "fieldnote-report"}.md`
+              anchor.click()
+              window.setTimeout(() => URL.revokeObjectURL(href), 1000)
+            }}><Download aria-hidden="true" size={15} /> Export Markdown</Button>
+            <Button variant="quiet" onClick={() => window.print()}><Printer aria-hidden="true" size={15} /> Print / PDF</Button>
+          </div> : null}
         </div>
         <h1>{title}</h1>
         {title !== originalQuestion ? <p className="report-question">{originalQuestion}</p> : null}

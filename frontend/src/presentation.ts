@@ -6,6 +6,23 @@ export const readingLevels = {
 
 export type ReadingLevel = keyof typeof readingLevels
 
+export const searchLanguages = {
+  en: "English", es: "Spanish", fr: "French", de: "German", hi: "Hindi", auto: "Automatic",
+} as const
+
+const SEARCH_LANGUAGE_KEY = "fieldnote.search-language.v1"
+
+export function readPreferredLanguage(): keyof typeof searchLanguages {
+  try {
+    const saved = localStorage.getItem(SEARCH_LANGUAGE_KEY)
+    return saved && saved in searchLanguages ? saved as keyof typeof searchLanguages : "en"
+  } catch { return "en" }
+}
+
+export function savePreferredLanguage(language: keyof typeof searchLanguages) {
+  try { localStorage.setItem(SEARCH_LANGUAGE_KEY, language) } catch { /* Storage is optional. */ }
+}
+
 export function questionDetails(question: string): { title: string; level: ReadingLevel } {
   for (const level of ["introductory", "technical"] as const) {
     const suffix = `\n\n${readingLevels[level].instruction}`

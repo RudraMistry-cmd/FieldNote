@@ -19,6 +19,7 @@ from app.models.findings import Finding
 from app.models.research import (EvidenceStageDebug, EvidenceTraceItem, EvidenceTraceLink, EvidenceTraceRejection,
                                  ResearchRequest)
 from app.models.source import Source, SourceReference
+from app.nlp import bm25_scores
 from app.planning import strip_json_fence
 from app.subjects import ResearchSubject, mentions_other_version, mentions_subject, passage_matches_subject
 from app.source_authority import is_primary_documentation_source
@@ -109,9 +110,11 @@ def _source_assessments(request: ResearchRequest, sources: Sequence[Source]) -> 
         assessments.append(SourceEvidence(
             source=SourceReference(url=source.url, source_id=source.source_id),
             relevance=relevance,
-            provenance="retrieved_webpage",
+            provenance="user_attachment" if source.source_kind == "user_attachment" else "retrieved_webpage",
             independence_group=f"{_host(source)}:{_fingerprint(source)[:12]}",
-            notes=("Matches the research question's terms."
+            notes=("User-provided material; its origin was not independently verified."
+                   if source.source_kind == "user_attachment" else
+                   "Matches the research question's terms."
                    if relevance == "relevant" else "No direct claim has been verified from this source yet."),
         ))
     return assessments
@@ -235,6 +238,13 @@ def _candidate_passages(question: str, sources: Sequence[Source],
                     source_id=_source_key(source), text=passage, facet_ids=supported,
                     candidate_facet_ids=tuple(facets[owner].id for owner in owners),
                 )) for passage, owners, supported in matches if index in owners]
+                relevance_scores = {
+                    item.text: score for item, score in zip(
+                        matches_for_facet,
+                        bm25_scores(f"{facet.label} {facet.criterion}",
+                                    [candidate.text for candidate in matches_for_facet]),
+                    )
+                }
                 ranked = sorted(matches_for_facet, key=lambda item: (
                     -bool(any(re.match(rf"^[ \t]*{re.escape(number)}[ \t]+\S", item.text)
                               for number in requested_numbered_items(facet))),
@@ -247,6 +257,7 @@ def _candidate_passages(question: str, sources: Sequence[Source],
                     -passage_relevant(facet, item.text, source),
                     -sum(bool(re.search(rf"(?m)^[ \t]*{re.escape(number)}[ \t]+\S", item.text))
                          for number in requested_numbered_items(facet)),
+                    -relevance_scores.get(item.text, 0.0),
                     -len(terms(facet.criterion) & terms(item.text)),
                     bool(facet.section and item.text in section_openers),
                     -bool(facet.section and re.match(r"\d+\.\d+\s", item.text)),
@@ -399,7 +410,8 @@ def assess_findings(
         claim_tokens = _tokens(finding.text)
         excerpt_tokens = _tokens(finding.excerpt or "")
         relevant_excerpt = len(claim_tokens & excerpt_tokens) >= min(2, len(claim_tokens))
-        direct_sources = [source for source in supporting if excerpts and relevant_excerpt and source.extracted_text and finding.excerpt in source.extracted_text]
+        direct_sources = [source for source in supporting if excerpts and relevant_excerpt and source.extracted_text
+                          and source.extraction_method != "vision_ocr" and finding.excerpt in source.extracted_text]
         direct = bool(direct_sources)
         independent = _independent_count(direct_sources) if direct else 0
         ambiguous_sqlite_claim = direct and _ambiguous_sqlite_concurrency_claim(

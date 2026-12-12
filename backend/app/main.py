@@ -14,6 +14,49 @@ from app.core.shared import WorkspaceGuard, allowed_origins, shared_database, wo
 from app.execution import ConfiguredResearchRunner
 from app.services.research_jobs import PersistentResearchJobStore
 
+_MAX_RESEARCH_BODY_BYTES = 14 * 1024 * 1024
+
+
+class ResearchBodyLimitMiddleware:
+    """Bound upload JSON even when the client streams without Content-Length."""
+
+    def __init__(self, app, max_bytes: int = _MAX_RESEARCH_BODY_BYTES) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope, receive, send):
+        if (scope["type"] != "http" or scope.get("method") != "POST"
+                or not (scope.get("path") == "/research"
+                        or scope.get("path", "").startswith("/v1/conversations/")
+                        and scope.get("path", "").endswith("/messages"))):
+            await self.app(scope, receive, send)
+            return
+
+        headers = {key.lower(): value for key, value in scope.get("headers", [])}
+        declared = headers.get(b"content-length", b"")
+        if declared.isdigit() and int(declared) > self.max_bytes:
+            await JSONResponse({"detail": "Research attachments exceed the 14 MB request limit."}, status_code=413)(scope, receive, send)
+            return
+
+        consumed = 0
+
+        class RequestTooLarge(Exception):
+            pass
+
+        async def limited_receive():
+            nonlocal consumed
+            message = await receive()
+            if message["type"] == "http.request":
+                consumed += len(message.get("body", b""))
+                if consumed > self.max_bytes:
+                    raise RequestTooLarge
+            return message
+
+        try:
+            await self.app(scope, limited_receive, send)
+        except RequestTooLarge:
+            await JSONResponse({"detail": "Research attachments exceed the 14 MB request limit."}, status_code=413)(scope, receive, send)
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     if settings is None:
@@ -49,6 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application = FastAPI(title="FieldNote", version="0.1.0", lifespan=lifespan,
                           docs_url=None if shared else "/docs", redoc_url=None if shared else "/redoc",
                           openapi_url=None if shared else "/openapi.json")
+    application.add_middleware(ResearchBodyLimitMiddleware)
     application.state.research_service = jobs
     application.state.shared = shared
     application.include_router(routes)

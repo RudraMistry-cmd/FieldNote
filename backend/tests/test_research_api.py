@@ -85,6 +85,24 @@ def test_get_research_job_returns_the_collected_source() -> None:
     assert body["created_at"] <= body["updated_at"]
 
 
+def test_job_status_redacts_attachment_contents_but_keeps_metadata() -> None:
+    created = client.post("/research", json={
+        "question": "Summarize the attached notes.",
+        "attachments": [{"kind": "file", "name": "notes.txt", "mime_type": "text/plain",
+                         "content_text": "Private attached passage."}],
+    }).json()
+    service = app.dependency_overrides[get_research_job_service]()
+    service.run_job(UUID(created["job_id"]))
+
+    response = client.get(f"/research/{created['job_id']}")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["request"]["attachments"] == [{
+        "kind": "file", "name": "notes.txt", "mime_type": "text/plain", "size_bytes": None, "url": None,
+    }]
+    assert "Private attached passage" not in response.text
+
+
 def test_list_research_jobs_returns_newest_first_with_a_limit() -> None:
     first = client.post("/research", json={"question": "First question?"}).json()
     second = client.post("/research", json={"question": "Second question?"}).json()
@@ -118,6 +136,12 @@ def test_invalid_research_requests_are_rejected(payload: dict[str, object]) -> N
     response = client.post("/research", json=payload)
 
     assert response.status_code == 422
+
+
+def test_research_request_body_limit_rejects_oversized_uploads() -> None:
+    response = client.post("/research", content=b"{" + b" " * (14 * 1024 * 1024),
+                           headers={"Content-Type": "application/json"})
+    assert response.status_code == 413
 
 
 def test_unknown_research_job_returns_404() -> None:

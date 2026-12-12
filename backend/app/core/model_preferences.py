@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, SecretStr, StringConstraints, model_validator
 
@@ -19,6 +19,13 @@ class ModelPreferences(BaseModel):
     local_model_endpoint: HttpUrl | None = None
     cloud_model_endpoint: HttpUrl | None = None
     cloud_model_api_key: SecretStr | None = None
+    search_provider: Literal["duckduckgo", "tavily", "searxng", "auto"] | None = None
+    searxng_url: HttpUrl | None = None
+    research_timeout_seconds: float = Field(default=180.0, gt=0, le=3600, allow_inf_nan=False)
+    research_max_searches: int = Field(default=8, ge=1, le=32)
+    research_max_follow_up_searches: int = Field(default=4, ge=0, le=16)
+    research_max_page_fetches: int = Field(default=8, ge=1, le=32)
+    research_retry_attempts: int = Field(default=1, ge=0, le=3)
 
     @model_validator(mode="after")
     def require_model_name(self) -> "ModelPreferences":
@@ -33,7 +40,7 @@ def load_model_settings() -> Settings:
     except FileNotFoundError:
         return Settings()
     overrides = ModelPreferences.model_validate_json(stored)
-    return Settings(**overrides.model_dump())
+    return Settings(**overrides.model_dump(exclude_unset=True))
 
 
 def save_model_preferences(preferences: ModelPreferences) -> None:

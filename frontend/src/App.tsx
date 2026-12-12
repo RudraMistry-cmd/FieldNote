@@ -13,12 +13,13 @@ import { AnalysisWorkspace } from "./AnalysisWorkspace"
 import { WorkflowWorkspace } from "./WorkflowWorkspace"
 import { MonitorWorkspace } from "./MonitorWorkspace"
 import { WorkspaceAccess } from "./WorkspaceAccess"
+import { AttachmentBar } from "./AttachmentBar"
 import { isRemoteWorkspace, setWorkspaceAccess } from "./api"
 import { Report } from "./Report"
 import { archiveJob, checkHealth, createJob, deleteJob, listJobs, readHistory, readJob, renameJob, restoreJob, saveHistory } from "./research"
-import type { ResearchJob, ResearchSession } from "./research"
+import type { AttachmentInput, ResearchJob, ResearchSession } from "./research"
 import { Button, Dialog } from "./ui"
-import { formatDate, questionDetails, readingLevels } from "./presentation"
+import { formatDate, questionDetails, readPreferredLanguage, readingLevels, savePreferredLanguage, searchLanguages } from "./presentation"
 import type { ReadingLevel } from "./presentation"
 
 const examples = [
@@ -281,6 +282,8 @@ function App({ signOut }: { signOut?: () => void }) {
   const [dialog, setDialog] = useState<"navigation" | "settings" | "model-settings" | null>(null)
   const [health, setHealth] = useState<Health>("checking")
   const [question, setQuestion] = useState("")
+  const [attachments, setAttachments] = useState<AttachmentInput[]>([])
+  const [searchLanguage, setSearchLanguage] = useState(readPreferredLanguage)
   const [readingLevel, setReadingLevel] = useState<ReadingLevel>("as-written")
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [sending, setSending] = useState(false)
@@ -477,11 +480,12 @@ function App({ signOut }: { signOut?: () => void }) {
     setSubmissionError(null)
     setSending(true)
     try {
-      const response = await createJob(query)
+      const response = await createJob(query, searchLanguage, attachments)
       const session = { id: response.job_id, question: query, taskName: "Researching…", createdAt: new Date().toISOString() }
       setHistory((items) => [session, ...items.filter((item) => item.id !== session.id)].slice(0, 25))
       openSession(session)
       setQuestion("")
+      setAttachments([])
     } catch (error) {
       setSubmissionError(error instanceof Error ? error.message : "The question could not be submitted.")
     } finally {
@@ -586,6 +590,7 @@ function App({ signOut }: { signOut?: () => void }) {
                           }
                         }}
                         required readOnly={sending} rows={4} />
+                      <AttachmentBar attachments={attachments} onChange={setAttachments} disabled={sending} />
                     </div>
                     <div className="research-options">
                       <button type="button" className="research-options-trigger" aria-expanded={optionsOpen} aria-controls="research-options-content"
@@ -604,6 +609,14 @@ function App({ signOut }: { signOut?: () => void }) {
                                 {Object.entries(readingLevels).map(([value, item]) => <option value={value} key={value}>{item.label}</option>)}
                               </select>
                               <p>{readingLevels[readingLevel].instruction || "Send the question exactly as written."}</p>
+                              <label htmlFor="search-language">Search language</label>
+                              <select id="search-language" value={searchLanguage} disabled={sending} onChange={(event) => {
+                                const next = event.target.value as keyof typeof searchLanguages
+                                setSearchLanguage(next)
+                                savePreferredLanguage(next)
+                              }}>
+                                {Object.entries(searchLanguages).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+                              </select>
                               <Button className="composer-settings" onClick={() => setDialog("model-settings")}><Settings2 aria-hidden="true" size={16} /> Model settings</Button>
                             </div>
                           </motion.div>

@@ -55,3 +55,22 @@ export function Dialog({ title, placement = "center", size = "standard", classNa
     </dialog>
   )
 }
+
+export function EmptyState({ icon, title, description, action, compact = false }: {
+  icon: ReactNode
+  title: string
+  description: string
+  action?: ReactNode
+  compact?: boolean
+}) {
+  return (
+    <section className={`empty-state-card${compact ? " empty-state-card--compact" : ""}`}>
+      <span className="empty-state-icon" aria-hidden="true">{icon}</span>
+      <div className="empty-state-copy">
+        <strong>{title}</strong>
+        <p>{description}</p>
+        {action ? <div className="empty-state-action">{action}</div> : null}
+      </div>
+    </section>
+  )
+}

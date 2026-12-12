@@ -317,6 +317,10 @@ kbd { padding: 2px var(--s1); border: 1px solid var(--line); border-radius: var(
 .markdown > :first-child { margin-block-start: 0; }
 .markdown pre, .model-debug-output { overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: var(--s3); background: var(--surface); font: .83rem/1.6 var(--mono); }
 .markdown code { font-family: var(--mono); }
+.markdown table { width: 100%; border-collapse: collapse; margin-block: var(--s4); font-size: .92rem; }
+.markdown :is(th, td) { border: 1px solid var(--line); padding: .55rem .7rem; text-align: start; vertical-align: top; }
+.markdown th { background: var(--surface); font-weight: 700; }
+.report-export-actions { display: flex; flex-wrap: wrap; gap: var(--s1); margin-inline-start: auto; }
 .markdown blockquote, .finding blockquote, .evidence-disclosure blockquote { border-inline-start: 2px solid var(--line-strong); color: var(--muted); padding-inline-start: var(--s3); margin: var(--s3) 0; white-space: pre-wrap; }
 .inline-citation { color: var(--accent); background: var(--accent-soft); border: 0; border-radius: var(--radius-sm); padding: 1px var(--s1); font-weight: 750; text-decoration: underline; text-underline-offset: 3px; }
 .inline-citation:hover { background: var(--hover); }
@@ -548,4 +552,15 @@ kbd { padding: 2px var(--s1); border: 1px solid var(--line); border-radius: var(
   .health { gap: var(--s1); font-size: .7rem; }
   .activity-events li { grid-template-columns: 12px minmax(0, 1fr); }
   .activity-events time { grid-column: 2; }
+}
+@media print {
+  :root { color-scheme: light; --page: #fff; --paper: #fff; --surface: #fff; --ink: #111; --muted: #444; }
+  .desktop-sidebar, .topbar, .report-index, .report-export-actions, .status-region, .report-recovery,
+  .report-sources, .dialog-backdrop, .button, button { display: none !important; }
+  body, .app-shell, .workspace-main, .report, .report-grid, .markdown { width: 100% !important; max-width: none !important;
+    margin: 0 !important; padding: 0 !important; color: #111 !important; background: #fff !important; box-shadow: none !important; }
+  .report-grid { display: block !important; }
+  .markdown a { color: #111; text-decoration: underline; }
+  .sources { position: static !important; max-height: none !important; overflow: visible !important; }
+  .markdown, .finding, .source-detail { break-inside: avoid; }
 }

@@ -218,7 +218,7 @@ def test_tavily_repr_redacts_key() -> None:
 def test_registry_resolves_both_providers() -> None:
     assert get_provider("tavily") is TavilyProvider
     assert get_provider("duckduckgo") is FirstProvider
-    assert available_providers() == ["duckduckgo", "tavily"]
+    assert available_providers() == ["auto", "duckduckgo", "searxng", "tavily"]
 
 
 def test_settings_loads_unprefixed_tavily_key_from_environment(

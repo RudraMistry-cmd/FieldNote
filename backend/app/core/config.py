@@ -39,7 +39,8 @@ class Settings(BaseSettings):
     shared_workspace: str | None = None
     shared_data_dir: Path | None = None
     shared_token: SecretStr | None = None
-    search_provider: str | None = None
+    search_provider: Literal["duckduckgo", "tavily", "searxng", "auto"] | None = None
+    searxng_url: HttpUrl | None = None
     model_provider: ModelProviderName | None = None
     model_name: str | None = None
     model_timeout_seconds: float = Field(default=60.0, gt=0, allow_inf_nan=False)
@@ -66,4 +67,13 @@ class Settings(BaseSettings):
             raise ValueError("Use an API base URL without credentials, a query, or a fragment.")
         if (value.path or "").rstrip("/").endswith("/chat/completions"):
             raise ValueError("Use the API base URL without the /chat/completions path.")
+        return value
+
+    @field_validator("searxng_url")
+    @classmethod
+    def validate_searxng_url(cls, value: HttpUrl | None) -> HttpUrl | None:
+        if value is None:
+            return value
+        if any(part is not None for part in (value.username, value.password, value.query, value.fragment)):
+            raise ValueError("Use the SearXNG base URL without credentials, a query, or a fragment.")
         return value

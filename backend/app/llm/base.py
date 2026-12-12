@@ -1,4 +1,6 @@
 from typing import Literal, Protocol
+import base64
+import binascii
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -10,12 +12,33 @@ ModelErrorCode = Literal[
 
 
 class ModelMessage(BaseModel):
-    """A text message in a model conversation."""
+    """A text message with optional validated image inputs."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
     role: Literal["system", "user", "assistant"]
     content: str
+    image_data_urls: tuple[str, ...] = ()
+
+    @field_validator("image_data_urls")
+    @classmethod
+    def validate_image_data_urls(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        if len(values) > 6:
+            raise ValueError("At most six images may be included in a model message.")
+        allowed = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+        for value in values:
+            if not value.startswith("data:") or ";base64," not in value:
+                raise ValueError("Images must use a base64 data URL.")
+            header, payload = value.split(";base64,", 1)
+            if header[5:].casefold() not in allowed:
+                raise ValueError("The image format is not supported.")
+            try:
+                decoded = base64.b64decode(payload, validate=True)
+            except (binascii.Error, ValueError):
+                raise ValueError("The image payload is malformed.") from None
+            if not decoded or len(decoded) > 4 * 1024 * 1024:
+                raise ValueError("Each image must be between 1 byte and 4 MB.")
+        return values
 
     @field_validator("content")
     @classmethod

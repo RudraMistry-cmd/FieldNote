@@ -8,6 +8,10 @@ The local single-user API exposes `/v1/projects` for project CRUD and `/v1/proje
 
 FastAPI exposes GET /health, POST /research (201), GET /research/{job_id}, GET /research?limit=N and loopback settings routes. The legacy request contains a question. States are queued, running, completed, partial, failed, paused and cancelled. Progress and bounded events are persisted in the local SQLite job repository. A single local coordinator drains queued jobs at API startup while POST retains its background-dispatch compatibility path; revision checks prevent duplicate execution. The frontend uses its /api proxy. Python app.toolkit.research runs synchronously through the same job service. Preserve these clients during migration and update the meaning of evidence statuses in a versioned report or explicit contract change.
 
+### Current search and attachment additions
+
+Research and conversation requests accept a validated search `language` and up to six attachment records: `file`, `image`, or public `link`. Text content is capped at 120,000 characters per file; encoded files at 4 MiB each; aggregate encoded content at 11.2 MB; aggregate text at 240,000 characters; and request JSON at 14 MiB. The server validates payload signatures and rejects credential-bearing links. Job responses include attachment metadata, never inline content or base64. `/settings/model` reads and writes the configured search adapter and bounded research budgets alongside model settings; it reports whether Tavily is configured but never returns provider keys. `auto` routing sends a query to configured Tavily, then configured SearXNG, then DuckDuckGo until results arrive.
+
 ## Phase 4 conversation API
 
 The local conversation API is available at `/v1/conversations`. See the

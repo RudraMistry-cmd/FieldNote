@@ -2,8 +2,9 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Annotated, Literal
 from uuid import UUID
+from urllib.parse import parse_qsl, urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, field_validator, model_validator
 
 from app.models.findings import Finding
 from app.models.evidence import EvidenceReport, QuestionFacet
@@ -40,12 +41,49 @@ class ResearchDiagnostic(BaseModel):
     stage: str
 
 
+class AttachmentInput(BaseModel):
+    """Bounded user supplied text, document, image, or public URL."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+    kind: Literal["file", "image", "link"]
+    name: str = Field(min_length=1, max_length=160)
+    mime_type: str | None = Field(default=None, max_length=120)
+    size_bytes: int | None = Field(default=None, ge=0, le=4_194_304)
+    content_text: str | None = Field(default=None, max_length=120_000)
+    data_base64: str | None = Field(default=None, max_length=5_600_000)
+    url: HttpUrl | None = None
+
+    @model_validator(mode="after")
+    def validate_kind_payload(self) -> "AttachmentInput":
+        if self.kind == "link":
+            if self.url is None or self.data_base64 or self.content_text:
+                raise ValueError("A link attachment needs one public URL and no inline content.")
+            parsed = urlsplit(str(self.url))
+            secret_parameters = {"access_token", "apikey", "api_key", "auth", "authorization", "key", "password", "secret", "sig", "signature", "token"}
+            if parsed.username or parsed.password or any(name.casefold() in secret_parameters for name, _ in parse_qsl(parsed.query)):
+                raise ValueError("Links containing credentials or secret query parameters are not supported.")
+        elif self.kind == "image":
+            if self.url is not None or not self.data_base64:
+                raise ValueError("An image attachment needs encoded image content.")
+            if (self.mime_type or "").casefold() not in {
+                "image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif",
+            }:
+                raise ValueError("The image format is not supported.")
+        elif self.url is not None or not (self.content_text or self.data_base64):
+            raise ValueError("A file attachment needs text or encoded file content.")
+        if self.data_base64 and len(self.data_base64) % 4 != 0:
+            raise ValueError("Encoded attachment content is malformed.")
+        return self
+
+
 class ResearchRequest(BaseModel):
     """A question submitted for web research."""
 
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(min_length=1, max_length=12000)
+    language: str = Field(default="en", min_length=2, max_length=16)
     original_question: str | None = Field(default=None, max_length=2000)
     subject: ResearchSubject | None = None
     context: ConversationContext | None = None
@@ -58,6 +96,7 @@ class ResearchRequest(BaseModel):
     project_context: tuple[
         Annotated[str, StringConstraints(min_length=1, max_length=1500)], ...
     ] = Field(default=(), max_length=8)
+    attachments: tuple[AttachmentInput, ...] = Field(default=(), max_length=6)
 
     @field_validator("question")
     @classmethod
@@ -66,6 +105,22 @@ class ResearchRequest(BaseModel):
         if not value:
             raise ValueError("question must not be empty or whitespace-only")
         return value
+
+    @field_validator("language")
+    @classmethod
+    def validate_language(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if not cleaned or any(ch not in "abcdefghijklmnopqrstuvwxyz-" for ch in cleaned):
+            raise ValueError("language must be a short language code")
+        return cleaned
+
+    @model_validator(mode="after")
+    def validate_attachment_budget(self) -> "ResearchRequest":
+        encoded = sum(len(item.data_base64 or "") for item in self.attachments)
+        text = sum(len(item.content_text or "") for item in self.attachments)
+        if encoded > 11_200_000 or text > 240_000:
+            raise ValueError("Attachments exceed the per-research payload budget.")
+        return self
 
 
 class ModelResponseDebug(BaseModel):

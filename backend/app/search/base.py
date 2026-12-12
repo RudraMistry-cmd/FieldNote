@@ -26,6 +26,7 @@ class SearchRequest(BaseModel):
     """A request to a search provider."""
 
     query: str = Field(min_length=1, description="The search query string.")
+    language: str | None = Field(default=None, min_length=2, max_length=16)
     timeout_seconds: float | None = Field(default=None, gt=0)
 
     limit: int = Field(

@@ -3,9 +3,9 @@ from enum import StrEnum
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.models.research import ResearchDiagnostic, ResearchStatus
+from app.models.research import AttachmentInput, ResearchDiagnostic, ResearchStatus
 from app.models.context import ConversationContext
 from app.models.source import SourceReference
 from app.subjects import ResearchSubject
@@ -31,9 +31,27 @@ class CreateConversation(ConversationTitle):
 class SendMessage(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: MessageText
+    language: str = Field(default="en", min_length=2, max_length=16, pattern=r"^[A-Za-z-]+$")
     reuse_verified: bool = False
     use_memory: bool = True
     project_id: UUID | None = None
+    attachments: tuple[AttachmentInput, ...] = Field(default=(), max_length=6)
+
+    @model_validator(mode="after")
+    def validate_attachment_budget(self) -> "SendMessage":
+        if sum(len(item.data_base64 or "") for item in self.attachments) > 11_200_000:
+            raise ValueError("Attachments exceed the per-message payload budget.")
+        if sum(len(item.content_text or "") for item in self.attachments) > 240_000:
+            raise ValueError("Attachments exceed the per-message text budget.")
+        return self
+
+
+class AttachmentReference(BaseModel):
+    kind: str
+    name: str
+    mime_type: str | None = None
+    size_bytes: int | None = None
+    url: str | None = None
 
 
 class Conversation(BaseModel):
@@ -61,6 +79,7 @@ class ConversationMessage(BaseModel):
     sources: list[SourceReference] = Field(default_factory=list)
     reused: bool = False
     context_used: ConversationContext | None = None
+    attachments: list[AttachmentReference] = Field(default_factory=list)
 
 
 class ConversationDetail(Conversation):

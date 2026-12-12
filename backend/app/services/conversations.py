@@ -6,7 +6,7 @@ from sqlite3 import Connection, Row
 from uuid import UUID, uuid4
 
 from app.evidence import _is_instruction_like
-from app.models.conversations import Conversation, ConversationDetail, ConversationMessage, SendMessage
+from app.models.conversations import AttachmentReference, Conversation, ConversationDetail, ConversationMessage, SendMessage
 from app.models.context import ConversationContext, SummaryRevision
 from app.models.evidence import EvidenceReport, EvidenceStatus
 from app.models.research import ResearchJob, ResearchRequest, ResearchStatus
@@ -129,6 +129,9 @@ class ConversationService:
         return ConversationMessage(
             **values, status=job.status, progress=job.progress.message, diagnostic=job.progress.diagnostic,
             context_used=None if row["reused"] else job.request.context,
+            attachments=[AttachmentReference(kind=item.kind, name=item.name, mime_type=item.mime_type,
+                                             size_bytes=item.size_bytes, url=str(item.url) if item.url else None)
+                         for item in job.request.attachments],
             sources=[SourceReference(url=source.url, source_id=source.source_id)
                      for source in result.sources] if result else [],
         )
@@ -194,9 +197,11 @@ class ConversationService:
             context = self.context_assembler.assemble(connection, key, project_id, resolution.question, message.use_memory)
             request = ResearchRequest(
                 question=resolution.question,
+                language=message.language,
                 original_question=message.text if resolution.question != message.text else None,
                 subject=resolution.selected,
                 project_id=project_id,
+                attachments=message.attachments,
                 prior_user_questions=tuple(text for row in reversed(prior) if (text := safe_context(row["text"], 500)))
                 if message.use_memory else (),
                 project_context=tuple(f"{item.provenance} (untrusted reference): {item.text}" for item in context.project),

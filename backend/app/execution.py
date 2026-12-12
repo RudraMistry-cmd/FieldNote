@@ -10,6 +10,7 @@ from time import monotonic
 
 from pydantic import HttpUrl, ValidationError
 
+from app.attachments import attachment_to_source
 from app.core.config import Settings
 
 from app.core.model_preferences import load_model_settings
@@ -21,7 +22,7 @@ from app.evidence import evaluate_evidence
 from app.evidence_packet import build_evidence_packet, verified_passages
 from app.facet_refinement import refine_comparison_packet
 from app.semantic_facets import verify_packet_facets
-from app.source_authority import primary_documentation_search_scope
+from app.source_authority import primary_documentation_search_scope, rank_search_results
 from app.synthesis import synthesize
 from app.subjects import source_matches_subject, valid_subject_query
 from app.llm import ModelProvider, ModelProviderError, get_configured_model_provider
@@ -163,9 +164,10 @@ def collect_research(
     deadline = budget.deadline if budget.deadline is not None else started + budget.timeout_seconds
     if progress and request.subject:
         progress("context", f"Resolved subject: {request.subject.label}.", request.question, None)
-    explicit_urls = tuple(dict.fromkeys(
-        match.rstrip(".,;!?)}") for match in _REQUEST_URL.findall(request.question)
-    ))[:2]
+    explicit_urls = tuple(dict.fromkeys((
+        *(match.rstrip(".,;!?)}") for match in _REQUEST_URL.findall(request.question)),
+        *(str(item.url) for item in request.attachments if item.kind == "link" and item.url),
+    )))[:6]
     source_only = explicit_source_only_request(request.question)
     planning_error_code = None
     if source_only:
@@ -199,6 +201,22 @@ def collect_research(
         if plan.subject_guard_applied:
             progress("context", "Replaced or removed search phrases that did not match the resolved subject.", None, None)
     corpus = ResearchCorpus()
+    attachment_failures = 0
+    for index, attachment in enumerate(request.attachments, start=1):
+        if attachment.kind == "link":
+            continue
+        try:
+            source = attachment_to_source(attachment, index, question=request.question, model=model)
+            if source is None:
+                attachment_failures += 1
+                continue
+            corpus.add_source(source)
+            if progress:
+                progress("retrieving", f"Processed attached source: {attachment.name}", None, str(source.url))
+        except Exception:
+            # Malformed user files are reported as incomplete input; they must
+            # not abort research over valid web sources or other attachments.
+            attachment_failures += 1
     comparison_facets = [facet for facet in facets if facet.subject and facet.other_subject]
     comparison_queries: tuple[str, ...] = ()
     combined_queries: tuple[str, ...] = ()
@@ -292,7 +310,8 @@ def collect_research(
         except ValueError:
             continue
         batches.append([url])
-    search_failures = invalid_results = retrieval_failures = 0
+    search_failures = invalid_results = 0
+    retrieval_failures = attachment_failures
     search_debug: list[SearchDebug] = []
     all_queries = list(queries)
     budget_exhausted = False
@@ -318,7 +337,7 @@ def collect_research(
                     if remaining <= 0:
                         budget_exhausted = True
                         return
-                    results = search.search(SearchRequest(query=query, limit=_RESULTS_PER_QUERY,
+                    results = search.search(SearchRequest(query=query, language=request.language, limit=_RESULTS_PER_QUERY,
                                                           timeout_seconds=remaining))
                     break
                 except SearchProviderError as error:
@@ -334,7 +353,10 @@ def collect_research(
                 continue
             batch: list[str] = []
             invalid_for_query = 0
-            for result in results[:_RESULTS_PER_QUERY]:
+            ranked_results = rank_search_results(
+                query, results, request.subject.label if request.subject else None,
+            )
+            for result in ranked_results[:_RESULTS_PER_QUERY]:
                 try:
                     corpus.add_search_result(result, query=query)
                     batch.append(result["url"])

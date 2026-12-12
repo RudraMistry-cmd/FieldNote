@@ -1,5 +1,7 @@
 from datetime import datetime
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 
@@ -26,6 +28,8 @@ class Source(SourceReference):
     """A web source discovered or retrieved during research."""
 
     title: str = Field(min_length=1)
+    source_kind: Literal["web", "user_attachment"] = "web"
+    extraction_method: Literal["web_fetch", "pdf_text", "plain_text", "vision_ocr"] = "web_fetch"
     snippet: str | None = None
     extracted_text: str | None = None
     content_type: str | None = None

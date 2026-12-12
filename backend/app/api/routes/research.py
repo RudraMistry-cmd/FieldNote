@@ -34,11 +34,26 @@ class ResearchJobCreated(BaseModel):
     status: ResearchStatus
 
 
+class AttachmentSummary(BaseModel):
+    kind: str
+    name: str
+    mime_type: str | None = None
+    size_bytes: int | None = None
+    url: str | None = None
+
+
+class ResearchRequestSummary(BaseModel):
+    question: str
+    language: str = "en"
+    prior_user_questions: list[str] = Field(default_factory=list)
+    attachments: list[AttachmentSummary] = Field(default_factory=list)
+
+
 class ResearchJobResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     job_id: UUID
-    request: ResearchRequest
+    request: ResearchRequestSummary
     task_name: str | None = None
     archived: bool = False
     status: ResearchStatus
@@ -55,7 +70,14 @@ def _response(job, shared: bool = False) -> ResearchJobResponse:
         result = result.model_copy(update={"model_response": None})
     return ResearchJobResponse(
         job_id=job.job_id,
-        request=job.request,
+        request=ResearchRequestSummary(
+            question=job.request.question,
+            language=job.request.language,
+            prior_user_questions=list(job.request.prior_user_questions),
+            attachments=[AttachmentSummary(kind=item.kind, name=item.name, mime_type=item.mime_type,
+                                           size_bytes=item.size_bytes, url=str(item.url) if item.url else None)
+                         for item in job.request.attachments],
+        ),
         task_name=job.task_name,
         archived=job.archived,
         status=job.status,

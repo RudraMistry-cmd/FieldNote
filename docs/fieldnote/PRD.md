@@ -25,6 +25,10 @@ Primary success measures are materially supported claim rate, citation coverage,
 
 ## Release boundaries
 
+## Implemented usability additions
+
+The current workspace includes optional SearXNG and automatic search fallback, a saved search-language preference, user-provided PDF/text/image/public-link inputs, and basic report export to Markdown or browser print/PDF. The default product identity remains web research: attachments are additional evidence inputs, not arbitrary file automation, and model vision is limited to labeled transcription. Search-provider fallback may disclose queries to each configured provider in its sequence; the user can select an adapter directly.
+
 - **Core public research** completes the existing 22-phase acceptance path with technical, comparison and document runs on the local UI. It must be usable with local inference and a practical discovery route. A provider key remains an optional integration, while public internet availability and discovery quality remain visible constraints.
 - **Production-quality research** introduces durable run history and private workspace, browser fallback for public dynamic sites, explicitly authorized session access, richer extraction and tested standard report formats. Browser isolation is a release gate for authorized sessions.
 - **Competitive differentiation** adds guided literature review and investigation templates, temporal relationships, statistical comparison, interactive educational assets and continuous intelligence. Each scope launches independently after its dependency and evaluation gates.

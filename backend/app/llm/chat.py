@@ -1,4 +1,5 @@
 from typing import Literal
+import base64
 
 import httpx2
 from pydantic import BaseModel, Field, HttpUrl, SecretStr, ValidationError
@@ -32,8 +33,27 @@ class _Completion(BaseModel):
     usage: _Usage | None = None
 
 
+def _decode_image_url(value: str) -> tuple[str, str] | None:
+    if not value.startswith("data:") or ";base64," not in value:
+        return None
+    header, payload = value.split(";base64,", 1)
+    mime = header[5:]
+    return (mime, payload) if mime.startswith("image/") and payload else None
+
+
+def _openai_message_payload(message: ModelMessage) -> dict[str, object]:
+    if not message.image_data_urls:
+        return {"role": message.role, "content": message.content}
+    parts: list[dict[str, object]] = [{"type": "text", "text": message.content}]
+    for data_url in message.image_data_urls:
+        if _decode_image_url(data_url) is None:
+            raise ModelProviderError("configuration", "The attached image format is invalid.")
+        parts.append({"type": "image_url", "image_url": {"url": data_url}})
+    return {"role": message.role, "content": parts}
+
+
 class ChatCompletionProvider:
-    """Use a configured text-only Chat Completions endpoint."""
+    """Use a configured Chat Completions endpoint for text and validated images."""
 
     def __init__(
         self,
@@ -57,7 +77,7 @@ class ChatCompletionProvider:
     def generate(self, request: ModelRequest) -> ModelResponse:
         payload: dict[str, object] = {
             "model": self._model,
-            "messages": [message.model_dump(mode="json") for message in request.messages],
+            "messages": [_openai_message_payload(message) for message in request.messages],
             "stream": False,
             self._limit_field: request.max_output_tokens,
         }
@@ -130,7 +150,16 @@ class AnthropicProvider:
 
     def generate(self, request: ModelRequest) -> ModelResponse:
         system = "\n\n".join(message.content for message in request.messages if message.role == "system")
-        messages = [{"role": message.role, "content": message.content} for message in request.messages if message.role != "system"]
+        messages = [{
+            "role": message.role,
+            "content": ([{"type": "text", "text": message.content}, *[
+                {"type": "image", "source": {"type": "base64", "media_type": mime,
+                                                "data": payload}}
+                for data_url in message.image_data_urls
+                for parsed in [_decode_image_url(data_url)] if parsed
+                for mime, payload in [parsed]
+            ]] if message.image_data_urls else message.content),
+        } for message in request.messages if message.role != "system"]
         payload = {"model": self._model, "max_tokens": request.max_output_tokens, "messages": messages}
         if system:
             payload["system"] = system
@@ -161,7 +190,15 @@ class GoogleProvider:
 
     def generate(self, request: ModelRequest) -> ModelResponse:
         system = "\n\n".join(message.content for message in request.messages if message.role == "system")
-        contents = [{"role": "user" if message.role == "user" else "model", "parts": [{"text": message.content}]} for message in request.messages if message.role != "system"]
+        contents = [{
+            "role": "user" if message.role == "user" else "model",
+            "parts": ([{"text": message.content}, *[
+                {"inlineData": {"mimeType": mime, "data": payload}}
+                for data_url in message.image_data_urls
+                for parsed in [_decode_image_url(data_url)] if parsed
+                for mime, payload in [parsed]
+            ]] if message.image_data_urls else [{"text": message.content}]),
+        } for message in request.messages if message.role != "system"]
         payload = {"contents": contents, "generationConfig": {"maxOutputTokens": request.max_output_tokens}}
         if request.response_format == "json_object":
             payload["generationConfig"]["responseMimeType"] = "application/json"

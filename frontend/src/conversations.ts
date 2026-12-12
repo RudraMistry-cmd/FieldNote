@@ -17,6 +17,7 @@ export type Message = {
   sources: { url: string; source_id: string | null }[]
   reused: boolean
   context_used?: PlanningContext | null
+  attachments?: Array<{ kind: "file" | "image" | "link"; name: string; mime_type: string | null; size_bytes: number | null; url: string | null }>
 }
 
 export type ConversationDetail = Conversation & { messages: Message[] }

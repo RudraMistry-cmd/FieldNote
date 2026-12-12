@@ -28,6 +28,8 @@ Phase denotes the target implementation or completion gate, independent of prior
 | F36 Security baseline | Loopback boundary, egress, content quarantine rules and safe logs. | F01–F07; incremental | P0 · H · 20 | Data leakage. Security gates pass and are enforced on every affected path. |
 | F37 Local release | Reproducible Windows setup, tested discovery and local model settings. | F14–F18, F20, F36 | P0 · M · 21 | Variable Windows setups. Clean install runs on a documented reference environment without Docker. |
 | F38 Live product acceptance | Verify actual technical, comparison and PDF investigations through UI. | F37 | P0 · M · 22 | Benchmark and unit-test overclaim. Capture full claim traces and limitations for all three. |
+| F46 Search controls and user materials | Optional SearXNG/Tavily/DuckDuckGo fallback, search-language preference, and bounded PDF, text, image and public-link inputs with explicit provenance. | F04, F07, F14, F20, F36 | P0 · H · 21 | Unsafe payload, untrusted content or false OCR confidence. Verify provider failover, request limits, parser validation, redacted APIs and attachment citation labels. |
+| F47 Portable report output | Export current report as citation-preserving Markdown or browser print/PDF, with GitHub-flavored tables and accessible empty states. | F13, F17 | P1 · M · 21 | Export differs from visible report or drops source provenance. Check tables, attachment labels, links and print layout. |
 
 ## Production-quality product
 

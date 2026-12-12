@@ -1,10 +1,14 @@
 import { lazy, Suspense, useDeferredValue, useEffect, useId, useRef, useState } from "react"
 import type { FormEvent } from "react"
+import { MessageSquare, Search } from "lucide-react"
 import { conversationRequest } from "./conversations"
 import type { Conversation, ConversationDetail, Message } from "./conversations"
-import { Button, Dialog } from "./ui"
+import { AttachmentBar } from "./AttachmentBar"
+import type { AttachmentInput } from "./research"
+import { Button, Dialog, EmptyState } from "./ui"
 import { ContextContents, ConversationMemory } from "./ConversationMemory"
 import { isRemoteWorkspace } from "./api"
+import { readPreferredLanguage, savePreferredLanguage, searchLanguages } from "./presentation"
 import "./conversations.css"
 
 const Markdown = lazy(() => import("react-markdown"))
@@ -57,6 +61,8 @@ export function ConversationWorkspace({ openSettings, initialConversationId }: {
   const search = useDeferredValue(query)
   const [archived, setArchived] = useState(false)
   const [draft, setDraft] = useState("")
+  const [attachments, setAttachments] = useState<AttachmentInput[]>([])
+  const [language, setLanguage] = useState(readPreferredLanguage)
   const [error, setError] = useState("")
   const [refresh, setRefresh] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -152,22 +158,23 @@ export function ConversationWorkspace({ openSettings, initialConversationId }: {
     return created
   }
 
-  function send(text: string, reuse = false) {
+  function send(text: string, reuse = false, attached: AttachmentInput[] = []) {
     void perform(async () => {
       const conversation = active ?? await create()
       if (!active) setDraft(text)
       const next = await conversationRequest<ConversationDetail>(`/${conversation.id}/messages`, {
-        method: "POST", body: JSON.stringify({ text, reuse_verified: reuse, use_memory: useMemory }),
+        method: "POST", body: JSON.stringify({ text, language, attachments: attached.map(({ preview_url: _preview, ...item }) => item), reuse_verified: reuse, use_memory: useMemory }),
       })
       setDetail(next)
       setDraft("")
+      setAttachments([])
       setInvalid(false)
     })
   }
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (draft.trim()) send(draft.trim())
+    if (draft.trim()) send(draft.trim(), false, attachments)
     else { setInvalid(true); draftInput.current?.focus() }
   }
 
@@ -193,9 +200,10 @@ export function ConversationWorkspace({ openSettings, initialConversationId }: {
       <Button variant="primary" disabled={busy} onClick={() => void perform(async () => { await create() })}>New conversation</Button>
       <label>Find a conversation<input type="search" maxLength={200} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
       <Button aria-pressed={archived} onClick={() => setArchived((value) => !value)}>{archived ? "Show active conversations" : "Show archives"}</Button>
-      <ul>{items.map((item) => <li key={item.id}><Button disabled={busy} aria-current={item.id === selected ? "true" : undefined}
-        onClick={() => select(item.id)}>{item.title}</Button></li>)}</ul>
-      {items.length === 0 ? <p>{archived ? "No archived conversations." : "No matching conversations."}</p> : null}
+      {items.length ? <ul>{items.map((item) => <li key={item.id}><Button disabled={busy} aria-current={item.id === selected ? "true" : undefined}
+        onClick={() => select(item.id)}>{item.title}</Button></li>)}</ul> : <EmptyState compact icon={<Search size={16} />}
+          title={archived ? "No archived conversations" : "No matching conversations"}
+          description={archived ? "Archived threads appear here." : "Start a new conversation or broaden your filter."} />}
     </nav>
     <section className="conversation-thread" aria-label="Conversation">
       <header className={`conversation-heading${active && active.title.length > 48 ? " conversation-heading--long" : ""}`}>
@@ -218,11 +226,14 @@ export function ConversationWorkspace({ openSettings, initialConversationId }: {
           const lastReply = index === active.messages.length - 1 ? active.messages[index - 1] : undefined
           return <li key={message.id} className={`conversation-message conversation-message--${message.role}`}>
             <h2>{message.role === "user" ? "You" : "Fieldnote"}</h2>
-            {message.role === "user" ? <p>{message.text}</p> : <AssistantReply message={message}
+            {message.role === "user" ? <><p>{message.text}</p>{message.attachments?.length ? <ul className="message-attachments" aria-label="Attached research materials">
+              {message.attachments.map((item, attachmentIndex) => <li key={`${item.name}-${attachmentIndex}`}>{item.kind === "link" ? item.url : item.name}</li>)}
+            </ul> : null}</> : <AssistantReply message={message}
               repeat={!busy && !active.archived && lastReply?.text ? (reuse) => send(lastReply.text!, reuse) : undefined} />}
           </li>
         })}
-      </ol> : <p>Ask a question to start. Follow the research here and inspect the sources in the reply.</p>}
+      </ol> : <EmptyState icon={<MessageSquare size={20} />} title="Start a research conversation"
+        description="Ask a question, add reference materials, then follow the evidence and citations here." />}
       {active?.archived ? <p>Restore this conversation to continue.</p> : (
         <form className="conversation-composer" onSubmit={submit} aria-busy={busy}>
           <label htmlFor={questionId}>{active?.messages.length ? "Follow-up question" : "Research question"}</label>
@@ -232,6 +243,15 @@ export function ConversationWorkspace({ openSettings, initialConversationId }: {
           {invalid ? <p id={`${questionId}-error`} className="model-error">Enter a research question.</p> : null}
           {active?.messages.length ? <label className="context-check"><input type="checkbox" checked={useMemory}
             onChange={(event) => setUseMemory(event.target.checked)} /> Use saved context for this question</label> : null}
+          <label htmlFor={`${questionId}-language`}>Search language</label>
+          <select id={`${questionId}-language`} value={language} onChange={(event) => {
+            const next = event.target.value as keyof typeof searchLanguages
+            setLanguage(next)
+            savePreferredLanguage(next)
+          }}>
+            {Object.entries(searchLanguages).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+          <AttachmentBar attachments={attachments} onChange={setAttachments} disabled={busy || researching} />
           <div className="conversation-actions">
             <Button variant="primary" type="submit" disabled={busy || researching || (!!selected && !active)}>Send question</Button>
             <Button onClick={openSettings}>Model settings</Button>

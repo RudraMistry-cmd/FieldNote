@@ -1,0 +1,27 @@
+.attachment-bar { display: grid; gap: .55rem; margin-block-start: .65rem; }
+.attachment-triggers, .attachment-link-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.attachment-btn, .attachment-add-btn, .attachment-remove {
+  min-height: 2.75rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+  padding: .55rem .8rem; color: var(--ink); background: var(--paper); font: inherit; cursor: pointer;
+}
+.attachment-btn, .attachment-add-btn { display: inline-flex; align-items: center; gap: .4rem; }
+.attachment-btn:hover, .attachment-add-btn:hover, .attachment-remove:hover { background: var(--accent-soft); }
+.attachment-btn:focus-visible, .attachment-add-btn:focus-visible, .attachment-remove:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.attachment-btn:disabled, .attachment-add-btn:disabled, .attachment-remove:disabled { opacity: .55; cursor: not-allowed; }
+.attachment-link-row label { flex-basis: 100%; font-size: .85rem; }
+.attachment-link-row input { flex: 1 1 16rem; min-width: 0; min-height: 2.75rem; font-size: max(1rem, 1em); }
+.attachment-chips { display: flex; flex-wrap: wrap; gap: .45rem; list-style: none; padding: 0; margin: 0; }
+.attachment-chip { display: flex; align-items: center; gap: .4rem; max-width: 100%; min-height: 2.5rem;
+  border: 1px solid var(--line); border-radius: 999px; padding: .2rem .35rem .2rem .65rem; background: var(--accent-soft); }
+.attachment-name { max-width: min(18rem, 56vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; }
+.attachment-thumb { width: 1.7rem; height: 1.7rem; object-fit: cover; border-radius: 50%; }
+.attachment-remove { display: inline-grid; place-items: center; width: 2rem; min-height: 2rem; padding: 0; border: 0; border-radius: 50%; background: transparent; }
+.attachment-error { margin: 0; color: var(--error); font-size: .875rem; }
+.attachment-note { margin: 0; color: var(--muted); font-size: .78rem; }
+.message-attachments { display: flex; flex-wrap: wrap; gap: .45rem; list-style: none; padding: 0; }
+.message-attachments li { max-width: 100%; border: 1px solid var(--line); border-radius: 999px; padding: .25rem .7rem; background: var(--accent-soft); overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) {
+  .attachment-btn, .attachment-add-btn, .attachment-remove { transition: background-color 160ms ease, border-color 160ms ease; }
+}

@@ -3,6 +3,17 @@ import { ApiError, apiJson, isRemoteWorkspace } from "./api"
 
 export type ResearchStatus = "queued" | "running" | "completed" | "failed" | "partial"
 
+export interface AttachmentInput {
+  kind: "file" | "image" | "link"
+  name: string
+  mime_type?: string | null
+  size_bytes?: number | null
+  content_text?: string | null
+  data_base64?: string | null
+  url?: string | null
+  preview_url?: string | null
+}
+
 export interface ResearchSession {
   id: string
   question: string
@@ -18,6 +29,8 @@ export interface SourceReference {
 
 export interface Source extends SourceReference {
   title: string
+  source_kind?: "web" | "user_attachment"
+  extraction_method?: "web_fetch" | "pdf_text" | "plain_text" | "vision_ocr"
   snippet: string | null
   extracted_text: string | null
   content_type: string | null
@@ -160,11 +173,11 @@ export async function checkHealth(signal: AbortSignal): Promise<boolean> {
   }
 }
 
-export async function createJob(question: string): Promise<JobCreated> {
+export async function createJob(question: string, language = "en", attachments: AttachmentInput[] = []): Promise<JobCreated> {
   const job = await request<JobCreated>("/research", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ question, language, ...(attachments.length ? { attachments: attachments.map(({ preview_url: _preview, ...item }) => item) } : {}) }),
   }, 30_000)
   checkJob(job)
   return job

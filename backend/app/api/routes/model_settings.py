@@ -30,6 +30,14 @@ class ModelSettingsResponse(BaseModel):
     cloud_configured: bool
     local_model_endpoint: HttpUrl | None
     cloud_model_endpoint: HttpUrl | None
+    search_provider: str | None
+    searxng_url: HttpUrl | None
+    tavily_configured: bool
+    research_timeout_seconds: float
+    research_max_searches: int
+    research_max_follow_up_searches: int
+    research_max_page_fetches: int
+    research_retry_attempts: int
     csrf_token: str
 
 
@@ -73,6 +81,14 @@ def _public_settings(settings: Settings, response: Response) -> ModelSettingsRes
         # rather than echoing them through the settings API.
         local_model_endpoint=None,
         cloud_model_endpoint=None,
+        search_provider=settings.search_provider or "duckduckgo",
+        searxng_url=settings.searxng_url,
+        tavily_configured=bool(settings.tavily_api_key and settings.tavily_api_key.get_secret_value().strip()),
+        research_timeout_seconds=settings.research_timeout_seconds,
+        research_max_searches=settings.research_max_searches,
+        research_max_follow_up_searches=settings.research_max_follow_up_searches,
+        research_max_page_fetches=settings.research_max_page_fetches,
+        research_retry_attempts=settings.research_retry_attempts,
         csrf_token=_CSRF_TOKEN,
     )
 

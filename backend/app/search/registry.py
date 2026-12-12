@@ -14,6 +14,8 @@ _provider_registry: dict[str, type[SearchProvider]] = {}
 
 def _load_builtin_providers() -> None:
     from app.search.providers import first_provider as _first_provider  # noqa: F401
+    from app.search.providers import fallback as _fallback  # noqa: F401
+    from app.search.providers import searxng as _searxng  # noqa: F401
     from app.search.providers import tavily as _tavily  # noqa: F401
 
 

@@ -1,5 +1,13 @@
 # Document and media specification
 
+## Implemented bounded request attachments
+
+The research and conversation composer currently accepts at most six user-provided items: public HTTP(S) links, text-oriented files, text PDFs, and PNG/JPEG/WebP/GIF images. Per-item input is capped at 4 MiB, aggregate encoded data at approximately 11.2 MB, aggregate extracted text at 240,000 characters, and request JSON at 14 MiB. Text files are capped at 120,000 characters. The browser's aggregate file limit is 8 MiB; the server remains authoritative. Unsupported binary files, malformed base64, invalid PDF signatures and mismatched image signatures are rejected or recorded as retrieval limitations.
+
+PDFs use the existing pypdf extraction path with page locators. Image attachments are sent to the selected model only when the adapter supports image input; the model is asked to transcribe visible material, not infer missing content. Transcriptions are labeled `vision_ocr`, remain untrusted user-provided content, and cannot establish a directly verified claim. A model without image support yields an explicit attachment limitation. Public links use the existing guarded fetch path; they are not fetched by the browser.
+
+Attachment bytes/text are stored in the durable local research job request so queued work can resume after restart. Job status APIs expose attachment metadata only. Linked investigation runs may outlive a deleted conversation, so attachment data remains until its owning research run is deleted under the configured retention policy. Treat attached materials as sensitive and use local model routing when cloud disclosure is not acceptable.
+
 Use one versioned report intermediate representation for UI, export and audit. Core fields include title, audience, question, abstract or executive summary when meaningful, objectives, scope, method, findings, claim IDs, comparisons, uncertainty, conclusion, references and appendices. Formal literature work may add background, literature review and study table. Label literature review, synthesis, analysis and original measurements as appropriate. A generated report may describe methods and evidence without representing itself as peer-reviewed.
 
 ## Ingestion and locators
