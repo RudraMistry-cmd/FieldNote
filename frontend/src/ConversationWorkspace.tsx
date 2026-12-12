@@ -8,7 +8,8 @@ import type { AttachmentInput } from "./research"
 import { Button, Dialog, EmptyState } from "./ui"
 import { ContextContents, ConversationMemory } from "./ConversationMemory"
 import { isRemoteWorkspace } from "./api"
-import { readPreferredLanguage, savePreferredLanguage, searchLanguages } from "./presentation"
+import { readPreferredLanguage, readPreferredReportLanguage, reportLanguages, savePreferredLanguage,
+  savePreferredReportLanguage, searchLanguages } from "./presentation"
 import "./conversations.css"
 
 const Markdown = lazy(() => import("react-markdown"))
@@ -63,6 +64,7 @@ export function ConversationWorkspace({ openSettings, initialConversationId }: {
   const [draft, setDraft] = useState("")
   const [attachments, setAttachments] = useState<AttachmentInput[]>([])
   const [language, setLanguage] = useState(readPreferredLanguage)
+  const [responseLanguage, setResponseLanguage] = useState(readPreferredReportLanguage)
   const [error, setError] = useState("")
   const [refresh, setRefresh] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -163,7 +165,8 @@ export function ConversationWorkspace({ openSettings, initialConversationId }: {
       const conversation = active ?? await create()
       if (!active) setDraft(text)
       const next = await conversationRequest<ConversationDetail>(`/${conversation.id}/messages`, {
-        method: "POST", body: JSON.stringify({ text, language, attachments: attached.map(({ preview_url: _preview, ...item }) => item), reuse_verified: reuse, use_memory: useMemory }),
+        method: "POST", body: JSON.stringify({ text, language, response_language: responseLanguage,
+          attachments: attached.map(({ preview_url: _preview, ...item }) => item), reuse_verified: reuse, use_memory: useMemory }),
       })
       setDetail(next)
       setDraft("")
@@ -250,6 +253,14 @@ export function ConversationWorkspace({ openSettings, initialConversationId }: {
             savePreferredLanguage(next)
           }}>
             {Object.entries(searchLanguages).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+          <label htmlFor={`${questionId}-response-language`}>Answer language</label>
+          <select id={`${questionId}-response-language`} value={responseLanguage} onChange={(event) => {
+            const next = event.target.value as keyof typeof reportLanguages
+            setResponseLanguage(next)
+            savePreferredReportLanguage(next)
+          }}>
+            {Object.entries(reportLanguages).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
           <AttachmentBar attachments={attachments} onChange={setAttachments} disabled={busy || researching} />
           <div className="conversation-actions">

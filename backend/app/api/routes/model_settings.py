@@ -119,6 +119,16 @@ async def list_available_models(request: Request, response: Response, body: Mode
     if provider not in {"ollama", "openai", "anthropic", "google", "openai-compatible"}:
         raise HTTPException(422, "Choose a supported model provider.")
     endpoint = str(body.endpoint or _DEFAULT_ENDPOINTS.get(provider, "")).rstrip("/")
+    api_key = body.api_key
+    if api_key is None and provider != "ollama":
+        try:
+            saved_settings = load_model_settings()
+            if saved_settings.cloud_model_api_key and (
+                saved_settings.model_provider == provider or saved_settings.model_provider is None
+            ):
+                api_key = saved_settings.cloud_model_api_key
+        except (OSError, ValidationError):
+            pass
     if provider == "ollama":
         url = f"{endpoint.removesuffix('/v1')}/api/tags"
         headers: dict[str, str] = {}
@@ -129,11 +139,11 @@ async def list_available_models(request: Request, response: Response, body: Mode
         if not endpoint:
             raise HTTPException(422, "Enter the provider API endpoint.")
         url = f"{endpoint}/models"
-        headers = _model_headers(provider, body.api_key)
-    if provider != "ollama" and provider != "openai-compatible" and body.api_key is None:
+        headers = _model_headers(provider, api_key)
+    if provider != "ollama" and provider != "openai-compatible" and api_key is None:
         raise HTTPException(422, "Enter an API key before fetching models.")
     try:
-        params = {"key": body.api_key.get_secret_value()} if provider == "google" and body.api_key else None
+        params = {"key": api_key.get_secret_value()} if provider == "google" and api_key else None
         with httpx2.Client(timeout=12, follow_redirects=False, trust_env=False) as client:
             result = client.get(url, headers=headers, params=params)
         if result.status_code in (401, 403):
@@ -175,12 +185,17 @@ async def update_model_settings(request: Request, response: Response) -> ModelSe
     except ValidationError:
         raise HTTPException(422, "Choose a provider, provide a model name if enabled, and set a positive timeout.") from None
     try:
-        if preferences.cloud_model_api_key is None and model_preferences.MODEL_PREFERENCES_FILE.exists():
+        if model_preferences.MODEL_PREFERENCES_FILE.exists():
             stored = json.loads(model_preferences.MODEL_PREFERENCES_FILE.read_text(encoding="utf-8"))
-            stored_key = stored.get("cloud_model_api_key") if isinstance(stored, dict) else None
-            if isinstance(stored_key, str) and stored_key:
-                preferences = preferences.model_copy(update={"cloud_model_api_key": SecretStr(stored_key)})
-        settings = Settings(**preferences.model_dump())
+            if isinstance(stored, dict):
+                updates = {}
+                for field in ("cloud_model_api_key", "tavily_api_key"):
+                    saved = stored.get(field)
+                    if getattr(preferences, field) is None and isinstance(saved, str) and saved:
+                        updates[field] = SecretStr(saved)
+                if updates:
+                    preferences = preferences.model_copy(update=updates)
+        settings = Settings(**preferences.model_dump(exclude_unset=True))
     except ValidationError:
         raise HTTPException(503, "Could not load model settings. Check the backend configuration.") from None
     if preferences.model_provider is not None:

@@ -32,6 +32,15 @@ def test_research_request_accepts_and_strips_question() -> None:
     assert request.question == "How does local AI differ from cloud AI?"
 
 
+def test_search_and_response_languages_are_independent_and_validated():
+    request = ResearchRequest(question="¿Qué es SQLite?", language="es", response_language="hi")
+    assert request.language == "es"
+    assert request.response_language == "hi"
+    assert ResearchRequest(question="What is SQLite?", response_language="auto").response_language == "auto"
+    with pytest.raises(ValidationError, match="response_language"):
+        ResearchRequest(question="What is SQLite?", response_language="English")
+
+
 @pytest.mark.parametrize("question", ["", "   ", "\n\t  \n"])
 def test_research_request_rejects_blank_questions(question: str) -> None:
     with pytest.raises(ValidationError) as exc_info:

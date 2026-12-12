@@ -45,6 +45,7 @@ class AttachmentSummary(BaseModel):
 class ResearchRequestSummary(BaseModel):
     question: str
     language: str = "en"
+    response_language: str = "auto"
     prior_user_questions: list[str] = Field(default_factory=list)
     attachments: list[AttachmentSummary] = Field(default_factory=list)
 
@@ -73,6 +74,7 @@ def _response(job, shared: bool = False) -> ResearchJobResponse:
         request=ResearchRequestSummary(
             question=job.request.question,
             language=job.request.language,
+            response_language=job.request.response_language,
             prior_user_questions=list(job.request.prior_user_questions),
             attachments=[AttachmentSummary(kind=item.kind, name=item.name, mime_type=item.mime_type,
                                            size_bytes=item.size_bytes, url=str(item.url) if item.url else None)

@@ -42,6 +42,21 @@ def test_planning_preserves_question_and_deduplicates_query_order():
     assert request.response_format == "json_object"
 
 
+def test_planner_checks_literal_and_likely_mainstream_interpretations_of_ambiguous_terms():
+    model = StubModel(json.dumps({"title": "SQLite Journal Modes", "tasks": [
+        {"question": "What does the literal SQLite WOL mode refer to?", "queries": ["SQLite WOL mode"]},
+        {"question": "Could the question mean WAL mode?", "queries": ["SQLite WAL mode official documentation"]},
+    ]}))
+
+    plan = plan_research(ResearchRequest(question="Explain SQLite WOL mode and its behavior."), model)
+
+    prompt = model.requests[0].messages[0].content.casefold()
+    assert "literal wording" in prompt
+    assert "mainstream term" in prompt
+    assert "SQLite WOL mode" in plan.search_queries
+    assert "SQLite WAL mode official documentation" in plan.search_queries
+
+
 @pytest.mark.parametrize("language", ["kotlin", "python", "json", ""])
 def test_planning_accepts_json_in_any_markdown_code_fence(language):
     payload = json.dumps({"tasks": [{"question": "Why?", "queries": ["why"]}]})

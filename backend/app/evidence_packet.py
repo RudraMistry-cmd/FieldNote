@@ -14,8 +14,8 @@ from app.models.synthesis import EvidencePacket, EvidencePassage, PacketClaim
 _ACCEPTED = {EvidenceStatus.VERIFIED, EvidenceStatus.CORROBORATED}
 _MAX_CLAIMS = 6
 _MAX_PASSAGES_PER_CLAIM = 2
-_MAX_CLAIM_CHARS = 360
-_MAX_EXCERPT_CHARS = 900
+_MAX_CLAIM_CHARS = 1200
+_MAX_EXCERPT_CHARS = 1200
 
 
 def verified_passages(

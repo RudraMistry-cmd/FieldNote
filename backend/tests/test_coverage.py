@@ -449,6 +449,23 @@ def test_late_descriptive_article_link_survives_early_generic_link_limit():
     assert len({str(link.url) for link in source.discovered_links}) == 32
 
 
+def test_extractor_excludes_cookie_and_role_navigation_text_without_losing_article_header():
+    html = b"""<body>
+    <div class="cookie-consent">Accept all cookies and subscribe to our newsletter.</div>
+    <div role="navigation">Home Research Login</div>
+    <main><header><h1>SQLite storage behavior</h1></header>
+    <p>SQLite stores a database in a single file and allows one writer at a time.</p></main>
+    </body>"""
+    source = extract_html(html, httpx2.URL("https://example.org/sqlite"),
+                          "text/html", datetime.now(UTC), None)
+
+    assert source is not None
+    assert "cookie" not in source.extracted_text.casefold()
+    assert "login" not in source.extracted_text.casefold()
+    assert "SQLite storage behavior" in source.extracted_text
+    assert "allows one writer at a time" in source.extracted_text
+
+
 def test_function_signature_grounds_the_adjacent_paragraph():
     question = "Compare api.open and api.reopen for retry behavior."
     passage = ("api.reopen(resource)\n\nResume a partially open resource.\n\n"

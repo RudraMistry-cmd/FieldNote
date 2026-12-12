@@ -32,6 +32,8 @@ class SendMessage(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: MessageText
     language: str = Field(default="en", min_length=2, max_length=16, pattern=r"^[A-Za-z-]+$")
+    response_language: str = Field(default="auto", min_length=2, max_length=16,
+                                  pattern=r"^(?:auto|[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)$")
     reuse_verified: bool = False
     use_memory: bool = True
     project_id: UUID | None = None

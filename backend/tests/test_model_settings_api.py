@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core import model_preferences
+from app.api.routes import model_settings
 from app.llm import get_configured_model_provider
 from app.main import app
 
@@ -102,3 +103,77 @@ def test_search_preferences_can_be_saved_without_enabling_a_model(local):
     assert response.json()["model_provider"] is None
     assert response.json()["search_provider"] == "searxng"
     assert json.loads(path.read_text(encoding="utf-8"))["searxng_url"] == "http://127.0.0.1:8080/"
+
+
+def test_tavily_key_is_saved_redacted_and_preserved_on_later_updates(local):
+    client, path = local
+    saved = client.post(
+        PATH,
+        json={**PREFERENCES, "tavily_api_key": "test-tavily-secret"},
+        headers=_headers(client),
+    )
+    assert saved.status_code == 200
+    assert saved.json()["tavily_configured"] is True
+    assert "test-tavily-secret" not in saved.text
+    assert json.loads(path.read_text(encoding="utf-8"))["tavily_api_key"] == "test-tavily-secret"
+
+    updated = client.post(PATH, json=PREFERENCES, headers=_headers(client))
+    assert updated.status_code == 200
+    assert updated.json()["tavily_configured"] is True
+    assert "test-tavily-secret" not in updated.text
+    assert model_preferences.load_model_settings().tavily_api_key.get_secret_value() == "test-tavily-secret"
+
+
+def test_model_discovery_uses_saved_key_only_for_its_provider(local, monkeypatch):
+    client, _ = local
+    preferences = {
+        **PREFERENCES,
+        "model_provider": "openai",
+        "model_name": "gpt-test",
+        "cloud_model_endpoint": "https://api.openai.com/v1",
+        "cloud_model_api_key": "test-provider-secret",
+    }
+    saved = client.post(PATH, json=preferences, headers=_headers(client))
+    assert saved.status_code == 200
+    assert "test-provider-secret" not in saved.text
+    calls = []
+
+    class FakeResponse:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"data": [{"id": "gpt-test-model"}]}
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, *, headers, params):
+            calls.append((url, headers, params))
+            return FakeResponse()
+
+    monkeypatch.setattr(model_settings.httpx2, "Client", FakeClient)
+    models = client.post(
+        PATH + "/models",
+        json={"model_provider": "openai", "endpoint": "https://api.openai.com/v1"},
+        headers=_headers(client),
+    )
+    assert models.status_code == 200
+    assert models.json()["models"] == ["gpt-test-model"]
+    assert calls[0][1]["Authorization"] == "Bearer test-provider-secret"
+    assert "test-provider-secret" not in models.text
+
+    other_provider = client.post(
+        PATH + "/models",
+        json={"model_provider": "anthropic", "endpoint": "https://api.anthropic.com/v1"},
+        headers=_headers(client),
+    )
+    assert other_provider.status_code == 422
+    assert len(calls) == 1

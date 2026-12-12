@@ -30,9 +30,10 @@ def test_persistence_order_context_and_isolation(services):
     for question in questions:
         turn = conversations.send(first.id, SendMessage(text=question))
     separate = conversations.send(second.id, SendMessage(text="A different topic"))
-    final = conversations.send(first.id, SendMessage(text="How does it work?"))
+    final = conversations.send(first.id, SendMessage(text="How does it work?", response_language="hi"))
     last = jobs.get_job(final.messages[-1].research_run_id)
     assert last.request.question == "How does it work?"
+    assert last.request.response_language == "hi"
     assert last.request.prior_user_questions == ("A" * 500, *questions[-3:])
     assert last.parent_job_id == turn.messages[-1].research_run_id
     assert jobs.get_job(separate.messages[-1].research_run_id).request.prior_user_questions == ()
@@ -43,7 +44,7 @@ def test_persistence_order_context_and_isolation(services):
 
 
 def test_api_crud_search_and_validation(services):
-    conversations, _ = services
+    conversations, jobs = services
     app = FastAPI()
     app.include_router(conversation_router(conversations))
     client = TestClient(app)
@@ -57,9 +58,11 @@ def test_api_crud_search_and_validation(services):
     rejected = client.post(f"{path}/messages", json={"text": "RAM", "api_key": "private-test-value"})
     assert rejected.status_code == 422
     assert "private-test-value" not in rejected.text
-    sent = client.post(f"{path}/messages", json={"text": "What is RAM?"})
+    sent = client.post(f"{path}/messages", json={"text": "What is RAM?", "response_language": "hi"})
     assert sent.status_code == 201
     assert sent.json()["messages"][-1]["status"] == "queued"
+    run_id = sent.json()["messages"][-1]["research_run_id"]
+    assert jobs.get_job(run_id).request.response_language == "hi"
     renamed = client.patch(path, json={"title": "Hardware notebook"}).json()
     assert renamed["revision"] == 2
     assert len(client.get(base, params={"q": "what is ram"}).json()) == 1

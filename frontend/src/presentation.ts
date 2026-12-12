@@ -10,7 +10,21 @@ export const searchLanguages = {
   en: "English", es: "Spanish", fr: "French", de: "German", hi: "Hindi", auto: "Automatic",
 } as const
 
+export const reportLanguages = {
+  auto: "Match the question",
+  en: "English",
+  hi: "Hindi",
+  es: "Spanish",
+  fr: "French",
+  de: "German",
+  ja: "Japanese",
+  zh: "Chinese",
+  pt: "Portuguese",
+  ko: "Korean",
+} as const
+
 const SEARCH_LANGUAGE_KEY = "fieldnote.search-language.v1"
+const REPORT_LANGUAGE_KEY = "fieldnote.report-language.v1"
 
 export function readPreferredLanguage(): keyof typeof searchLanguages {
   try {
@@ -21,6 +35,17 @@ export function readPreferredLanguage(): keyof typeof searchLanguages {
 
 export function savePreferredLanguage(language: keyof typeof searchLanguages) {
   try { localStorage.setItem(SEARCH_LANGUAGE_KEY, language) } catch { /* Storage is optional. */ }
+}
+
+export function readPreferredReportLanguage(): keyof typeof reportLanguages {
+  try {
+    const saved = localStorage.getItem(REPORT_LANGUAGE_KEY)
+    return saved && saved in reportLanguages ? saved as keyof typeof reportLanguages : "auto"
+  } catch { return "auto" }
+}
+
+export function savePreferredReportLanguage(language: keyof typeof reportLanguages) {
+  try { localStorage.setItem(REPORT_LANGUAGE_KEY, language) } catch { /* Storage is optional. */ }
 }
 
 export function questionDetails(question: string): { title: string; level: ReadingLevel } {

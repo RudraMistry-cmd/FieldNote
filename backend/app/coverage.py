@@ -201,8 +201,13 @@ def _matches_criterion(facet: QuestionFacet, text: str) -> bool:
         return "context" in concepts and ("propagate" in concepts or bool(
             re.search(r"\b(?:cop(?:y|ies|ied)|inherit\w*)\s+(?:\w+\s+){0,4}context\b", text, re.I)
         ))
-    return len(matched) >= (len(criterion) if facet.subject and len(criterion) <= 2
-                           else max(1, (len(criterion) + 1) // 2))
+    if facet.subject and len(criterion) <= 2:
+        required = len(criterion)
+    elif not facet.subject and len(criterion) >= 6:
+        required = 2
+    else:
+        required = max(1, min(3, (len(criterion) + 1) // 2))
+    return len(matched) >= required
 
 
 def document_sections(body: str, section: str) -> list[str]:
@@ -537,8 +542,21 @@ def passage_relevant(facet: QuestionFacet, excerpt: str, source: Source, context
             return False
         section_topic = any(_matches_criterion(facet, section.partition("\n")[0]) for section in matching_sections)
     if facet.version:
-        versions = _VERSION.findall(f"{source.title} {context} {excerpt}") or _NUMBERED_VERSION.findall(source.title)
-        if facet.version not in versions or any(value != facet.version for value in versions):
+        title_versions = (
+            _VERSION.findall(source.title)
+            or _DOCUMENT_VERSION.findall(source.title)
+            or [value for value in _NUMBERED_VERSION.findall(source.title) if value.count(".") == 1]
+        )
+        if title_versions and facet.version not in title_versions:
+            return False
+        versions = (
+            _VERSION.findall(f"{source.title} {context} {excerpt}")
+            or _DOCUMENT_VERSION.findall(f"{source.title} {context} {excerpt}")
+            or [value for value in _NUMBERED_VERSION.findall(source.title) if value.count(".") == 1]
+        )
+        if facet.version not in versions:
+            return False
+        if not title_versions and any(value != facet.version for value in versions):
             return False
     if requested_items:
         # A numbered heading or cross-reference does not establish what the

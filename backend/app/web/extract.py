@@ -11,6 +11,11 @@ _EXCLUDED = {
     "aside", "footer", "form", "head", "iframe", "nav", "noscript", "script",
     "style", "svg", "template",
 }
+_EXCLUDED_ROLES = {"alertdialog", "banner", "complementary", "contentinfo", "dialog", "navigation", "search"}
+_BOILERPLATE_HINT = re.compile(
+    r"(?:^|[\s_-])(?:cookie|consent|gdpr|newsletter|promo|signup|subscribe|topbar|navbar|breadcrumbs?)(?:$|[\s_-])",
+    re.I,
+)
 _BLOCKS = {
     "article", "blockquote", "br", "dd", "div", "dl", "dt", "figure",
     "figcaption", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "li", "main",
@@ -28,6 +33,18 @@ def _link_priority(anchor: Tag, label: str) -> tuple[int, int]:
     return (int(anchor.find_parent(("main", "article")) is not None), min(informative, 8))
 
 
+def _is_boilerplate(node: Tag) -> bool:
+    role = node.get("role")
+    if isinstance(role, str) and role.casefold() in _EXCLUDED_ROLES:
+        return True
+    if node.name in {"body", "main", "article"}:
+        return False
+    classes = node.get("class", [])
+    class_text = " ".join(classes) if isinstance(classes, list) else str(classes or "")
+    hint = f"{class_text} {node.get('id') or ''}"
+    return bool(hint.strip() and _BOILERPLATE_HINT.search(hint))
+
+
 def _reading_text(root: Tag) -> str:
     fragments: list[str] = []
     pending = [(iter((root,)), "")]
@@ -38,7 +55,8 @@ def _reading_text(root: Tag) -> str:
             fragments.append(end)
             pending.pop()
         elif isinstance(node, Tag):
-            if node.name in _EXCLUDED or node.has_attr("hidden") or node.get("aria-hidden") == "true":
+            if (node.name in _EXCLUDED or _is_boilerplate(node) or node.has_attr("hidden")
+                    or node.get("aria-hidden") == "true"):
                 continue
             boundary = "\n\n" if node.name in _BLOCKS else " " if node.name in {"td", "th"} else ""
             fragments.append(boundary)
@@ -91,7 +109,7 @@ def extract_html(
     candidates: dict[str, tuple[tuple[int, int], int, str]] = {}
     position = 0
     for anchor in body.find_all("a", href=True):
-        if any(parent.name in _LINK_CHROME or parent.get("role") in {"navigation", "banner", "contentinfo"}
+        if any(parent.name in _LINK_CHROME or _is_boilerplate(parent)
                or parent.has_attr("hidden") or parent.get("aria-hidden") == "true"
                for parent in (anchor, *anchor.parents) if isinstance(parent, Tag)):
             continue

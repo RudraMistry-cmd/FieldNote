@@ -70,6 +70,33 @@ def test_model_selection_cannot_remove_verified_facet_evidence():
     assert {c.excerpt for c in result.record.citations} == {EXCERPT, second_text}
 
 
+def test_requested_report_language_is_rendered_with_exact_verified_claim_and_citation():
+    translated = "El servicio admite solicitudes firmadas."
+    localized_request = QUESTION.model_copy(update={"response_language": "es"})
+    model = Model(selection(translations=[{"claim_id": "claim-1", "text": translated}]))
+
+    result = synthesize(localized_request, packet(), model, can_call_model=lambda: True)
+
+    assert result.record.mode is SynthesisMode.MODEL
+    assert f"- {translated} [Source 1](https://example.org/spec) (page 8)" in result.answer
+    assert f"Verified source-language claim: {CLAIM}" in result.answer
+    assert "Model-rendered translation (es)" in result.answer
+    assert result.record.citations[0].excerpt == EXCERPT
+
+
+def test_invalid_or_incomplete_translations_fall_back_to_exact_claim_wording():
+    localized_request = QUESTION.model_copy(update={"response_language": "es"})
+    invalid = selection(translations=[{"claim_id": "claim-1", "text": "See https://untrusted.example"}])
+
+    result = synthesize(localized_request, packet(), Model(invalid), can_call_model=lambda: True)
+
+    assert CLAIM in result.answer
+    assert "untrusted.example" not in result.answer
+    assert "Model-rendered translation" not in result.answer
+    assert "Requested answer language (es) was unavailable" in result.answer
+    assert "translation_unavailable" in result.diagnostics
+
+
 @pytest.mark.parametrize("provider", ["ollama", "google"])
 def test_provider_adapters_accept_same_claim_contract_and_resolve_citations(provider):
     config = Settings(_env_file=None, model_provider=provider, model_name="fixture",

@@ -14,10 +14,12 @@ export function WorkspaceAccess({ onOpen }: { onOpen: () => void }) {
     event.preventDefault()
     setBusy(true)
     setError("")
-    setWorkspaceAccess({ workspace: workspace.trim(), key: key.trim() })
+    const credentials = { workspace: workspace.trim(), key: key.trim() }
+    setWorkspaceAccess(credentials, false)
     try {
       const session = await apiJson<{ workspace: string }>("/v1/workspace")
       if (session.workspace !== workspace.trim()) throw new Error("The server returned a different workspace.")
+      setWorkspaceAccess(credentials)
       onOpen()
     } catch (failure) {
       setWorkspaceAccess(null)

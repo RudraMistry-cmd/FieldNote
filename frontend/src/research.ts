@@ -123,7 +123,7 @@ interface JobCreated {
 }
 
 export interface ResearchJob extends JobCreated {
-  request: { question: string }
+  request: { question: string; language?: string; response_language?: string }
   task_name: string | null
   archived: boolean
   error: string | null
@@ -173,11 +173,12 @@ export async function checkHealth(signal: AbortSignal): Promise<boolean> {
   }
 }
 
-export async function createJob(question: string, language = "en", attachments: AttachmentInput[] = []): Promise<JobCreated> {
+export async function createJob(question: string, language = "en", attachments: AttachmentInput[] = [], responseLanguage = "auto"): Promise<JobCreated> {
   const job = await request<JobCreated>("/research", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question, language, ...(attachments.length ? { attachments: attachments.map(({ preview_url: _preview, ...item }) => item) } : {}) }),
+    body: JSON.stringify({ question, language, response_language: responseLanguage,
+      ...(attachments.length ? { attachments: attachments.map(({ preview_url: _preview, ...item }) => item) } : {}) }),
   }, 30_000)
   checkJob(job)
   return job

@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from enum import Enum
+import re
 from typing import Annotated, Literal
 from uuid import UUID
 from urllib.parse import parse_qsl, urlsplit
@@ -84,6 +85,7 @@ class ResearchRequest(BaseModel):
 
     question: str = Field(min_length=1, max_length=12000)
     language: str = Field(default="en", min_length=2, max_length=16)
+    response_language: str = Field(default="auto", min_length=2, max_length=16)
     original_question: str | None = Field(default=None, max_length=2000)
     subject: ResearchSubject | None = None
     context: ConversationContext | None = None
@@ -112,6 +114,14 @@ class ResearchRequest(BaseModel):
         cleaned = value.strip().lower()
         if not cleaned or any(ch not in "abcdefghijklmnopqrstuvwxyz-" for ch in cleaned):
             raise ValueError("language must be a short language code")
+        return cleaned
+
+    @field_validator("response_language")
+    @classmethod
+    def validate_response_language(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if cleaned != "auto" and not re.fullmatch(r"[a-z]{2,3}(?:-[a-z0-9]{2,8})*", cleaned):
+            raise ValueError("response_language must be a short language code or 'auto'")
         return cleaned
 
     @model_validator(mode="after")

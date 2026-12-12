@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import type { FormEvent, KeyboardEvent, PointerEvent } from "react"
 import {
   Archive, ArrowRight, ArrowUpRight, Braces, ChevronDown, Clock3, FileText, Layers3, Menu, MoreHorizontal, Pencil, RotateCcw, Search, SlidersHorizontal,
@@ -8,19 +8,21 @@ import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/
 import { ModelSettings } from "./ModelSettings"
 import { ConversationWorkspace } from "./ConversationWorkspace"
 import { ProjectWorkspace } from "./ProjectWorkspace"
-import { EvidenceWorkspace } from "./EvidenceWorkspace"
-import { AnalysisWorkspace } from "./AnalysisWorkspace"
 import { WorkflowWorkspace } from "./WorkflowWorkspace"
 import { MonitorWorkspace } from "./MonitorWorkspace"
 import { WorkspaceAccess } from "./WorkspaceAccess"
 import { AttachmentBar } from "./AttachmentBar"
-import { isRemoteWorkspace, setWorkspaceAccess } from "./api"
+import { hasWorkspaceAccess, isRemoteWorkspace, setWorkspaceAccess } from "./api"
 import { Report } from "./Report"
 import { archiveJob, checkHealth, createJob, deleteJob, listJobs, readHistory, readJob, renameJob, restoreJob, saveHistory } from "./research"
 import type { AttachmentInput, ResearchJob, ResearchSession } from "./research"
 import { Button, Dialog } from "./ui"
-import { formatDate, questionDetails, readPreferredLanguage, readingLevels, savePreferredLanguage, searchLanguages } from "./presentation"
+import { formatDate, questionDetails, readPreferredLanguage, readPreferredReportLanguage, readingLevels,
+  reportLanguages, savePreferredLanguage, savePreferredReportLanguage, searchLanguages } from "./presentation"
 import type { ReadingLevel } from "./presentation"
+
+const EvidenceWorkspace = lazy(async () => ({ default: (await import("./EvidenceWorkspace")).EvidenceWorkspace }))
+const AnalysisWorkspace = lazy(async () => ({ default: (await import("./AnalysisWorkspace")).AnalysisWorkspace }))
 
 const examples = [
   {
@@ -284,6 +286,7 @@ function App({ signOut }: { signOut?: () => void }) {
   const [question, setQuestion] = useState("")
   const [attachments, setAttachments] = useState<AttachmentInput[]>([])
   const [searchLanguage, setSearchLanguage] = useState(readPreferredLanguage)
+  const [reportLanguage, setReportLanguage] = useState(readPreferredReportLanguage)
   const [readingLevel, setReadingLevel] = useState<ReadingLevel>("as-written")
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [sending, setSending] = useState(false)
@@ -480,7 +483,7 @@ function App({ signOut }: { signOut?: () => void }) {
     setSubmissionError(null)
     setSending(true)
     try {
-      const response = await createJob(query, searchLanguage, attachments)
+      const response = await createJob(query, searchLanguage, attachments, reportLanguage)
       const session = { id: response.job_id, question: query, taskName: "Researching…", createdAt: new Date().toISOString() }
       setHistory((items) => [session, ...items.filter((item) => item.id !== session.id)].slice(0, 25))
       openSession(session)
@@ -553,9 +556,9 @@ function App({ signOut }: { signOut?: () => void }) {
             ) : workspaceMode === "projects" ? (
               <ProjectWorkspace key="projects" onBack={() => { setProjectConversationId(null); setWorkspaceMode("conversation") }} onOpenConversation={(id) => { setProjectConversationId(id); setWorkspaceMode("conversation") }} />
             ) : workspaceMode === "evidence" ? (
-              <EvidenceWorkspace key="evidence" />
+              <Suspense key="evidence" fallback={<div className="workspace-loading" role="status">Loading Evidence workspace…</div>}><EvidenceWorkspace /></Suspense>
             ) : workspaceMode === "analysis" ? (
-              <AnalysisWorkspace key="analysis" />
+              <Suspense key="analysis" fallback={<div className="workspace-loading" role="status">Loading Analysis workspace…</div>}><AnalysisWorkspace /></Suspense>
             ) : workspaceMode === "workflows" ? (
               <WorkflowWorkspace key="workflows" />
             ) : workspaceMode === "monitors" ? (
@@ -616,6 +619,14 @@ function App({ signOut }: { signOut?: () => void }) {
                                 savePreferredLanguage(next)
                               }}>
                                 {Object.entries(searchLanguages).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+                              </select>
+                              <label htmlFor="report-language">Answer language</label>
+                              <select id="report-language" value={reportLanguage} disabled={sending} onChange={(event) => {
+                                const next = event.target.value as keyof typeof reportLanguages
+                                setReportLanguage(next)
+                                savePreferredReportLanguage(next)
+                              }}>
+                                {Object.entries(reportLanguages).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
                               </select>
                               <Button className="composer-settings" onClick={() => setDialog("model-settings")}><Settings2 aria-hidden="true" size={16} /> Model settings</Button>
                             </div>
@@ -707,7 +718,7 @@ function App({ signOut }: { signOut?: () => void }) {
 }
 
 export default function FieldNote() {
-  const [signedIn, setSignedIn] = useState(!isRemoteWorkspace)
+  const [signedIn, setSignedIn] = useState(!isRemoteWorkspace || hasWorkspaceAccess())
   if (!signedIn) return <WorkspaceAccess onOpen={() => setSignedIn(true)} />
   return <App signOut={isRemoteWorkspace ? () => {
     setWorkspaceAccess(null)

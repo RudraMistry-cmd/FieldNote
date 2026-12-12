@@ -21,6 +21,7 @@ class ModelPreferences(BaseModel):
     cloud_model_api_key: SecretStr | None = None
     search_provider: Literal["duckduckgo", "tavily", "searxng", "auto"] | None = None
     searxng_url: HttpUrl | None = None
+    tavily_api_key: SecretStr | None = None
     research_timeout_seconds: float = Field(default=180.0, gt=0, le=3600, allow_inf_nan=False)
     research_max_searches: int = Field(default=8, ge=1, le=32)
     research_max_follow_up_searches: int = Field(default=4, ge=0, le=16)
@@ -53,6 +54,8 @@ def save_model_preferences(preferences: ModelPreferences) -> None:
             payload = preferences.model_dump(mode="json", exclude_none=True)
             if preferences.cloud_model_api_key is not None:
                 payload["cloud_model_api_key"] = preferences.cloud_model_api_key.get_secret_value()
+            if preferences.tavily_api_key is not None:
+                payload["tavily_api_key"] = preferences.tavily_api_key.get_secret_value()
             stream.write(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
         temporary.replace(MODEL_PREFERENCES_FILE)
     finally:

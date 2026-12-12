@@ -198,6 +198,7 @@ class ConversationService:
             request = ResearchRequest(
                 question=resolution.question,
                 language=message.language,
+                response_language=message.response_language,
                 original_question=message.text if resolution.question != message.text else None,
                 subject=resolution.selected,
                 project_id=project_id,

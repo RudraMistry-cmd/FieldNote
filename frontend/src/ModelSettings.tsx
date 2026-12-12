@@ -49,6 +49,7 @@ export function ModelSettings() {
   const [models, setModels] = useState<string[]>([])
   const [endpoint, setEndpoint] = useState("")
   const [apiKey, setApiKey] = useState("")
+  const [tavilyKey, setTavilyKey] = useState("")
   const [timeout, setTimeout] = useState("")
   const [saving, setSaving] = useState(false)
   const [fetchingModels, setFetchingModels] = useState(false)
@@ -89,7 +90,7 @@ export function ModelSettings() {
   }
   const changed = settings && ((provider || null) !== settings.model_provider || (provider ? modelName.trim() : null) !== settings.model_name || endpoint.trim() !== savedEndpoint || Number(timeout) !== settings.model_timeout_seconds || Boolean(apiKey.trim())
     || searchProvider !== settings.search_provider || normalizeUrl(searxngUrl) !== normalizeUrl(settings.searxng_url)
-    || Number(researchTimeout) !== settings.research_timeout_seconds || Number(maxSearches) !== settings.research_max_searches
+    || Boolean(tavilyKey.trim()) || Number(researchTimeout) !== settings.research_timeout_seconds || Number(maxSearches) !== settings.research_max_searches
     || Number(maxFollowUps) !== settings.research_max_follow_up_searches || Number(maxPageFetches) !== settings.research_max_page_fetches
     || Number(retryAttempts) !== settings.research_retry_attempts)
 
@@ -112,8 +113,8 @@ export function ModelSettings() {
     if (Number(timeout) <= 0) { setError("Enter a timeout greater than zero."); return }
     setSaving(true); setMessage(""); setError("")
     try {
-      const data = await requestSettings({ method: "POST", headers: { "Content-Type": "application/json", "X-Model-Settings-Token": settings.csrf_token }, body: JSON.stringify({ model_provider: provider || null, model_name: provider ? modelName.trim() : null, local_model_endpoint: provider === "ollama" ? endpoint.trim() : null, cloud_model_endpoint: provider && provider !== "ollama" ? endpoint.trim() || null : null, cloud_model_api_key: apiKey.trim() || null, model_timeout_seconds: Number(timeout), search_provider: searchProvider, searxng_url: searxngUrl.trim() || null, research_timeout_seconds: Number(researchTimeout), research_max_searches: Number(maxSearches), research_max_follow_up_searches: Number(maxFollowUps), research_max_page_fetches: Number(maxPageFetches), research_retry_attempts: Number(retryAttempts) }) })
-      setSettings(data); setProvider(data.model_provider ?? ""); setModelName(data.model_name ?? ""); setApiKey(""); setEndpoint(data.model_provider === "ollama" ? (data.local_model_endpoint ?? endpointFor("ollama")) : (data.cloud_model_endpoint ?? "")); setTimeout(String(data.model_timeout_seconds)); setMessage("Model settings saved.")
+      const data = await requestSettings({ method: "POST", headers: { "Content-Type": "application/json", "X-Model-Settings-Token": settings.csrf_token }, body: JSON.stringify({ model_provider: provider || null, model_name: provider ? modelName.trim() : null, local_model_endpoint: provider === "ollama" ? endpoint.trim() : null, cloud_model_endpoint: provider && provider !== "ollama" ? endpoint.trim() || null : null, cloud_model_api_key: apiKey.trim() || null, ...(tavilyKey.trim() ? { tavily_api_key: tavilyKey.trim() } : {}), model_timeout_seconds: Number(timeout), search_provider: searchProvider, searxng_url: searxngUrl.trim() || null, research_timeout_seconds: Number(researchTimeout), research_max_searches: Number(maxSearches), research_max_follow_up_searches: Number(maxFollowUps), research_max_page_fetches: Number(maxPageFetches), research_retry_attempts: Number(retryAttempts) }) })
+      setSettings(data); setProvider(data.model_provider ?? ""); setModelName(data.model_name ?? ""); setApiKey(""); setTavilyKey(""); setEndpoint(data.model_provider === "ollama" ? (data.local_model_endpoint ?? endpointFor("ollama")) : (data.cloud_model_endpoint ?? "")); setTimeout(String(data.model_timeout_seconds)); setMessage("Model settings saved.")
       setSearchProvider(data.search_provider); setSearxngUrl(data.searxng_url ?? "")
       setResearchTimeout(String(data.research_timeout_seconds)); setMaxSearches(String(data.research_max_searches))
       setMaxFollowUps(String(data.research_max_follow_up_searches)); setMaxPageFetches(String(data.research_max_page_fetches))
@@ -137,7 +138,8 @@ export function ModelSettings() {
       <label htmlFor="search-provider">Search provider</label><div className="model-select"><select id="search-provider" value={searchProvider} onChange={(event) => setSearchProvider(event.target.value as SavedSettings["search_provider"])}>
         <option value="duckduckgo">DuckDuckGo Instant Answers</option><option value="tavily">Tavily</option><option value="searxng">Self-hosted SearXNG</option><option value="auto">Automatic fallback</option>
       </select><ChevronDown aria-hidden="true" size={16} /></div>
-      {searchProvider === "tavily" && !settings.tavily_configured ? <p className="model-hint">Tavily needs TAVILY_API_KEY in the backend .env file. Automatic fallback can run without it.</p> : null}
+      <label htmlFor="tavily-api-key">Tavily API key</label><input id="tavily-api-key" type="password" autoComplete="new-password" placeholder={settings.tavily_configured ? "Saved key (leave blank to keep)" : "Paste Tavily API key"} value={tavilyKey} onChange={(event) => setTavilyKey(event.target.value)} />
+      {searchProvider === "tavily" && !settings.tavily_configured && !tavilyKey.trim() ? <p className="model-hint">Tavily needs an API key. You can also configure TAVILY_API_KEY in the backend .env file. Automatic fallback can run without it.</p> : null}
       <label htmlFor="searxng-url">SearXNG base URL</label><input id="searxng-url" type="url" placeholder="http://127.0.0.1:8080" value={searxngUrl} onChange={(event) => setSearxngUrl(event.target.value)} />
       <p className="model-hint">Used by SearXNG and automatic fallback when provided. Do not expose an unauthenticated SearXNG service to the public internet.</p>
       <label htmlFor="research-timeout">Research deadline (seconds)</label><input id="research-timeout" type="number" min={1} max={3600} value={researchTimeout} onChange={(event) => setResearchTimeout(event.target.value)} />
@@ -146,7 +148,7 @@ export function ModelSettings() {
       <label htmlFor="research-fetches">Maximum pages to retrieve</label><input id="research-fetches" type="number" min={1} max={32} value={maxPageFetches} onChange={(event) => setMaxPageFetches(event.target.value)} />
       <label htmlFor="research-retries">Retry attempts</label><input id="research-retries" type="number" min={0} max={3} value={retryAttempts} onChange={(event) => setRetryAttempts(event.target.value)} />
     </fieldset>
-    {provider && provider !== "ollama" ? <p className="model-hint">Your API key is stored locally and never returned by the settings API.</p> : null}<Button type="submit" variant="primary" disabled={saving || !changed}>{saving ? "Saving…" : "Save settings"}</Button></form> : error ? <Button variant="secondary" onClick={() => { setError(""); setAttempt((value) => value + 1) }}>Try again</Button> : <div className="model-skeleton" role="status">Loading model settings…<span aria-hidden="true" /><span aria-hidden="true" /></div>}
+    {provider && provider !== "ollama" ? <p className="model-hint">Provider keys are stored in this machine’s ignored settings file. The file is not encrypted; keep it private. Keys are never returned by the settings API.</p> : null}<p className="model-hint">Tavily credentials use the same local settings file. Leave the field blank to keep the saved key.</p><Button type="submit" variant="primary" disabled={saving || !changed}>{saving ? "Saving…" : "Save settings"}</Button></form> : error ? <Button variant="secondary" onClick={() => { setError(""); setAttempt((value) => value + 1) }}>Try again</Button> : <div className="model-skeleton" role="status">Loading model settings…<span aria-hidden="true" /><span aria-hidden="true" /></div>}
     <div aria-live="polite">{error ? <p className="model-error">{error}</p> : message ? <p className="model-success"><CheckCircle2 aria-hidden="true" size={16} /> {message}</p> : null}</div>
   </section>
 }

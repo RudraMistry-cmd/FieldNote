@@ -466,6 +466,37 @@ def test_opt_in_evidence_trace_records_bounded_ids_without_page_text_or_credenti
     assert len(trace[0].items[0].source_digest) == 16
 
 
+def test_procedural_question_keeps_adjacent_steps_together_and_drops_tool_pitch():
+    question = "How do I manually draw a UML class diagram step-by-step?"
+    steps = (
+        "Step 1: Identify the classes and their responsibilities.\n\n"
+        "Step 2: Add attributes and operations to each class compartment.\n\n"
+        "Step 3: Connect related classes with labeled associations."
+    )
+    source = _source(
+        "https://example.org/uml-guide",
+        "Try it now for free and generate a visual representation of your code in seconds.\n\n" + steps,
+        "UML class diagram guide",
+    )
+
+    candidates = _candidate_passages(question, [source])
+
+    assert any("Step 1:" in item.text and "Step 3:" in item.text for item in candidates.values())
+    assert not any("Try it now for free" in item.text for item in candidates.values())
+
+
+def test_teaser_sentences_are_not_retrieved_as_answer_evidence():
+    question = "What is SQLite and how does it store data?"
+    teaser = "In this article, below we explain that SQLite stores a database in a file."
+    substantive = "SQLite is an embedded database engine that stores tables and indexes in a single database file."
+    source = _source("https://example.org/sqlite", f"{teaser}\n\n{substantive}", "SQLite overview")
+
+    candidates = _candidate_passages(question, [source])
+
+    assert any(substantive in item.text for item in candidates.values())
+    assert not any(teaser in item.text for item in candidates.values())
+
+
 def test_evidence_trace_caps_rejections_and_sanitizes_provider_failure():
     source = _source("https://primary.example/spec", "The service supports signed requests.")
     repeated = EvidenceModel(json.dumps({"findings": [{"passage_ids": ["p1"] * 8}] * 24}))

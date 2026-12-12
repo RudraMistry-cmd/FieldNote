@@ -1,10 +1,43 @@
 const configured = (import.meta.env.VITE_RESEARCH_API_URL ?? "").trim().replace(/\/+$/, "")
 export const isRemoteWorkspace = Boolean(configured)
 export const apiBase = configured || "/api"
-let access: { workspace: string; key: string } | null = null
+const ACCESS_STORAGE_KEY = "fieldnote.remote-workspace-access.v1"
 
-export function setWorkspaceAccess(credentials: typeof access) {
+function readStoredAccess(): { workspace: string; key: string } | null {
+  if (!isRemoteWorkspace) return null
+  try {
+    const raw = window.sessionStorage.getItem(ACCESS_STORAGE_KEY)
+    if (!raw) return null
+    const value: unknown = JSON.parse(raw)
+    if (value && typeof value === "object"
+      && "workspace" in value && typeof value.workspace === "string" && value.workspace.trim()
+      && "key" in value && typeof value.key === "string" && value.key.trim()) {
+      return { workspace: value.workspace, key: value.key }
+    }
+  } catch {
+    // Storage is optional and may be disabled by browser policy.
+  }
+  return null
+}
+
+let access: { workspace: string; key: string } | null = readStoredAccess()
+
+export function hasWorkspaceAccess(): boolean {
+  return Boolean(access)
+}
+
+export function setWorkspaceAccess(credentials: typeof access, persist = true) {
   access = credentials
+  if (!persist) return
+  try {
+    if (credentials && isRemoteWorkspace) {
+      window.sessionStorage.setItem(ACCESS_STORAGE_KEY, JSON.stringify(credentials))
+    } else {
+      window.sessionStorage.removeItem(ACCESS_STORAGE_KEY)
+    }
+  } catch {
+    // Storage is optional and may be disabled by browser policy.
+  }
 }
 
 export class ApiError extends Error {
