@@ -20,7 +20,7 @@ from app.models.research import (
     ResearchStatus,
     ResearchTraceEvent,
 )
-from app.storage.config import LEGACY_JOBS_PATH, database_path
+from app.storage.config import DEFAULT_DATABASE_PATH, LEGACY_JOBS_PATH, database_path
 
 _LOG = logging.getLogger(__name__)
 _SQLITE_HEADER = b"SQLite format 3\x00"
@@ -148,7 +148,9 @@ class SqliteResearchJobStore:
             )
 
     def _migrate_legacy_json(self) -> None:
-        if self.path != database_path() or self._has_jobs():
+        # A custom database may belong to a different workspace or test.
+        # Never import the local user's legacy history into that database.
+        if self.path.resolve() != DEFAULT_DATABASE_PATH.resolve() or self._has_jobs():
             return
         try:
             payload = json.loads(LEGACY_JOBS_PATH.read_text(encoding="utf-8"))

@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import sqlite3
 from threading import Event, Thread
 from time import monotonic, sleep
@@ -6,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 
+import app.storage.research_jobs as research_storage
 from app.models.research import ResearchJob, ResearchProgress, ResearchRequest, ResearchResult, ResearchStatus
 from app.services.research_jobs import (
     InMemoryResearchJobStore,
@@ -18,6 +20,22 @@ from app.services.research_jobs import (
 
 def request(question: str = "What survives a restart?") -> ResearchRequest:
     return ResearchRequest(question=question)
+
+
+def test_legacy_history_only_migrates_to_default_database(tmp_path: Path, monkeypatch) -> None:
+    legacy = tmp_path / "legacy.json"
+    default = tmp_path / "default.sqlite3"
+    custom = tmp_path / "isolated.sqlite3"
+    job = ResearchJob(job_id=uuid4(), request=request(), status=ResearchStatus.COMPLETED)
+    legacy.write_text(json.dumps([job.model_dump(mode="json")]), encoding="utf-8")
+    monkeypatch.setattr(research_storage, "LEGACY_JOBS_PATH", legacy)
+    monkeypatch.setattr(research_storage, "DEFAULT_DATABASE_PATH", default)
+    monkeypatch.setenv("WRA_RESEARCH_DATABASE_PATH", str(custom))
+
+    isolated = research_storage.SqliteResearchJobStore()
+    assert isolated.get(job.job_id) is None
+    migrated = research_storage.SqliteResearchJobStore(default)
+    assert migrated.get(job.job_id) == job
 
 
 def test_sqlite_schema_and_round_trip(tmp_path: Path) -> None:

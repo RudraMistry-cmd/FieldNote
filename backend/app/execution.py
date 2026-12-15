@@ -316,12 +316,15 @@ def collect_research(
     all_queries = list(queries)
     budget_exhausted = False
     retry_attempts = 0
+    search_blocked = False
 
     def expired() -> bool:
         return monotonic() >= deadline
 
     def search_queries(query_batch: Iterable[str]) -> None:
-        nonlocal search_failures, invalid_results, budget_exhausted, retry_attempts
+        nonlocal search_failures, invalid_results, budget_exhausted, retry_attempts, search_blocked
+        if search_blocked:
+            return
         for query in query_batch:
             if request.subject and not valid_subject_query(query, request.subject):
                 continue
@@ -341,12 +344,16 @@ def collect_research(
                                                           timeout_seconds=remaining))
                     break
                 except SearchProviderError as error:
-                    if attempt >= budget.retry_attempts or getattr(error, "status_code", None) in (401, 403):
+                    blocked = getattr(error, "status_code", None) in (401, 402, 403, 432, 429)
+                    if attempt >= budget.retry_attempts or blocked:
                         search_failures += 1
                         search_debug.append(SearchDebug(
                             query=query, status="failed", result_count=0, accepted_count=0,
                             invalid_count=0, error=str(error),
                         ))
+                        if blocked:
+                            search_blocked = True
+                            return
                         break
                     retry_attempts += 1
             if results is None:
@@ -484,7 +491,7 @@ def collect_research(
     if (retrieval_failures or any(item.status == "subject_mismatch" for item in fetch_debug)) and not gaps:
         gaps = tuple(all_queries)
     follow_ups = (generate_follow_up_queries(request, model, all_queries, gaps)
-                  if budget.max_follow_up_searches and not expired() and not source_only else ())
+                  if budget.max_follow_up_searches and not expired() and not source_only and not search_blocked else ())
     if follow_ups:
         if progress:
             progress("follow_up", "Planning follow-up searches.", None, None)
@@ -541,7 +548,10 @@ def follow_up_unanswered_facets(
     remaining_slots = max_follow_ups - collection.follow_up_searches
     page_slots = max_page_fetches - len(collection.fetch_debug)
     missing = _unanswered_facets(facets, evidence, list(collection.corpus.sources()))
-    if (explicit_source_only_request(request.question) or not missing or remaining_slots <= 0
+    if (any(item.status == "failed" and item.error and any(
+            f"HTTP {status}" in item.error for status in (401, 402, 403, 432, 429)
+        ) for item in collection.search_debug)
+            or explicit_source_only_request(request.question) or not missing or remaining_slots <= 0
             or page_slots <= 0 or deadline - monotonic() <= 15):
         return collection
     first = missing[0]
@@ -847,6 +857,13 @@ class ConfiguredResearchRunner:
             details.append("The model could not finish evidence evaluation. Retrieved sources are retained.")
         if collection.search_failures:
             details.append(f"Search requests failed: {collection.search_failures}.")
+            blocked_status = next((
+                status for item in collection.search_debug if item.status == "failed" and item.error
+                for status in (401, 402, 403, 432, 429)
+                if f"HTTP {status}" in item.error
+            ), None)
+            if blocked_status:
+                details.append(f"Search provider returned HTTP {blocked_status}. Check its credentials and account limits.")
         if collection.invalid_results:
             details.append(f"Invalid search results skipped: {collection.invalid_results}.")
         if collection.retrieval_failures and not (source_only and explicit_source_failures):

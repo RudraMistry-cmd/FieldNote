@@ -4,6 +4,7 @@ from time import monotonic
 from uuid import uuid4
 
 import httpx2
+import pytest
 
 from app.coverage import material_facets
 from app.core.config import Settings
@@ -1145,6 +1146,31 @@ def test_budget_retries_transient_search_failure_once():
     assert collection.retry_attempts == 1
     assert collection.search_failures == 0
     assert collection.fetch_debug[0].status == "fetched"
+
+
+@pytest.mark.parametrize("status", [401, 403, 432, 429])
+def test_search_account_block_stops_repeated_requests(status):
+    class AccountError(SearchProviderError):
+        status_code = status
+
+    class BlockedSearch(SearchProvider):
+        calls = 0
+
+        def search(self, request: SearchRequest) -> list:
+            self.calls += 1
+            raise AccountError("Search account unavailable.")
+
+    search = BlockedSearch()
+    collection = collect_research(
+        ResearchRequest(question="Find information about context variables."),
+        PlanModel([{"question": "Where?", "queries": ["context variables", "context behavior"]}]),
+        search,
+        lambda url: Source(url=url, title="Unused", extracted_text="Unused."),
+        budget=ResearchBudget(retry_attempts=2),
+    )
+    assert search.calls == 1
+    assert collection.search_failures == 1
+    assert collection.retry_attempts == 0
 
 
 def test_an_explicit_document_uses_the_normal_fetch_budget_before_search_candidates():
